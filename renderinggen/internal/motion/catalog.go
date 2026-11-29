@@ -338,16 +338,6 @@ func OverlayPresetIDs(family string) []string {
 	return ids
 }
 
-// PhraseMotionPool returns the catalog-owned set of GPU-native entrance motions
-// eligible for deterministic phrase selection.
-func PhraseMotionPool() []string {
-	catalog, err := Canonical()
-	if err != nil {
-		return nil
-	}
-	return append([]string(nil), catalog.Selections.PhraseMotionPool...)
-}
-
 func validatePresetMaterial(preset CatalogPreset) error {
 	switch preset.Material.Kind {
 	case "unlit", "lambert":

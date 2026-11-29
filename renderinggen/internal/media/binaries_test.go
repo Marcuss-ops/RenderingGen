@@ -12,26 +12,26 @@ func TestBinariesResolution(t *testing.T) {
 	t.Cleanup(func() { Configure(Binaries{}) })
 
 	Configure(Binaries{})
-	if got := ffprobeBinary(); got != DefaultFFprobeBinary {
+	if got := FFprobeBinary(); got != DefaultFFprobeBinary {
 		t.Errorf("unconfigured ffprobe = %q, want the default %q", got, DefaultFFprobeBinary)
 	}
-	if got := ffmpegBinary(); got != DefaultFFmpegBinary {
+	if got := FFmpegBinary(); got != DefaultFFmpegBinary {
 		t.Errorf("unconfigured ffmpeg = %q, want the default %q", got, DefaultFFmpegBinary)
 	}
 
 	Configure(Binaries{FFprobe: "/opt/tools/ffprobe"})
-	if got := ffprobeBinary(); got != "/opt/tools/ffprobe" {
+	if got := FFprobeBinary(); got != "/opt/tools/ffprobe" {
 		t.Errorf("configured ffprobe = %q", got)
 	}
-	if got := ffmpegBinary(); got != DefaultFFmpegBinary {
+	if got := FFmpegBinary(); got != DefaultFFmpegBinary {
 		t.Errorf("ffmpeg = %q, want the untouched default %q", got, DefaultFFmpegBinary)
 	}
 
 	Configure(Binaries{FFmpeg: "/opt/tools/ffmpeg", FFprobe: "   "})
-	if got := ffprobeBinary(); got != DefaultFFprobeBinary {
+	if got := FFprobeBinary(); got != DefaultFFprobeBinary {
 		t.Errorf("whitespace-only ffprobe = %q, want the default %q", got, DefaultFFprobeBinary)
 	}
-	if got := ffmpegBinary(); got != "/opt/tools/ffmpeg" {
+	if got := FFmpegBinary(); got != "/opt/tools/ffmpeg" {
 		t.Errorf("configured ffmpeg = %q", got)
 	}
 }

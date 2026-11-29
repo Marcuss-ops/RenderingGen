@@ -40,9 +40,11 @@ func phraseDefaultPreset() PresetDefinition {
 	d.Layout.BoxHeight = 260
 	d.Style.FontSize = 112
 	d.Style.TextFitMode = "shrink_only"
-	// Long important phrases are wrapped to 25 characters before rendering.
-	// Keep a readable floor on 1080p output while still allowing the layout
-	// engine to shrink unusually long unbroken words when necessary.
+	// Long important phrases are wrapped against the preset's pixel budget at
+	// the preset font size; the 25-column hard wrap remains the caption and
+	// fallback policy. Keep a readable floor on 1080p output while still
+	// allowing the layout engine to shrink unusually long unbroken words when
+	// necessary.
 	d.Style.MinFontSize = 64
 	d.Style.MaxFontSize = d.Style.FontSize
 	d.Style.Fill = []float64{1, 1, 1, 1}

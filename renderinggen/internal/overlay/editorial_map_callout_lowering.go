@@ -3,42 +3,44 @@ package overlay
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay/editoriallayers"
+)
+
+// The photo card's published box. A producer may author another box; these are
+// the bounds the compiler admits and the size used when it authors none.
+const (
+	editorialMapCalloutDefaultWidth  = 220.0
+	editorialMapCalloutDefaultHeight = 140.0
+	editorialMapCalloutMinWidth      = 64.0
+	editorialMapCalloutMinHeight     = 48.0
 )
 
 func appendEditorialMapCalloutLayers(plan *Plan, src *semanticPlan, registry *assetRegistry, items []resolvedItem) error {
 	if plan == nil || src == nil || len(src.editorialMapCallouts) == 0 {
 		return nil
 	}
-	if len(plan.CameraSamples) == 0 {
-		return fmt.Errorf("overlay: editorial map callouts require baked camera samples")
-	}
 	for _, item := range items {
 		callouts := src.editorialMapCallouts[item.Item.ID]
 		if len(callouts) == 0 {
 			continue
 		}
-		if item.Kind != KindMap || item.Map == nil || item.Map.Camera == nil {
-			return fmt.Errorf("overlay: map callouts on %q require a moving-camera map", item.Item.ID)
+		if item.Kind != KindMap || item.Map == nil {
+			return fmt.Errorf("overlay: map callouts on %q require a map item", item.Item.ID)
 		}
 		for _, callout := range callouts {
 			path := registry.Path(callout.Asset.AssetID)
 			if path == "" {
 				return fmt.Errorf("overlay: editorial map callout asset %q was not registered", callout.Asset.AssetID)
 			}
-			pin, ok := mapPinByID(item.Map, callout.PinID)
-			if !ok {
-				return fmt.Errorf("overlay: editorial map callout pin %q is missing after map resolution", callout.PinID)
+			start, duration, err := mapCalloutFrameWindow(item, callout, src)
+			if err != nil {
+				return err
 			}
-			projections := make([]editoriallayers.PinProjection, 0, item.End-item.Start)
-			for frame := item.Start; frame < item.End; frame++ {
-				if frame < 0 || frame >= int64(len(plan.CameraSamples)) {
-					return fmt.Errorf("overlay: editorial map callout frame %d is outside baked camera samples", frame)
-				}
-				pose := plan.CameraSamples[frame]
-				x, y := projectMapPin(pin, *item.Map.Camera, pose.Camera, src.Width, src.Height)
-				projections = append(projections, editoriallayers.PinProjection{Frame: float64(frame), X: x, Y: y})
+			projections, err := mapCalloutPinProjections(item, callout, plan, src, start, duration)
+			if err != nil {
+				return err
 			}
 			layerID := fmt.Sprintf("%s:callout:%s", item.Item.ID, callout.PinID)
 			declaration := editoriallayers.Layer{LayerID: layerID, Role: editoriallayers.RoleMapCallout, AnchorPinID: callout.PinID, Position: callout.Placement, MotionID: callout.MotionID, StartUS: 0, DurationUS: 1, Asset: &editoriallayers.AssetRef{AssetID: callout.Asset.AssetID, SHA256: callout.Asset.SHA256, MediaType: "image/jpeg"}}
@@ -58,9 +60,12 @@ func appendEditorialMapCalloutLayers(plan *Plan, src *semanticPlan, registry *as
 				return fmt.Errorf("overlay: map %q callout %q: %w", item.Item.ID, callout.PinID, err)
 			}
 			bounds := placement.Bounds
-			start, duration := item.Start, item.End-item.Start
-			plan.Layers = append(plan.Layers, Layer{ID: layerID, Type: "image", Asset: path, Size: []float64{bounds.Width, bounds.Height}, Fit: FitCover,
-				Position: []float64{bounds.X + bounds.Width/2 - float64(src.Width)/2, bounds.Y + bounds.Height/2 - float64(src.Height)/2}, StartFrame: start, DurationFrames: duration, ScreenSpace: true, Enable3D: false})
+			card := Layer{ID: layerID, Type: "image", Asset: path, Size: []float64{bounds.Width, bounds.Height}, Fit: FitCover,
+				Position: []float64{bounds.X + bounds.Width/2 - float64(src.Width)/2, bounds.Y + bounds.Height/2 - float64(src.Height)/2}, StartFrame: start, DurationFrames: duration, ScreenSpace: true, Enable3D: false}
+			if err := applyMapCalloutChoreography(&card, callout, duration); err != nil {
+				return err
+			}
+			plan.Layers = append(plan.Layers, card)
 			tracks, err := mapCalloutLeaderTracks(placement.LeaderSamples, start, 100, src.Width, src.Height)
 			if err != nil {
 				return fmt.Errorf("overlay: map %q callout %q leader: %w", item.Item.ID, callout.PinID, err)
@@ -71,6 +76,89 @@ func appendEditorialMapCalloutLayers(plan *Plan, src *semanticPlan, registry *as
 		}
 	}
 	return nil
+}
+
+// mapCalloutFrameWindow resolves the callout's own window onto plan frames.
+// An unauthored window inherits the map item window; an authored one was
+// already admitted inside it, so the only failure left here is a window
+// shorter than one frame.
+func mapCalloutFrameWindow(item resolvedItem, callout editorialMapCallout, src *semanticPlan) (int64, int64, error) {
+	if callout.DurationUS <= 0 {
+		return item.Start, item.End - item.Start, nil
+	}
+	startFrame, endFrame := usFrames(callout.StartUS, callout.StartUS+callout.DurationUS, int64(src.FPSNum), int64(src.FPSDen))
+	if endFrame <= startFrame {
+		return 0, 0, fmt.Errorf("overlay: map callout %q window is shorter than one frame", callout.PinID)
+	}
+	return startFrame, endFrame - startFrame, nil
+}
+
+// mapCalloutPinProjections is one screen-space anchor per callout frame. A
+// moving map follows the baked camera pose; a static plate anchors where the
+// pin layer draws its marker, so the leader always ends on the visible pin.
+func mapCalloutPinProjections(item resolvedItem, callout editorialMapCallout, plan *Plan, src *semanticPlan, start, duration int64) ([]editoriallayers.PinProjection, error) {
+	projections := make([]editoriallayers.PinProjection, 0, duration)
+	if item.Map.Camera == nil {
+		resolvedPin, ok := mapResolvedPinByID(item.Map, callout.PinID)
+		if !ok {
+			return nil, fmt.Errorf("overlay: editorial map callout pin %q is missing after map resolution", callout.PinID)
+		}
+		for frame := start; frame < start+duration; frame++ {
+			projections = append(projections, editoriallayers.PinProjection{Frame: float64(frame), X: resolvedPin.RasterX, Y: resolvedPin.RasterY})
+		}
+		return projections, nil
+	}
+	if len(plan.CameraSamples) == 0 {
+		return nil, fmt.Errorf("overlay: editorial map callouts require baked camera samples")
+	}
+	pin, ok := mapPinByID(item.Map, callout.PinID)
+	if !ok {
+		return nil, fmt.Errorf("overlay: editorial map callout pin %q is missing after map resolution", callout.PinID)
+	}
+	for frame := start; frame < start+duration; frame++ {
+		if frame < 0 || frame >= int64(len(plan.CameraSamples)) {
+			return nil, fmt.Errorf("overlay: editorial map callout frame %d is outside baked camera samples", frame)
+		}
+		pose := plan.CameraSamples[frame]
+		x, y := projectMapPin(pin, *item.Map.Camera, pose.Camera, src.Width, src.Height)
+		projections = append(projections, editoriallayers.PinProjection{Frame: float64(frame), X: x, Y: y})
+	}
+	return projections, nil
+}
+
+// applyMapCalloutChoreography applies the admitted choreography to the card.
+// Screen-space cards cannot carry a camera-backed recipe: the 3D routing bit
+// would make the engine reject a plan that has no world camera for the card.
+func applyMapCalloutChoreography(card *Layer, callout editorialMapCallout, duration int64) error {
+	id := strings.TrimSpace(callout.MotionID)
+	if id == "" {
+		return nil
+	}
+	resolved, err := resolveRegisteredMotion(id)
+	if err != nil {
+		return fmt.Errorf("overlay: map callout %q choreography %q: %w", callout.PinID, id, err)
+	}
+	if resolved == nil {
+		return fmt.Errorf("overlay: map callout %q choreography %q is not a registered motion", callout.PinID, id)
+	}
+	animation, err := imageMotionAnimationResolved(id, nil, duration, 0, card.ID, TargetImage, resolved)
+	if err != nil {
+		return err
+	}
+	if layerUses3D(animation) {
+		return fmt.Errorf("overlay: map callout %q choreography %q is camera-backed and cannot drive a screen-space card", callout.PinID, id)
+	}
+	applyMotionRouting(card, animation)
+	return nil
+}
+
+func mapResolvedPinByID(resolved *resolvedMap, id string) (resolvedMapPin, bool) {
+	for _, pin := range resolved.Pins {
+		if pin.Contract.ID == id {
+			return pin, true
+		}
+	}
+	return resolvedMapPin{}, false
 }
 
 func mapPinByID(resolved *resolvedMap, id string) (SemanticMapPin, bool) {

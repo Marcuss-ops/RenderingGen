@@ -1,6 +1,7 @@
-// phrase_wrap.go owns the phrase wrapping policy shared by phrase text,
-// entity captions and layout measurement: the column budget, the line height
-// and the hard-break-preserving wrapper.
+// phrase_wrap.go owns the caption column budget and the hard-break-preserving
+// wrapper shared by entity captions and layout measurement. Phrase text with
+// valid geometry uses the pixel-budget wrapper below; the 25-column wrapper is
+// the caption policy and the fallback when geometry is unavailable.
 package overlay
 
 import (

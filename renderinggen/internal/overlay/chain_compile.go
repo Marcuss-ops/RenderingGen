@@ -80,12 +80,7 @@ func resolveChainSegment(ri resolvedItem, src *semanticPlan, registry *assetRegi
 		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d has invalid timing", ri.Item.ID, n)
 	}
 	segEndUS := seg.StartUS + seg.DurationUS
-	chainStartUS := ri.Item.StartMS * 1000
-	chainEndUS := ri.Item.EndMS * 1000
-	if ri.Item.StartUS != nil && ri.Item.DurationUS != nil {
-		chainStartUS = *ri.Item.StartUS
-		chainEndUS = *ri.Item.StartUS + *ri.Item.DurationUS
-	}
+	chainStartUS, chainEndUS := itemWindowUS(ri.Item)
 	if seg.StartUS < chainStartUS || segEndUS > chainEndUS {
 		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d [%d,%d) us escapes the chain window [%d,%d) us", ri.Item.ID, n, seg.StartUS, segEndUS, chainStartUS, chainEndUS)
 	}

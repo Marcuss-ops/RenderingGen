@@ -216,7 +216,7 @@ func firstFrameOfStream(frames []probeFrame, streamIndex int) (probeFrame, bool)
 // video-only ffprobe invocation. It is the fallback for the merged probe
 // document, which returns no frames when the input also has an audio stream.
 func probeFirstVideoFrameKey(ctx context.Context, path string) (bool, error) {
-	stdout, _, err := runTool(ctx, ffprobeBinary(), "-v", "error", "-select_streams", "v:0",
+	stdout, _, err := runTool(ctx, FFprobeBinary(), "-v", "error", "-select_streams", "v:0",
 		"-read_intervals", "%+#1", "-show_entries", "frame=key_frame",
 		"-of", "csv=p=0", path)
 	if err != nil {
@@ -285,7 +285,7 @@ func probeFile(ctx context.Context, path string, knownFrameCount int) (ProbeResu
 // readProbeDocument runs the ONE merged ffprobe invocation that certifies the
 // stream/format facts and the first-frame keyframe check.
 func readProbeDocument(ctx context.Context, path string) (ffprobeDocument, error) {
-	stdout, _, err := runTool(ctx, ffprobeBinary(), "-v", "error",
+	stdout, _, err := runTool(ctx, FFprobeBinary(), "-v", "error",
 		"-show_streams", "-show_format",
 		"-read_intervals", "%+#1", "-show_entries", "frame=key_frame,stream_index",
 		"-show_data", "-of", "json", path)
@@ -398,7 +398,7 @@ func applyProbeFrameCount(ctx context.Context, path string, result *ProbeResult,
 	if result.FrameCount != 0 {
 		return
 	}
-	countOut, _, err := runTool(ctx, ffprobeBinary(), "-v", "error", "-count_frames", "-select_streams", "v:0",
+	countOut, _, err := runTool(ctx, FFprobeBinary(), "-v", "error", "-count_frames", "-select_streams", "v:0",
 		"-show_entries", "stream=nb_read_frames", "-of", "default=nokey=1:noprint_wrappers=1", path)
 	if err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(countOut))); err == nil {

@@ -47,9 +47,8 @@ func resolveShapeCanvas(ri resolvedItem, src *semanticPlan) (float64, float64, [
 		if err != nil {
 			return 0, 0, nil, fmt.Errorf("overlay: item %q shape.position must contain two finite numbers: %w", ri.Item.ID, err)
 		}
-		if !finite(p[0]) || !finite(p[1]) {
-			return 0, 0, nil, fmt.Errorf("overlay: item %q shape.position must contain two finite numbers", ri.Item.ID)
-		}
+		// parse2Floats is the only producer of p and already rejects a non-finite
+		// component, so the stage does not need to test finiteness again.
 		pos = p
 	} else if width < float64(src.Width) || height < float64(src.Height) {
 		pos = []float64{(float64(src.Width) - width) / 2, (float64(src.Height) - height) / 2}
@@ -126,8 +125,10 @@ func applyShapeProceduralParams(shape *LayerShape, ri resolvedItem, shapeType st
 		if err != nil {
 			return fmt.Errorf("overlay: item %q shape.corner_radius must contain [tl, tr, br, bl]: %w", ri.Item.ID, err)
 		}
+		// parse4Floats is the only source of cr and it rejects a non-finite
+		// component before returning, so every entry here is already finite.
 		for i, c := range cr {
-			if c < 0 || c > maxRad || !finite(c) {
+			if c < 0 || c > maxRad {
 				return fmt.Errorf("overlay: item %q corner_radius[%d]=%v outside [0, %v]", ri.Item.ID, i, c, maxRad)
 			}
 		}

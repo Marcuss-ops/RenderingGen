@@ -191,7 +191,7 @@ func TestCompileSemanticEditorialAttachmentAdmissionIsConsistent(t *testing.T) {
 		"members": []any{map[string]any{
 			"member_id": "photo", "kind": "entity", "entity_id": "entity:test",
 			"start_us": 0, "duration_us": 2_000_000,
-			"attachments": []any{map[string]any{"attachment_id": "date", "role": "date", "value": "2024", "position": "badge"}},
+			"attachments": []any{map[string]any{"attachment_id": "date", "role": "date", "value": "2024", "position": "badge", "start_us": 500_000, "duration_us": 1_000_000}},
 		}},
 	}
 	plan := editorialSummaryPlan(composition)
@@ -219,10 +219,26 @@ func TestCompileSemanticEditorialAttachmentAdmissionIsConsistent(t *testing.T) {
 	if badge == nil || len(badge.Position) < 2 || badge.Position[0] < 43 || badge.Position[0] > 1237 || badge.Position[1] < 43 || badge.Position[1] > 677 {
 		t.Fatalf("badge attachment did not compile into the safe area: %+v", badge)
 	}
+	// The member spans 0..2000ms while the attachment authors 500..1500ms:
+	// at 24 fps that is frames [12,36), not the member's [0,48).
+	if badge.StartFrame != 12 || badge.DurationFrames != 24 {
+		t.Fatalf("attachment window = [%d,%d), want the authored [12,36)", badge.StartFrame, badge.StartFrame+badge.DurationFrames)
+	}
 
-	attachments := composition["members"].([]any)[0].(map[string]any)["attachments"].([]any)
-	attachments = append(attachments, map[string]any{"attachment_id": "caption", "role": "caption", "value": "caption"})
-	composition["members"].([]any)[0].(map[string]any)["attachments"] = attachments
+	member := composition["members"].([]any)[0].(map[string]any)
+	member["attachments"] = []any{map[string]any{"attachment_id": "date", "role": "date", "value": "2024", "start_us": 1_500_000, "duration_us": 1_000_000}}
+	raw, err = json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CompileSemantic(raw); err == nil || !strings.Contains(err.Error(), "escapes its parent image timing") {
+		t.Fatalf("attachment outside its parent image must fail closed: %v", err)
+	}
+
+	member["attachments"] = []any{
+		map[string]any{"attachment_id": "date", "role": "date", "value": "2024", "position": "badge"},
+		map[string]any{"attachment_id": "caption", "role": "caption", "value": "caption"},
+	}
 	raw, err = json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -371,6 +387,219 @@ func TestEditorialSummarySidecarFailsClosedOnUnsupportedOrForgedData(t *testing.
 				}
 			}
 			t.Fatalf("error %q did not contain any of %q", err, test.want)
+		})
+	}
+}
+
+// A parent window that is empty or inverted needs no term of its own in the
+// editorial child-window gates: the member window reaching those gates is
+// already a real interval (positive duration_us, no overflowing end), so it can
+// never fit inside an empty or inverted parent. These cases pin the implication
+// that lets the containment comparison stand alone.
+func TestEditorialChildWindowGateCatchesDegenerateParentWindows(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		startMS, endMS int64
+		plan           func(startMS, endMS int64) map[string]any
+		want           string
+	}{
+		{"map callout with empty parent", 0, 0, degenerateMapCalloutPlan, "escapes its map item timing"},
+		{"map callout with inverted parent", 2000, 1000, degenerateMapCalloutPlan, "escapes its map item timing"},
+		{"entity attachment with empty parent", 0, 0, degenerateEntityAttachmentPlan, "escapes its parent image timing"},
+		{"entity attachment with inverted parent", 2000, 1000, degenerateEntityAttachmentPlan, "escapes its parent image timing"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			raw, err := json.Marshal(test.plan(test.startMS, test.endMS))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := CompileSemantic(raw); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("degenerate parent %d..%d must be rejected by containment, got %v", test.startMS, test.endMS, err)
+			}
+		})
+	}
+}
+
+func degenerateMapCalloutPlan(startMS, endMS int64) map[string]any {
+	plan := cameraMapPlan()
+	item := plan["items"].([]any)[0].(map[string]any)
+	item["scene_id"], item["start_ms"], item["end_ms"] = "scene-1", startMS, endMS
+	item["asset_refs"] = append(item["asset_refs"].([]any), map[string]any{
+		"asset_id": "pin-photo", "sha256": strings.Repeat("d", 64), "url": "assets/maps/pin-photo.jpg", "media_type": "image/jpeg",
+	})
+	plan["editorial_compositions"] = []any{map[string]any{
+		"schema_version": "editorial_composition.v1", "composition_id": "degenerate-map-callout", "scene_id": "scene-1",
+		"window": map[string]any{"start_us": 0, "duration_us": 3_000_000},
+		"members": []any{map[string]any{
+			"member_id": "map", "kind": "map", "start_us": 0, "duration_us": 3_000_000,
+			"pins": []any{map[string]any{
+				"pin_id": "first", "latitude": 0.0, "longitude": 0.0,
+				"callout": map[string]any{
+					"kind": "photo", "asset": map[string]any{"asset_id": "pin-photo", "sha256": strings.Repeat("d", 64), "media_type": "image/jpeg"},
+					"connector": "leader", "placement": "auto", "choreography": "image_focus_reveal",
+				},
+			}},
+		}},
+	}}
+	return plan
+}
+
+func degenerateEntityAttachmentPlan(startMS, endMS int64) map[string]any {
+	composition := map[string]any{
+		"schema_version": "editorial_composition.v1", "composition_id": "degenerate-entity-attachment",
+		"scene_id": "scene-1", "window": map[string]any{"start_us": 0, "duration_us": 2_000_000},
+		"members": []any{map[string]any{
+			"member_id": "photo", "kind": "entity", "entity_id": "entity:test",
+			"start_us": 0, "duration_us": 2_000_000,
+			"attachments": []any{map[string]any{"attachment_id": "date", "role": "date", "value": "2024"}},
+		}},
+	}
+	plan := editorialSummaryPlan(composition)
+	plan["duration_ms"] = 2000
+	plan["items"] = []any{map[string]any{
+		"id": "photo", "scene_id": "scene-1", "entity_id": "entity:test", "kind": "image",
+		"template_id": "IMAGE_OVERLAY", "preset_id": "image_focus_in", "start_ms": startMS, "end_ms": endMS,
+		"asset_refs": []any{map[string]any{"asset_id": "photo-asset", "sha256": strings.Repeat("b", 64), "url": "assets/photo.jpg", "media_type": "image/jpeg"}},
+		"params":     map[string]any{"width": 360, "height": 260, "position_x": 0, "position_y": 0},
+	}}
+	return plan
+}
+
+// staticMapCalloutPlan is the static-plate counterpart of cameraMapPlan: no
+// camera_move, so the callout anchors on the resolved raster pin instead of a
+// baked pose sequence.
+func staticMapCalloutPlan(callout map[string]any) map[string]any {
+	plan := georeferencedMapPlan(0, 0)
+	item := plan["items"].([]any)[0].(map[string]any)
+	item["scene_id"] = "scene-1"
+	item["asset_refs"] = append(item["asset_refs"].([]any), map[string]any{
+		"asset_id": "pin-photo", "sha256": strings.Repeat("d", 64),
+		"url": "assets/maps/pin-photo.jpg", "media_type": "image/jpeg",
+	})
+	plan["editorial_compositions"] = []any{map[string]any{
+		"schema_version": "editorial_composition.v1", "composition_id": "static-map-callout", "scene_id": "scene-1",
+		"window": map[string]any{"start_us": 0, "duration_us": 3_000_000},
+		"members": []any{map[string]any{
+			"member_id": "map", "kind": "map", "start_us": 0, "duration_us": 3_000_000,
+			"pins": []any{map[string]any{"pin_id": "target", "latitude": 0.0, "longitude": 0.0, "callout": callout}},
+		}},
+	}}
+	return plan
+}
+
+func staticMapCallout(extra map[string]any) map[string]any {
+	callout := map[string]any{
+		"kind":      "photo",
+		"asset":     map[string]any{"asset_id": "pin-photo", "sha256": strings.Repeat("d", 64), "media_type": "image/jpeg"},
+		"connector": "leader", "placement": "auto", "choreography": "image_focus_reveal",
+	}
+	for key, value := range extra {
+		callout[key] = value
+	}
+	return callout
+}
+
+// TestCompileSemanticEditorialMapCalloutOnStaticMapHonorsAuthoredBoxTimingAndMotion
+// pins the three gaps the callout lowering had: a static plate was rejected,
+// the authored box was ignored, the choreography was decoded but never applied,
+// and the callout always inherited the whole map window.
+func TestCompileSemanticEditorialMapCalloutOnStaticMapHonorsAuthoredBoxTimingAndMotion(t *testing.T) {
+	plan := staticMapCalloutPlan(staticMapCallout(map[string]any{
+		"width": 300.0, "height": 180.0, "start_us": 1_000_000, "duration_us": 1_000_000,
+	}))
+	result, err := compileMapTestPlan(t, plan)
+	if err != nil {
+		t.Fatalf("compile static-map callout: %v", err)
+	}
+	var card, leader *Layer
+	for index := range result.Plan.Layers {
+		layer := &result.Plan.Layers[index]
+		switch layer.ID {
+		case "map:callout:target":
+			card = layer
+		case "map:callout:target:leader":
+			leader = layer
+		}
+	}
+	if card == nil || leader == nil {
+		t.Fatalf("static callout did not lower: card=%+v leader=%+v", card, leader)
+	}
+	if card.StartFrame != 30 || card.DurationFrames != 30 {
+		t.Fatalf("callout window = [%d,%d), want the authored second [30,60)", card.StartFrame, card.StartFrame+card.DurationFrames)
+	}
+	if len(card.Size) < 2 || card.Size[0] != 300 || card.Size[1] != 180 {
+		t.Fatalf("callout box = %v, want the authored 300x180", card.Size)
+	}
+	if card.Animation == nil || len(card.Animation.Tracks) == 0 {
+		t.Fatalf("declared choreography was not applied to the card: %+v", card.Animation)
+	}
+	if !card.ScreenSpace || card.Enable3D {
+		t.Fatalf("a photo callout must stay a screen-space 2D card: screen_space=%v enable_3d=%v", card.ScreenSpace, card.Enable3D)
+	}
+	if leader.Animation == nil || len(leader.Animation.Tracks) != 4 {
+		t.Fatalf("leader did not lower to four transform tracks: %+v", leader.Animation)
+	}
+	for _, track := range leader.Animation.Tracks {
+		if len(track.Keyframes) != 30 {
+			t.Fatalf("static leader track %s has %d samples, want 30", track.Property, len(track.Keyframes))
+		}
+	}
+	xTrack := leader.Animation.Tracks[0].Keyframes
+	if xTrack[0].Value != xTrack[len(xTrack)-1].Value {
+		t.Fatalf("a static plate must not drift the leader endpoint: %+v", xTrack)
+	}
+}
+
+// TestEditorialMapCalloutAcceptsBothPublishedConnectors pins the contract's
+// canonical connector name. PipelineGen emits `leader_line` (ConnectorLeader)
+// and the shared corpus uses it, but this worker used to admit only `leader`,
+// so a corpus-conformant composition was rejected. Both spellings must lower to
+// the same card and the same leader tracks.
+func TestEditorialMapCalloutAcceptsBothPublishedConnectors(t *testing.T) {
+	for _, connector := range []string{"leader", "leader_line"} {
+		t.Run(connector, func(t *testing.T) {
+			result, err := compileMapTestPlan(t, staticMapCalloutPlan(staticMapCallout(map[string]any{"connector": connector})))
+			if err != nil {
+				t.Fatalf("connector %q is part of the published contract but was rejected: %v", connector, err)
+			}
+			var card, leader *Layer
+			for index := range result.Plan.Layers {
+				layer := &result.Plan.Layers[index]
+				switch layer.ID {
+				case "map:callout:target":
+					card = layer
+				case "map:callout:target:leader":
+					leader = layer
+				}
+			}
+			if card == nil || leader == nil {
+				t.Fatalf("connector %q did not lower a card and a leader: card=%+v leader=%+v", connector, card, leader)
+			}
+			if leader.Animation == nil || len(leader.Animation.Tracks) != 4 {
+				t.Fatalf("connector %q must draw the same four-track leader: %+v", connector, leader.Animation)
+			}
+		})
+	}
+}
+
+func TestEditorialMapCalloutBoxAndWindowFailClosed(t *testing.T) {
+	cases := []struct {
+		name  string
+		extra map[string]any
+		want  string
+	}{
+		{"unsupported connector", map[string]any{"connector": "elbow"}, "unsupported photo callout"},
+		{"half box", map[string]any{"width": 300.0, "height": 0.0}, "callout box"},
+		{"tiny box", map[string]any{"width": 10.0, "height": 10.0}, "callout box"},
+		{"half window", map[string]any{"start_us": 1_000_000}, "callout window"},
+		{"window escapes map", map[string]any{"start_us": 2_500_000, "duration_us": 1_000_000}, "escapes its map item window"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := compileMapTestPlan(t, staticMapCalloutPlan(staticMapCallout(tc.extra)))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want error containing %q, got %v", tc.want, err)
+			}
 		})
 	}
 }

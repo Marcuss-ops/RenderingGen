@@ -49,8 +49,15 @@ jobs:
       # (renderinggen/), which is where the tests resolve them from.
       - name: Preflight media tooling, fixtures and catalog
         run: |
-          ffmpeg -version >/dev/null
-          ffprobe -version >/dev/null
+          # Print the build, not just prove presence. The canonical profiles pin
+          # an avcC (SPS/PPS) identity that only an encoder can emit; when a
+          # fingerprint assertion fails, the first question is WHICH ffmpeg
+          # produced the bytes. Without this line a failed run gives the hash
+          # and nothing to compare it against, which is exactly how a toolchain
+          # drift gets misread as a contract regression. The runner image is
+          # mutable, so this also records what the suite actually ran against.
+          ffmpeg -version | head -1
+          ffprobe -version | head -1
           test -f "$CHRONONTEMPLATE_CATALOG/ne_50m_admin_0_countries.geojson" \
             || { echo "::error::geographic catalog missing at $CHRONONTEMPLATE_CATALOG" >&2; exit 1; }
           for fixture in ../testdata/golden/background.mp4 ../testdata/golden/Pale-Olive.mp4 ../testdata/golden/assets/fonts/Poppins-Bold.ttf ../testdata/golden/SHA256SUMS; do

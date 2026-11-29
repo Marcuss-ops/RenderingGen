@@ -140,6 +140,18 @@ const (
 	ProfileVeloxH264720p30V1  = "velox-h264-720p30-v1"
 )
 
+// canonicalAssemblyCodecConfigSHA256 is the ONE owner of the canonical avcC
+// (SPS/PPS) identity. The assembly-ready profiles and the V3 overlay profile
+// must certify the SAME parameter sets: concat -c copy writes only the first
+// segment's avcC, so two literals that drift apart would produce segments that
+// each pass their own profile gate and then assemble into a stream whose later
+// segments carry a decoder configuration nobody certified.
+//
+// Recertifying it means re-running the canonical recipe
+// (canonicalOutputFFmpegArgs) and pinning the extradata sha256 it emits — not
+// editing this line alone. See docs/tickets/render-audit-2026-11-26/.
+const canonicalAssemblyCodecConfigSHA256 = "7201ce80a2b2b32a0c1a89501851099f267c1767d59ff799db744f72032aae5a"
+
 // assemblyReadyProfile returns the shared VeloxEditing assembly invariants: the
 // stream facts the concat -c copy assembler and the consumer contract gate
 // depend on, sourced from the VeloxEditing assembly contract (V1/V2 differ only
@@ -196,7 +208,7 @@ func assemblyReadyProfile() OutputProfile {
 		// The exact avcC (SPS/PPS) identity of the canonical assembly lane.
 		// A High 4.0 profile with a different SPS/PPS is not packet-copy
 		// compatible: concat -c copy writes only the first segment's avcC.
-		CodecConfigSHA256:   "7201ce80a2b2b32a0c1a89501851099f267c1767d59ff799db744f72032aae5a",
+		CodecConfigSHA256:   canonicalAssemblyCodecConfigSHA256,
 		PixelFormat:         "yuv420p",
 		Container:           "mp4",
 		RequireNoAudio:      false,
@@ -296,7 +308,7 @@ var profiles = map[string]OutputProfile{
 		p := overlayVideoOnlyProfile()
 		p.ID = ProfileVeloxOverlayVideoOnlyV3
 		p.VideoLevel = "4.0"
-		p.CodecConfigSHA256 = "7201ce80a2b2b32a0c1a89501851099f267c1767d59ff799db744f72032aae5a"
+		p.CodecConfigSHA256 = canonicalAssemblyCodecConfigSHA256
 		p.VideoTimeBaseNum = 1
 		p.VideoTimeBaseDen = 90000
 		return p

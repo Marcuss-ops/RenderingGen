@@ -155,7 +155,7 @@ func remuxCanonicalV3(ctx context.Context, path string, profile media.OutputProf
 		"-movflags", "+faststart",
 		temp,
 	}
-	if _, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); err != nil {
+	if _, err := exec.CommandContext(ctx, media.FFmpegBinary(), args...).CombinedOutput(); err != nil {
 		// A remux failure is not fatal: the x264 path is the certified
 		// fallback and still emits the profile.
 		return false, nil
@@ -190,9 +190,14 @@ func encodeCanonicalOutput(ctx context.Context, path string, profile media.Outpu
 	keepAudio := !isCanonicalOverlayV3(profileID)
 	temp := path + ".canonical.tmp.mp4"
 	defer os.Remove(temp) // best-effort temp cleanup; ffmpeg overwrites it with -y
-	cmd := exec.CommandContext(ctx, "ffmpeg", canonicalOutputFFmpegArgs(path, temp, keepAudio, profile.FPSNum, profile.FPSDen)...)
+	// media.FFmpegBinary(), not the literal "ffmpeg": the profile constants
+	// certify the bytes THIS binary emits, so a deployment that pins a build
+	// through media.ffmpeg_binary must have the certified pass use it. A
+	// PATH lookup here would let the gate certify one build and the pin name
+	// another.
+	cmd := exec.CommandContext(ctx, media.FFmpegBinary(), canonicalOutputFFmpegArgs(path, temp, keepAudio, profile.FPSNum, profile.FPSDen)...)
 	if output, err := cmd.CombinedOutput(); err != nil {
-		return false, fmt.Errorf("ffmpeg canonical encode: %w: %s", err, output)
+		return false, fmt.Errorf("canonical encode via %s: %w: %s", media.FFmpegBinary(), err, output)
 	}
 
 	probeStart := time.Now()
@@ -202,7 +207,12 @@ func encodeCanonicalOutput(ctx context.Context, path string, profile media.Outpu
 	}
 	probeMS := float64(time.Since(probeStart).Microseconds()) / 1000
 	if err := profile.ValidateProbe(probe); err != nil {
-		return false, fmt.Errorf("canonical output rejected by %s: %w", profile.ID, err)
+		// Name the encoder that produced the rejected bytes. The avcC check is
+		// the one dimension whose failure is otherwise unattributable: a
+		// drifted constant, a changed recipe and a different ffmpeg build all
+		// read as `SPS/PPS fingerprint`. The identity costs one `-version` on
+		// a fatal path and turns the next occurrence into a diagnosis.
+		return false, fmt.Errorf("canonical output rejected by %s (encoder %s): %w", profile.ID, media.ToolchainIdentity(ctx), err)
 	}
 
 	hashStart := time.Now()

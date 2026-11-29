@@ -133,9 +133,6 @@ func validateMapContract(item semanticItem, kind ItemKind, canvasWidth, canvasHe
 	if m.CameraMove == nil && (m.Width != canvasWidth || m.Height != canvasHeight) {
 		return fmt.Errorf("overlay: map item %q static raster %dx%d does not match the %dx%d canvas", item.ID, m.Width, m.Height, canvasWidth, canvasHeight)
 	}
-	if m.CameraMove != nil && (m.Width < 1 || m.Height < 1) {
-		return fmt.Errorf("overlay: map item %q raster dimensions must be positive", item.ID)
-	}
 	if m.Width > maxMapRasterWidth || m.Height > maxMapRasterHeight {
 		return fmt.Errorf("overlay: map item %q raster %dx%d exceeds the contract maximum %dx%d", item.ID, m.Width, m.Height, maxMapRasterWidth, maxMapRasterHeight)
 	}
@@ -208,6 +205,24 @@ var (
 	}
 )
 
+// certifiedMapPresentationKeys is the ordered enumeration of the certified
+// single-value presentation params. It is a slice, not the map literal it used
+// to be, for two reasons: a map literal allocates on every validation call, and
+// Go randomises map iteration, so an item declaring two unsupported keys
+// reported a DIFFERENT first error on each run. A validator whose message
+// depends on the run is not reproducible — the one property a diagnostic needs.
+var certifiedMapPresentationKeys = []struct {
+	key       string
+	certified map[string]bool
+}{
+	{"map_animation", certifiedMapCompositions},
+	{"map_camera_animation", certifiedMapCameraAnimations},
+	{"map_label_animation", certifiedMapLabelAnimations},
+	{"map_backend", certifiedMapBackends},
+	{"map_group_strategy", certifiedMapGroupStrategies},
+	{"map_fx", certifiedMapFx},
+}
+
 // validateMapPresentationParams admits the new certified map presentation
 // contract on map items. Every field is optional (absent = legacy behaviour);
 // present fields must be internally consistent — per-pin timing may only
@@ -219,25 +234,22 @@ func validateMapPresentationParams(item semanticItem) error {
 	}
 	if raw, present := params["map_place"]; present {
 		place, ok := raw.(string)
-		if !ok || strings.TrimSpace(place) == "" || len(place) > 200 || !isSingleLineVisibleText(place) {
+		// isSingleLineVisibleText already rejects a blank place, so a separate
+		// TrimSpace check restated one of its clauses.
+		if !ok || len(place) > 200 || !isSingleLineVisibleText(place) {
 			return fmt.Errorf("overlay: map item %q map_place must be non-blank single-line text of at most 200 bytes", item.ID)
 		}
 	}
-	for key, certified := range map[string]map[string]bool{
-		"map_animation":        certifiedMapCompositions,
-		"map_camera_animation": certifiedMapCameraAnimations,
-		"map_label_animation":  certifiedMapLabelAnimations,
-		"map_backend":          certifiedMapBackends,
-		"map_group_strategy":   certifiedMapGroupStrategies,
-		"map_fx":               certifiedMapFx,
-	} {
-		raw, present := params[key]
+	for _, certifiedKey := range certifiedMapPresentationKeys {
+		raw, present := params[certifiedKey.key]
 		if !present {
 			continue
 		}
-		value, ok := raw.(string)
-		if !ok || value == "" || !certified[value] {
-			return fmt.Errorf("overlay: map item %q declares unsupported %s %v", item.ID, key, raw)
+		// The certified sets hold catalog ids, and mapcatalog.Load rejects a blank
+		// id, so membership already rejects "": an explicit emptiness test could
+		// never be the deciding clause.
+		if value, ok := raw.(string); !ok || !certifiedKey.certified[value] {
+			return fmt.Errorf("overlay: map item %q declares unsupported %s %v", item.ID, certifiedKey.key, raw)
 		}
 	}
 	if raw, present := params["map_fx"]; present {
@@ -285,11 +297,15 @@ func validateMapPresentationParams(item semanticItem) error {
 			// item carries no duration (legacy millisecond path unset),
 			// there is no window to enforce — skip rather than rejecting
 			// a well-formed pin schedule.
-			mapDurationUS := item.EndMS*1000 - item.StartMS*1000
-			if item.StartUS != nil && item.DurationUS != nil {
-				mapDurationUS = *item.DurationUS
-			}
-			if mapDurationUS > 0 && (startUS > float64(mapDurationUS) || durationUS > float64(mapDurationUS) || startUS+durationUS > float64(mapDurationUS)) {
+			//
+			// One comparison, not three. start_us >= 0 and duration_us > 0 are
+			// enforced immediately above, so `start_us > map` and
+			// `duration_us > map` are both IMPLIED by `start_us+duration_us >
+			// map`; the three-way disjunction could never reject a pin the
+			// single sum check accepts.
+			mapStartUS, mapEndUS := itemWindowUS(item)
+			mapDurationUS := mapEndUS - mapStartUS
+			if mapDurationUS > 0 && startUS+durationUS > float64(mapDurationUS) {
 				return fmt.Errorf("overlay: map item %q map_pin_timing[%q] escapes the map window: start_us=%v duration_us=%v map_duration_us=%d", item.ID, pinID, startUS, durationUS, mapDurationUS)
 			}
 		}
@@ -302,7 +318,10 @@ func validateMapPresentationParams(item semanticItem) error {
 		index, indexOK := mapParamNumber(group, "index")
 		count, countOK := mapParamNumber(group, "count")
 		size, sizeOK := mapParamNumber(group, "size")
-		if !indexOK || !countOK || !sizeOK || index < 1 || count < 1 || index > count || size < 1 {
+		// 1 <= index <= count already implies count >= 1: when index >= 1 a
+		// count below 1 fails index > count, and when index < 1 the earlier
+		// clause reports this same error.
+		if !indexOK || !countOK || !sizeOK || index < 1 || index > count || size < 1 {
 			return fmt.Errorf("overlay: map item %q map_group requires 1 <= index <= count and size >= 1", item.ID)
 		}
 	}
@@ -484,18 +503,45 @@ func validateMapLODs(item semanticItem, canvasWidth, canvasHeight int) error {
 	if m.Width != m.LODs[0].Width || m.Height != m.LODs[0].Height || m.LODs[0].Zoom != m.Zoom || m.LODs[0].Center != m.Center {
 		return fmt.Errorf("overlay: camera map item %q base raster must match first LOD", item.ID)
 	}
-	if move.StartZoom < 0 || move.EndZoom > 18 || move.EndZoom <= move.StartZoom ||
+	// A negative start_zoom cannot be the defect reported here. The basemap
+	// binding above ties the first LOD's zoom to m.Zoom, and validateMapContract
+	// has already bounded m.Zoom to [0, maxMapZoom]. So a negative start_zoom
+	// either equals the first LOD zoom (the basemap binding has already failed)
+	// or differs from it (the equality term below fails with this same error).
+	// A `start_zoom < 0` term could never be the reason this gate rejects a plan.
+	if move.EndZoom > 18 || move.EndZoom <= move.StartZoom ||
 		move.StartZoom != float64(m.LODs[0].Zoom) || move.EndZoom != float64(m.LODs[len(m.LODs)-1].Zoom) {
 		return fmt.Errorf("overlay: camera map item %q zoom must increase from first to last LOD", item.ID)
 	}
-	for name, point := range map[string]SemanticMapPoint{"from": move.From, "to": move.To} {
-		if err := validateMapPoint(point.Latitude, point.Longitude); err != nil {
-			return fmt.Errorf("overlay: map item %q camera %s: %w", item.ID, name, err)
+	// Ordered slices, not map literals: Go randomises map iteration, so an item
+	// with two bad camera endpoints (or two bad camera scalars) would report a
+	// different first error on every run. A diagnostic that depends on the run
+	// is not reproducible — the one property a validator's message needs.
+	for _, endpoint := range []struct {
+		name  string
+		point SemanticMapPoint
+	}{
+		{"from", move.From},
+		{"to", move.To},
+	} {
+		if err := validateMapPoint(endpoint.point.Latitude, endpoint.point.Longitude); err != nil {
+			return fmt.Errorf("overlay: map item %q camera %s: %w", item.ID, endpoint.name, err)
 		}
 	}
-	for name, value := range map[string]float64{"start_zoom": move.StartZoom, "end_zoom": move.EndZoom, "start_tilt_deg": move.StartTiltDeg, "end_tilt_deg": move.EndTiltDeg, "bearing_deg": move.BearingDeg} {
-		if !finite(value) {
-			return fmt.Errorf("overlay: map item %q camera %s must be finite", item.ID, name)
+	// The zoom fields are absent here on purpose: the zoom gate above already
+	// rejects every non-finite zoom (NaN never equals a LOD's integer zoom, a
+	// NaN end zoom fails the equality check, and +Inf exceeds the bound), so a
+	// finite entry for either could never be the reported defect.
+	for _, field := range []struct {
+		name  string
+		value float64
+	}{
+		{"start_tilt_deg", move.StartTiltDeg},
+		{"end_tilt_deg", move.EndTiltDeg},
+		{"bearing_deg", move.BearingDeg},
+	} {
+		if !finite(field.value) {
+			return fmt.Errorf("overlay: map item %q camera %s must be finite", item.ID, field.name)
 		}
 	}
 	if math.Abs(move.StartTiltDeg) > 80 || math.Abs(move.EndTiltDeg) > 80 || math.Abs(move.BearingDeg) > 360 {
@@ -509,8 +555,13 @@ func validateMapLODs(item semanticItem, canvasWidth, canvasHeight int) error {
 		if err := validateMapPoint(lod.Center.Latitude, lod.Center.Longitude); err != nil {
 			return fmt.Errorf("overlay: map item %q LOD[%d]: %w", item.ID, index, err)
 		}
-		if strings.TrimSpace(lod.SourceID) == "" || strings.TrimSpace(lod.SourceLicense) == "" ||
-			lod.SourceLicense != m.SourceLicense || lod.Attribution != m.Attribution || validateMapAttribution(lod.Attribution) != nil {
+		// Provenance is decided against the basemap, and validateMapContract has
+		// already proven the basemap's own licence non-blank and its attribution
+		// valid. A blank LOD licence can therefore never equal the basemap
+		// licence, and an invalid LOD attribution can never equal a valid basemap
+		// attribution: both are reported by the equality terms below with this
+		// same error, so neither needs a term of its own here.
+		if strings.TrimSpace(lod.SourceID) == "" || lod.SourceLicense != m.SourceLicense || lod.Attribution != m.Attribution {
 			return fmt.Errorf("overlay: map item %q LOD[%d] provenance and attribution must match the basemap", item.ID, index)
 		}
 		asset := item.Assets[index]

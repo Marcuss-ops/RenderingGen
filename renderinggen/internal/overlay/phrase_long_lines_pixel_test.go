@@ -14,8 +14,8 @@ import (
 )
 
 // longPhraseText is deliberately far past the six-word ceiling the fragment
-// extractor used to impose: at the 25-column hard wrap it becomes a
-// seven-line phrase, which is exactly the shape that regressed.
+// extractor used to impose: against the preset's pixel budget it becomes a
+// multi-line phrase, which is exactly the shape that regressed.
 const longPhraseText = "Può contenere una frase intera molto lunga con accenti e parole naturali " +
 	"senza perdere una parola, anche se supera le sei parole del limite precedente."
 

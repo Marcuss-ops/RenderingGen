@@ -52,13 +52,6 @@ type shortPhraseRecipe struct {
 	} `json:"timing"`
 }
 
-// ShortPhraseStyle describes one C++-authored selectable animation.
-type ShortPhraseStyle struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Subcategory string `json:"subcategory"`
-}
-
 var (
 	shortPhraseStylesOnce  sync.Once
 	shortPhraseStylesValue []shortPhraseRecipe
@@ -230,6 +223,12 @@ func shortPhraseWindowShape(window string) string {
 }
 
 // ShortPhraseStyleIDs returns the generated short-phrase style ids in C++ catalog order.
+//
+// This is the registry's whole renderer-facing projection of the short-phrase
+// catalog. A label projection (ID/Title/Subcategory, `ShortPhraseStyles`) was
+// removed: no consumer inside this repository or in the workspace siblings that
+// build against it read it, and the canonical catalog already owns those fields
+// for every registered recipe, so it was a second definition of the same data.
 func (r *RegistryType) ShortPhraseStyleIDs() []string {
 	recipes, err := readShortPhraseStyles()
 	if err != nil {
@@ -242,19 +241,8 @@ func (r *RegistryType) ShortPhraseStyleIDs() []string {
 	return ids
 }
 
-// ShortPhraseStyles returns renderer-facing labels for the Short Phrases style picker.
-func (r *RegistryType) ShortPhraseStyles() []ShortPhraseStyle {
-	recipes, err := readShortPhraseStyles()
-	if err != nil {
-		return nil
-	}
-	styles := make([]ShortPhraseStyle, len(recipes))
-	for i, recipe := range recipes {
-		styles[i] = ShortPhraseStyle{ID: recipe.ID, Title: recipe.Title, Subcategory: recipe.Subcategory}
-	}
-	return styles
-}
-
+// registerShortPhraseStyles registers the non-web short-phrase recipes into the
+// canonical registry.
 func registerShortPhraseStyles(registry *RegistryType) error {
 	recipes, err := readShortPhraseStyles()
 	if err != nil {

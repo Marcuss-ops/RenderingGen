@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -128,8 +129,106 @@ func TestTypewriterMotionSplitByPhraseLength(t *testing.T) {
 	}
 }
 
+// TestLongPhraseRuntimeFallbackNeverSelectsShortOnlyGestures pins the runtime
+// default, not only the picker: an important phrase without motion_id must get
+// a long-compatible entrance even when the legacy pool still carries the short
+// typewriter gestures.
+func TestLongPhraseRuntimeFallbackNeverSelectsShortOnlyGestures(t *testing.T) {
+	longText := "this is a long phrase with seven words"
+	longPool := runtimeDefaultPhrasePoolForWords(longText)
+	if len(longPool) == 0 {
+		t.Fatal("runtime long-phrase fallback is empty")
+	}
+	if canonical := motion.PhraseMotionIDsForWords(6); len(longPool) != len(canonical) {
+		t.Fatalf("fallback pool has %d entries, canonical long projection has %d", len(longPool), len(canonical))
+	}
+	if containsString(longPool, "typewriter_glyph_drift_short") {
+		t.Fatal("long fallback still contains the short-only typewriter gesture")
+	}
+	for i := 0; i < 512; i++ {
+		id := runtimeDefaultPhraseMotionID(
+			&semanticPlan{PlanID: "plan", VideoID: "video"},
+			fmt.Sprintf("phrase-%d", i),
+			longText,
+			300,
+		)
+		if id == "" {
+			t.Fatal("runtime fallback returned an empty motion")
+		}
+		definition, err := resolveMotionDefinition(id)
+		if err != nil || definition == nil {
+			t.Fatalf("fallback motion %q is not resolvable: %v", id, err)
+		}
+		if motion.PhraseMotionIsShortOnly(definition) {
+			t.Fatalf("fallback selected short-only motion %q for a long phrase", id)
+		}
+	}
+}
+
+// A short phrase must keep the short-compatible projection; the fallback and
+// the picker now read the same length class, not one flat legacy pool.
+func TestShortPhraseRuntimeFallbackStaysInTheShortPool(t *testing.T) {
+	const shortText = "three word phrase"
+	shortPool := runtimeDefaultPhrasePoolForWords(shortText)
+	if len(shortPool) == 0 {
+		t.Fatal("runtime short-phrase pool is empty")
+	}
+	for i := 0; i < 512; i++ {
+		id := runtimeDefaultPhraseMotionID(
+			&semanticPlan{PlanID: "plan", VideoID: "video"},
+			fmt.Sprintf("short-%d", i),
+			shortText,
+			300,
+		)
+		if !containsString(shortPool, id) {
+			t.Fatalf("short fallback selected %q outside the 3-word pool", id)
+		}
+	}
+}
+
+// TestRuntimeFallbackRespectsDeclaredDurationBounds pins the last-resort
+// selection to the layer it animates: at 45 frames the short pool still holds
+// entrances with an `enter` that fits but a declared 60-frame minimum, so the
+// bound, not the entrance length, is what must reject them.
+func TestRuntimeFallbackRespectsDeclaredDurationBounds(t *testing.T) {
+	const budget = int64(45)
+	pool := runtimeDefaultPhrasePoolForWords("three word phrase")
+	guarded := 0
+	for _, id := range pool {
+		definition, err := resolveMotionDefinition(id)
+		if err == nil && definition != nil && int64(definition.Enter) <= budget &&
+			definition.DurationBounds != nil && definition.DurationBounds.MinimumFrames > budget {
+			guarded++
+		}
+	}
+	if guarded == 0 {
+		t.Fatalf("no %d-frame-compatible entrance declares a longer minimum: the bound is not exercised", budget)
+	}
+	for i := 0; i < 512; i++ {
+		id := runtimeDefaultPhraseMotionID(
+			&semanticPlan{PlanID: "plan", VideoID: "video"},
+			fmt.Sprintf("short-card-%d", i),
+			"three word phrase",
+			budget,
+		)
+		if id == "" {
+			t.Fatal("runtime fallback returned an empty motion")
+		}
+		definition, err := resolveMotionDefinition(id)
+		if err != nil || definition == nil {
+			t.Fatalf("fallback motion %q is not resolvable: %v", id, err)
+		}
+		if int64(definition.Enter) > budget {
+			t.Fatalf("fallback selected %q with a %d-frame entrance for a %d-frame card", id, definition.Enter, budget)
+		}
+		if bounds := definition.DurationBounds; bounds != nil && bounds.MinimumFrames > budget {
+			t.Fatalf("fallback selected %q with a %d-frame minimum for a %d-frame card", id, bounds.MinimumFrames, budget)
+		}
+	}
+}
+
 func TestTypewriterMotionsAreInThePhrasePool(t *testing.T) {
-	pool := motion.PhraseMotionPool()
+	pool := canonicalPhrasePool(t)
 	for _, id := range append(append([]string{}, typewriterShortIDs...), typewriterLongIDs...) {
 		if !containsString(pool, id) {
 			t.Fatalf("phrase_motion_pool does not offer %q", id)

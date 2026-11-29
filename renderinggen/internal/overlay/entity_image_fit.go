@@ -63,47 +63,62 @@ func FitImageLayersToSizes(plan *Plan, sizes map[string]ImageSize) (bool, error)
 			return false, fmt.Errorf("overlay: align entity caption for %q: %w", layer.ID, err)
 		}
 		layer.EntityImage = false
-		for j := range plan.Layers {
-			component := &plan.Layers[j]
-			if component.PremiumParentImageID != layer.ID {
-				continue
-			}
-			if component.PremiumCanvasSize {
-				component.Size = []float64{float64(plan.Canvas.Width), float64(plan.Canvas.Height)}
-				component.Position = []float64{0, 0}
-				continue
-			}
-			if len(component.PremiumSizeScale) == 2 {
-				component.Size = []float64{layer.Size[0] * component.PremiumSizeScale[0], layer.Size[1] * component.PremiumSizeScale[1]}
-			} else if len(component.PremiumParentSize) == 2 {
-				component.Size = append([]float64(nil), component.PremiumParentSize...)
-			}
-			if len(layer.Position) >= 2 {
-				component.Position = []float64{layer.Position[0], layer.Position[1]}
-				if len(component.PremiumPositionOffset) == 2 {
-					component.Position[0] += component.PremiumPositionOffset[0]
-					component.Position[1] += component.PremiumPositionOffset[1]
-				}
-			}
-			if component.PremiumSyncTransform {
-				SyncPremiumComponentTransform(layer, component)
-			}
-			if component.PremiumPathKind == "rounded_rect" && component.Shape != nil {
-				radius := layer.Radius * component.PremiumRadiusScale
-				if radius == 0 {
-					radius = layer.Radius
-				}
-				component.Shape.Path = RoundedPremiumRectPath(component.Size[0], component.Size[1], radius)
-				if component.PremiumShapeKind == "rounded_rect" {
-					component.Shape.Radius = radius
-				}
-			}
-		}
+		syncPremiumComponentsToFittedImage(plan, layer)
 	}
 	if err := ValidateEntityCaptionCollisions(plan.Layers, plan.Canvas.Width, plan.Canvas.Height); err != nil {
 		return false, fmt.Errorf("overlay: fitted entity caption layout: %w", err)
 	}
 	return changed, nil
+}
+
+// syncPremiumComponentsToFittedImage re-lays-out the premium frame and mask
+// components that hang off a just-fitted entity image. It is a separate
+// responsibility from fitting the image itself — it reconciles OTHER layers to
+// the geometry the fit produced — and it used to be a five-level nesting inside
+// FitImageLayersToSizes, where the fit rule and the component rule were
+// interleaved.
+//
+// The parent's box is authoritative: a canvas-sized component takes the canvas,
+// a scaled component multiplies the fitted size, and a pinned component keeps
+// its authored parent size. Position always comes from the fitted image plus
+// the component's own offset, so a component can never trail a stale box.
+func syncPremiumComponentsToFittedImage(plan *Plan, image *Layer) {
+	for j := range plan.Layers {
+		component := &plan.Layers[j]
+		if component.PremiumParentImageID != image.ID {
+			continue
+		}
+		if component.PremiumCanvasSize {
+			component.Size = []float64{float64(plan.Canvas.Width), float64(plan.Canvas.Height)}
+			component.Position = []float64{0, 0}
+			continue
+		}
+		if len(component.PremiumSizeScale) == 2 {
+			component.Size = []float64{image.Size[0] * component.PremiumSizeScale[0], image.Size[1] * component.PremiumSizeScale[1]}
+		} else if len(component.PremiumParentSize) == 2 {
+			component.Size = append([]float64(nil), component.PremiumParentSize...)
+		}
+		if len(image.Position) >= 2 {
+			component.Position = []float64{image.Position[0], image.Position[1]}
+			if len(component.PremiumPositionOffset) == 2 {
+				component.Position[0] += component.PremiumPositionOffset[0]
+				component.Position[1] += component.PremiumPositionOffset[1]
+			}
+		}
+		if component.PremiumSyncTransform {
+			SyncPremiumComponentTransform(image, component)
+		}
+		if component.PremiumPathKind == "rounded_rect" && component.Shape != nil {
+			radius := image.Radius * component.PremiumRadiusScale
+			if radius == 0 {
+				radius = image.Radius
+			}
+			component.Shape.Path = RoundedPremiumRectPath(component.Size[0], component.Size[1], radius)
+			if component.PremiumShapeKind == "rounded_rect" {
+				component.Shape.Radius = radius
+			}
+		}
+	}
 }
 
 // applyProbedImageGeometry resolves a just-lowered image layer against the

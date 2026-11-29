@@ -2,7 +2,6 @@ package overlay
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/motion"
@@ -99,6 +98,19 @@ func resolveTextSpec(ri resolvedItem, src *semanticPlan) (resolvedTextSpec, erro
 		return resolvedTextSpec{}, err
 	}
 	spec.StylePolicy = role
+	// The length gate belongs to the phrase template, not to the template's
+	// declared kind: a chain segment legitimately carries kind=text_phrase
+	// with template_id=IMPORTANT_PHRASE. Reading the motion target keeps that
+	// segment inside the same short/long admission as a standalone phrase.
+	if spec.MotionID != "" &&
+		(role == textRoleImportantPhrase ||
+			ri.Spec.Kind == KindImportantPhrase ||
+			spec.MotionTarget == TargetImportantPhrase ||
+			spec.MotionTarget == TargetPhrase) {
+		if err := validatePhraseMotionLength(spec.MotionID, spec.Text); err != nil {
+			return resolvedTextSpec{}, err
+		}
+	}
 	switch role {
 	case textRoleImportantPhrase:
 		// A phrase that arrives without motion_id still gets a catalog-owned
@@ -106,7 +118,7 @@ func resolveTextSpec(ri resolvedItem, src *semanticPlan) (resolvedTextSpec, erro
 		// single hardcoded motion. Worth it only for the animated phrase preset;
 		// an explicit motion_id stays authoritative.
 		if spec.MotionID == "" && spec.PresetDef.ID == PhraseDefaultPresetID {
-			spec.MotionID = runtimeDefaultPhraseMotionID(src, ri.Item.ID)
+			spec.MotionID = runtimeDefaultPhraseMotionID(src, ri.Item.ID, spec.Text, ri.End-ri.Start)
 		}
 		// Static text is a first-class official preset (used by pixel and
 		// throughput canaries), so the semantic role must not invent an entry
@@ -120,30 +132,68 @@ func resolveTextSpec(ri resolvedItem, src *semanticPlan) (resolvedTextSpec, erro
 	return resolveTextSpecGeometry(ri, src, spec, lines), nil
 }
 
-// runtimeDefaultPhraseMotionIDs is the catalog-owned phrase entrance pool used
-// when an important phrase arrives without a motion_id. PipelineGen normally
-// assigns the per-word bucket; this is the renderer's last-resort fallback, so
-// an empty id can never collapse every phrase onto the preset's one entrance.
-// IDs are sorted so the choice is stable across builds.
-var runtimeDefaultPhraseMotionIDs = func() []string {
-	ids := motion.PhraseMotionPool()
-	sort.Strings(ids)
-	unique := ids[:0]
-	for _, id := range ids {
-		if len(unique) == 0 || unique[len(unique)-1] != id {
-			unique = append(unique, id)
-		}
+// runtimeDefaultPhraseMotionPools is the catalog-owned phrase entrance pool
+// used when an important phrase arrives without a motion_id. PipelineGen
+// normally assigns the per-word bucket; this is the renderer's last-resort
+// compatibility fallback, so an empty id can never collapse every phrase onto
+// the preset's one entrance.
+//
+// The pool is the canonical classification (`motion.PhraseMotionIDsForWords`).
+// The short/both projection is identical for every 1-5 word count, so one
+// short slice and one long slice are enough: keeping five identical maps was
+// duplicate state, not per-length precision. A short-only gesture can never be
+// selected for a long phrase, and the fallback and the picker read the same
+// catalog targets instead of two lists.
+var runtimeDefaultPhraseMotionPools = struct {
+	short []string
+	long  []string
+}{
+	short: motion.PhraseMotionIDsForWords(1),
+	long:  motion.PhraseMotionIDsForWords(6),
+}
+
+// runtimeDefaultPhrasePoolForWords picks the pool for a line: the short class
+// when it has entries, otherwise the long-safe projection. An empty or
+// unmeasurable line asks for the long-safe pool.
+func runtimeDefaultPhrasePoolForWords(text string) []string {
+	words := len(strings.Fields(text))
+	if words >= 1 && words <= 5 && len(runtimeDefaultPhraseMotionPools.short) > 0 {
+		return runtimeDefaultPhraseMotionPools.short
 	}
-	return unique
-}()
+	return runtimeDefaultPhraseMotionPools.long
+}
 
 // runtimeDefaultPhraseMotionID returns a deterministic, plan/item-specific
 // entrance. An explicit motion_id and the planner's own per-word assignment are
 // handled before this fallback and remain authoritative.
-func runtimeDefaultPhraseMotionID(src *semanticPlan, itemID string) string {
-	pool := runtimeDefaultPhraseMotionIDs
+func runtimeDefaultPhraseMotionID(src *semanticPlan, itemID, text string, durationFrames int64) string {
+	pool := runtimeDefaultPhrasePoolForWords(text)
 	if len(pool) == 0 || src == nil {
 		return ""
+	}
+	// A fallback entrance must fit the layer it animates: a 60-frame reveal on
+	// a 30-frame card fails the motion bounds after selection. Keeping the
+	// duration-compatible subset here means the picker and the lowering agree
+	// on admission, not only on the length class.
+	if durationFrames > 0 {
+		compatible := make([]string, 0, len(pool))
+		for _, id := range pool {
+			definition, err := resolveMotionDefinition(id)
+			if err != nil || definition == nil || int64(definition.Enter) > durationFrames {
+				continue
+			}
+			// A declared minimum is a hard floor: a 60-frame reveal on a
+			// 30-frame card overruns its own layer. Motions that declare no
+			// bounds are adaptive (the typewriter gestures), so they carry no
+			// floor and stay eligible.
+			if bounds := definition.DurationBounds; bounds != nil && bounds.MinimumFrames > durationFrames {
+				continue
+			}
+			compatible = append(compatible, id)
+		}
+		if len(compatible) > 0 {
+			pool = compatible
+		}
 	}
 	return pool[styleHash("runtime_default_phrase_motion", src.PlanID, src.VideoID, itemID, uint64(len(pool)))]
 }

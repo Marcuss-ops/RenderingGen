@@ -360,3 +360,167 @@ func TestPerChannelStyleProfileIsNotPartOfTheOverlayContract(t *testing.T) {
 		t.Fatal("semanticPlan must not retain the retired style_profile field")
 	}
 }
+
+// TestEditorialCompositionSchemaAdmitsTheLoweredShapes pins the published
+// contract against the three composition shapes the compiler actually lowers.
+// It used to declare only the progressive summary, so a producer validating
+// against the schema rejected entity attachments and map callouts that the
+// compiler accepts: the two authorities had drifted apart.
+func TestEditorialCompositionSchemaAdmitsTheLoweredShapes(t *testing.T) {
+	schema := contractschema.Load(t, overlayContractSchema)
+	members := contractschema.At(t, schema, "#/properties/editorial_compositions/items/properties/members/items")
+	variants, ok := members["oneOf"].([]any)
+	if !ok || len(variants) == 0 {
+		t.Fatal("editorial composition members do not declare the per-kind variants")
+	}
+	byKind := make(map[string]map[string]any, len(variants))
+	for index, rawVariant := range variants {
+		variant, ok := rawVariant.(map[string]any)
+		if !ok {
+			t.Fatalf("editorial member variant %d is not an object", index)
+		}
+		properties, ok := variant["properties"].(map[string]any)
+		if !ok {
+			t.Fatalf("editorial member variant %d declares no properties", index)
+		}
+		kindProperty, ok := properties["kind"].(map[string]any)
+		if !ok {
+			t.Fatalf("editorial member variant %d has no kind property", index)
+		}
+		kind, _ := kindProperty["const"].(string)
+		byKind[kind] = variant
+	}
+	if len(byKind) != 3 {
+		t.Fatalf("editorial members declare %d kinds, want entity, map and summary", len(byKind))
+	}
+	required := map[string][]string{
+		"entity":  {"member_id", "kind", "start_us", "duration_us", "entity_id", "attachments"},
+		"map":     {"member_id", "kind", "start_us", "duration_us", "pins"},
+		"summary": {"member_id", "kind", "start_us", "duration_us", "reveal", "points"},
+	}
+	for kind, fields := range required {
+		variant, ok := byKind[kind]
+		if !ok {
+			t.Errorf("the compiler lowers %q members, but the schema does not admit them", kind)
+			continue
+		}
+		declared := make(map[string]bool)
+		if raw, ok := variant["required"].([]any); ok {
+			for _, field := range raw {
+				if name, ok := field.(string); ok {
+					declared[name] = true
+				}
+			}
+		}
+		for _, field := range fields {
+			if !declared[field] {
+				t.Errorf("editorial %s member does not require compiler input %q", kind, field)
+			}
+		}
+	}
+
+	entityProperties, _ := byKind["entity"]["properties"].(map[string]any)
+	attachments, ok := entityProperties["attachments"].(map[string]any)
+	if !ok {
+		t.Fatal("editorial entity member does not declare attachments")
+	}
+	attachmentItems, _ := attachments["items"].(map[string]any)
+	attachmentProperties, _ := attachmentItems["properties"].(map[string]any)
+	roleProperty, _ := attachmentProperties["role"].(map[string]any)
+	roles := make(map[string]bool)
+	if raw, ok := roleProperty["enum"].([]any); ok {
+		for _, value := range raw {
+			if name, ok := value.(string); ok {
+				roles[name] = true
+			}
+		}
+	}
+	for _, role := range []string{"date", "metric"} {
+		if !roles[role] {
+			t.Errorf("editorial attachment schema does not admit the lowered %q role", role)
+		}
+	}
+	if roles["caption"] {
+		t.Error("editorial attachment schema admits caption, which the text lowering rejects")
+	}
+	for _, field := range []string{"unit", "position", "motion_id", "attachment_id", "start_us", "duration_us"} {
+		if _, ok := attachmentProperties[field]; !ok {
+			t.Errorf("editorial attachment schema does not declare %q", field)
+		}
+	}
+
+	mapProperties, _ := byKind["map"]["properties"].(map[string]any)
+	pins, ok := mapProperties["pins"].(map[string]any)
+	if !ok {
+		t.Fatal("editorial map member does not declare pins")
+	}
+	pinItems, _ := pins["items"].(map[string]any)
+	pinProperties, _ := pinItems["properties"].(map[string]any)
+	callout, ok := pinProperties["callout"].(map[string]any)
+	if !ok {
+		t.Fatal("editorial map pin does not declare the photo callout")
+	}
+	calloutProperties, _ := callout["properties"].(map[string]any)
+	for _, field := range []string{"kind", "asset", "connector", "placement", "choreography", "width", "height", "start_us", "duration_us", "evidence"} {
+		if _, ok := calloutProperties[field]; !ok {
+			t.Errorf("editorial map callout schema does not declare %q", field)
+		}
+	}
+	for _, field := range []string{"width", "height"} {
+		definition, _ := calloutProperties[field].(map[string]any)
+		if definition["minimum"] == nil || definition["maximum"] == nil {
+			t.Errorf("editorial map callout %q does not declare its admitted bounds", field)
+		}
+	}
+
+	// The compiler rejects a half-specified box (a missing side resolves to 0,
+	// below the published minimum), so the schema must not advertise one. The
+	// connector enum must carry both published spellings: the producer's
+	// canonical `leader_line` and the first draft's `leader`.
+	coupling, ok := callout["allOf"].([]any)
+	if !ok {
+		t.Fatal("editorial map callout does not couple width and height")
+	}
+	pairs := make(map[string]string, len(coupling))
+	for _, rawRule := range coupling {
+		rule, _ := rawRule.(map[string]any)
+		condition, _ := rule["if"].(map[string]any)
+		consequence, _ := rule["then"].(map[string]any)
+		conditionFields, _ := condition["required"].([]any)
+		consequenceFields, _ := consequence["required"].([]any)
+		if len(conditionFields) != 1 || len(consequenceFields) != 1 {
+			continue
+		}
+		from, fromOK := conditionFields[0].(string)
+		to, toOK := consequenceFields[0].(string)
+		if fromOK && toOK {
+			pairs[from] = to
+		}
+	}
+	for _, pair := range [][2]string{{"width", "height"}, {"height", "width"}} {
+		if pairs[pair[0]] != pair[1] {
+			t.Errorf("editorial map callout admits %q without %q, which the compiler rejects", pair[0], pair[1])
+		}
+	}
+	connectorProperty, _ := calloutProperties["connector"].(map[string]any)
+	connectors := make(map[string]bool)
+	if raw, ok := connectorProperty["enum"].([]any); ok {
+		for _, value := range raw {
+			if name, ok := value.(string); ok {
+				connectors[name] = true
+			}
+		}
+	}
+	for _, connector := range []string{"leader", "leader_line"} {
+		if !connectors[connector] {
+			t.Errorf("editorial map callout schema does not admit the published connector %q", connector)
+		}
+	}
+
+	compositionProperties := contractschema.PropertyNames(t, schema, "#/properties/editorial_compositions/items")
+	for _, rejected := range []string{"background", "chapter"} {
+		if contractschema.Contains(compositionProperties, rejected) {
+			t.Errorf("editorial composition schema advertises %q, which every lowering rejects", rejected)
+		}
+	}
+}

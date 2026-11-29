@@ -82,6 +82,12 @@ func TestMapPresentationParamsFailClosed(t *testing.T) {
 		"unknown camera":                {"map_camera_animation": "hyper_spin"},
 		"unknown backend":               {"map_backend": "wgpu"},
 		"unknown strategy":              {"map_group_strategy": "yolo"},
+		// isSingleLineVisibleText already owns the blank check, and the certified
+		// sets reject an empty value by membership; these pin both paths.
+		"blank map place":       {"map_place": "   "},
+		"empty certified value": {"map_backend": ""},
+		// 1 <= index <= count already rejects a count below 1.
+		"empty group count": {"map_group": map[string]any{"index": float64(1), "count": float64(0), "size": float64(2)}},
 		// The Python renderer is retired (TICKET-MAPS-NATIVE-PORT fase 7):
 		// a stale plan may not claim it in new work, or it would compile
 		// against a renderer that no longer exists.

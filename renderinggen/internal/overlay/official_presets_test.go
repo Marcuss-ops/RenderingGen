@@ -137,16 +137,17 @@ func TestCanonicalPhrasePresetCarriesStrokeShadowAndAnimation(t *testing.T) {
 // video renders with the same choreography.
 func TestPhraseDefaultWithoutMotionIDLandsOnTheCertifiedPool(t *testing.T) {
 	src := &semanticPlan{PlanID: "pool-plan", VideoID: "pool-video"}
-	if len(runtimeDefaultPhraseMotionIDs) == 0 {
+	longText := "THIS IS A LONG PHRASE WITH SEVEN WORDS"
+	if len(runtimeDefaultPhrasePoolForWords(longText)) == 0 {
 		t.Fatal("the catalog phrase motion pool is empty")
 	}
 	seen := make(map[string]bool, 6)
 	for _, itemID := range []string{"phrase-a", "phrase-b", "phrase-c", "phrase-d", "phrase-e", "phrase-f"} {
-		got := runtimeDefaultPhraseMotionID(src, itemID)
-		if !containsString(runtimeDefaultPhraseMotionIDs, got) {
+		got := runtimeDefaultPhraseMotionID(src, itemID, longText, 300)
+		if !containsString(runtimeDefaultPhrasePoolForWords(longText), got) {
 			t.Fatalf("item %q selected %q outside the certified pool", itemID, got)
 		}
-		if again := runtimeDefaultPhraseMotionID(src, itemID); again != got {
+		if again := runtimeDefaultPhraseMotionID(src, itemID, longText, 300); again != got {
 			t.Fatalf("item %q is not stable: %q then %q", itemID, got, again)
 		}
 		seen[got] = true
@@ -154,7 +155,7 @@ func TestPhraseDefaultWithoutMotionIDLandsOnTheCertifiedPool(t *testing.T) {
 	if len(seen) < 2 {
 		t.Fatalf("every item id collapsed onto the same entrance: %v", seen)
 	}
-	if got := runtimeDefaultPhraseMotionID(nil, "phrase-a"); got != "" {
+	if got := runtimeDefaultPhraseMotionID(nil, "phrase-a", longText, 300); got != "" {
 		t.Fatalf("a nil plan selected %q instead of leaving the fallback empty", got)
 	}
 
@@ -174,7 +175,7 @@ func TestPhraseDefaultWithoutMotionIDLandsOnTheCertifiedPool(t *testing.T) {
 		return Layer{}
 	}
 	auto := compile("phrase-auto", "")
-	explicit := compile("phrase-auto", `,"motion_id":"`+runtimeDefaultPhraseMotionID(src, "phrase-auto")+`"`)
+	explicit := compile("phrase-auto", `,"motion_id":"`+runtimeDefaultPhraseMotionID(src, "phrase-auto", "IMPORTANT PHRASE", 90)+`"`)
 	if !reflect.DeepEqual(auto.Animation, explicit.Animation) || !reflect.DeepEqual(auto.TextAnimators, explicit.TextAnimators) {
 		t.Fatal("an empty motion_id did not lower to the deterministic pool entrance")
 	}

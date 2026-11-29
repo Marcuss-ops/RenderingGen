@@ -232,6 +232,24 @@ func motionDefinitionAdmitsTarget(definition *motion.MotionDefinition, target st
 	return false
 }
 
+// validatePhraseMotionLength is the compile-time half of the long/short
+// alignment. The long picker already excludes short-only gestures; without
+// this gate a producer pin could still lower one onto a 6+ word phrase and
+// every line would inherit a one-to-five-word entrance.
+func validatePhraseMotionLength(id, text string) error {
+	if len(strings.Fields(text)) < 6 {
+		return nil
+	}
+	definition, err := resolveMotionDefinition(id)
+	if err != nil {
+		return err
+	}
+	if motion.PhraseMotionIsShortOnly(definition) {
+		return fmt.Errorf("overlay: motion %q is short-phrase-only and cannot animate a 6+ word phrase", id)
+	}
+	return nil
+}
+
 // semanticKindMotionTargets is the single kind → admission-target table for
 // items whose template declares no MotionTarget. Anything not listed is a
 // generic text item; adding a kind means adding one map entry.

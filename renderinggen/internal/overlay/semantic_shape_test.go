@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 )
@@ -345,5 +346,30 @@ func TestCompileShapeItem_FailClosedBounds(t *testing.T) {
 				t.Errorf("expected error containing %q, got %v", tc.errContains, err)
 			}
 		})
+	}
+}
+
+// corner_radius comes from parse4Floats, which rejects a non-finite component
+// before the procedural stage runs. This pins that the stage's own bound is the
+// only range rule left, and that a non-finite value still fails closed.
+func TestShapeProceduralParamsRejectNonFiniteCornerRadius(t *testing.T) {
+	var shape LayerShape
+	ri := resolvedItem{Item: semanticItem{ID: "corner"}, Params: map[string]any{
+		"corner_radius": []any{0.0, math.NaN(), 8.0, 8.0},
+	}}
+	if err := applyShapeProceduralParams(&shape, ri, "rect", 100, 100); err == nil {
+		t.Fatal("a non-finite corner_radius must fail closed")
+	}
+	if shape.CornerRadius != nil {
+		t.Fatalf("rejected corner_radius must not reach the layer: %v", shape.CornerRadius)
+	}
+}
+
+// position comes from parse2Floats, which rejects a non-finite component before
+// the canvas stage runs; the stage's own re-check was therefore dead.
+func TestShapeCanvasRejectsNonFinitePosition(t *testing.T) {
+	ri := resolvedItem{Item: semanticItem{ID: "position"}, Params: map[string]any{"position": []any{math.NaN(), 0.0}}}
+	if _, _, _, err := resolveShapeCanvas(ri, &semanticPlan{Width: 100, Height: 100}); err == nil {
+		t.Fatal("a non-finite position must fail closed")
 	}
 }

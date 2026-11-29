@@ -276,7 +276,7 @@ func (d *Document) Admit() (*Plan, error) {
 			if layer.Z != ZBackground {
 				return nil, &Error{Code: CodeBackgroundZ, LayerID: layerID, Detail: fmt.Sprintf("z=%d", layer.Z)}
 			}
-			if layer.Asset != nil && !verifiedAsset(layer.Asset) {
+			if layer.Asset != nil && !VerifiedAsset(layer.Asset) {
 				return nil, &Error{Code: CodeCalloutAssetUnverified, LayerID: layerID, Detail: "background asset"}
 			}
 		case RoleImage, RolePhrase, RoleChart, RoleMap, RoleSummary:
@@ -299,7 +299,7 @@ func (d *Document) Admit() (*Plan, error) {
 			if strings.TrimSpace(layer.AnchorPinID) == "" {
 				return nil, &Error{Code: CodeCalloutUnanchored, LayerID: layerID}
 			}
-			if !verifiedImageAsset(layer.Asset) {
+			if !VerifiedImageAsset(layer.Asset) {
 				return nil, &Error{Code: CodeCalloutAssetUnverified, LayerID: layerID}
 			}
 			if strings.TrimSpace(layer.MotionID) == "" || strings.TrimSpace(layer.MotionID) != layer.MotionID {
@@ -411,15 +411,29 @@ func mapPinIDs(raw json.RawMessage) (map[string]struct{}, error) {
 	return ids, nil
 }
 
-func verifiedAsset(asset *AssetRef) bool {
+// VerifiedAsset is the ONE rule for "this asset reference identifies real,
+// content-addressed bytes": a non-empty id and a 64-hex digest. Exported for the
+// same reason as VerifiedImageAsset: the semantic compiler gates callout assets
+// before they reach this package and used `len(SHA256) == 64`, which accepts 64
+// characters that are not a digest at all.
+func VerifiedAsset(asset *AssetRef) bool {
 	if asset == nil {
 		return false
 	}
 	return strings.TrimSpace(asset.AssetID) != "" && hex64Pattern.MatchString(asset.SHA256)
 }
 
-func verifiedImageAsset(asset *AssetRef) bool {
-	if !verifiedAsset(asset) {
+// VerifiedImageAsset is the ONE rule for "this asset reference may be used as
+// an image": a non-empty id, a real 64-hex content digest, and an image media
+// type. It is exported because the semantic compiler's editorial lowering
+// gates callout assets before they ever reach this package, and it used to
+// re-implement the rule with `len(SHA256) == 64` and an `image/` prefix test.
+// Those two spellings disagree on two real inputs — a 64-character NON-hex
+// digest, and the bare `image` media type this package accepts — so a plan
+// could pass the first gate and fail (or pass) the second for reasons that had
+// nothing to do with the render. One predicate, both call sites.
+func VerifiedImageAsset(asset *AssetRef) bool {
+	if !VerifiedAsset(asset) {
 		return false
 	}
 	mediaType := strings.ToLower(strings.TrimSpace(asset.MediaType))

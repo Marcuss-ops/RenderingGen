@@ -142,18 +142,22 @@ test-unit:
 # release without a change in this repository.
 DEADCODE_VERSION ?= v0.36.0
 
-# deadcode prints its findings but exits 0, so printing is not a gate. The four
-# names below are the EXTERNAL-CONTRACT exports already documented in
-# internal/architecture/deadexports_test.go (the worker service consumes them
-# outside this module, where this call graph cannot see them). They are the only
-# tolerated findings; anything else fails the target.
-DEADCODE_ALLOWED := unreachable func: (Lookup|PNG|Entries|RegistryType\.ShortPhraseStyles)
+# deadcode prints its findings but exits 0, so printing is not a gate.
+#
+# The worker and objectstore modules now tolerate NO unreachable code. The four
+# names this target used to allow (countryflags.Lookup/PNG/Entries and
+# RegistryType.ShortPhraseStyles) were verified to have no consumer in this
+# repository or in the workspace siblings that build against it, and were
+# deleted; the allowlist went with them. A standing allowlist entry is a
+# permanent claim that a consumer exists outside this call graph, and the
+# deadcode gate cannot check that claim — so the modules that can prove a clean
+# call graph are gated strictly, and only `queue` keeps a cross-module
+# allowlist (its client API is imported by the worker, a different module).
 
-# deadcode resolves reachability inside ONE module. The worker module is
-# scanned in full; queue and objectstore are scanned too, with an explicit
-# allowlist for their cross-module public API (the worker imports them from a
-# different module, so those exports are unreachable in this call graph).
-# Internal packages are still gated, which is what caught RG-HYG-02.
+# deadcode resolves reachability inside ONE module. All three modules are
+# scanned in full. Only `queue` keeps an explicit allowlist, for the client API
+# the worker imports from a different module and therefore cannot appear in this
+# call graph. Internal packages are still gated, which is what caught RG-HYG-02.
 DEADCODE_QUEUE_ALLOWED := ^client/|unreachable func: (AllWorkerLivenesses|AllWorkerStatuses|States|AttemptStatuses|Service\.SubmitBatch)$$
 
 deadcode: deadcode-renderinggen deadcode-queue deadcode-objectstore
@@ -162,13 +166,8 @@ deadcode-renderinggen:
 	@out=$$(cd renderinggen && go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION) -test ./...); \
 	if [ -z "$$out" ]; then echo "deadcode renderinggen: clean"; exit 0; fi; \
 	echo "$$out"; \
-	unexpected=$$(printf '%s\n' "$$out" | grep -vE '$(DEADCODE_ALLOWED)'); \
-	if [ -n "$$unexpected" ]; then \
-	  echo "deadcode renderinggen: unreachable code not in the external-contract allowlist:"; \
-	  echo "$$unexpected"; \
-	  exit 1; \
-	fi; \
-	echo "deadcode renderinggen: only the documented external-contract exports are unreachable"
+	echo "deadcode renderinggen: unreachable code (no allowlist; delete it or document a real external consumer)"; \
+	exit 1
 
 deadcode-queue:
 	@out=$$(cd queue && go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION) -test ./internal/...); \
@@ -184,13 +183,9 @@ deadcode-queue:
 deadcode-objectstore:
 	@out=$$(cd objectstore && go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION) -test ./...); \
 	if [ -z "$$out" ]; then echo "deadcode objectstore: clean"; exit 0; fi; \
-	unexpected=$$(printf '%s\n' "$$out" | grep -vE '$(DEADCODE_ALLOWED)'); \
-	if [ -n "$$unexpected" ]; then \
-	  echo "deadcode objectstore: unreachable code outside the external-contract allowlist:"; \
-	  echo "$$unexpected"; \
-	  exit 1; \
-	fi; \
-	echo "deadcode objectstore: only the documented external-contract exports are unreachable"
+	echo "$$out"; \
+	echo "deadcode objectstore: unreachable code (no allowlist; delete it or document a real external consumer)"; \
+	exit 1
 
 # verify — one local command for the checks every change must pass.
 #

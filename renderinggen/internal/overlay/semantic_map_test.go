@@ -623,3 +623,67 @@ func TestGeoreferencedFlyToRejectsUncoveredOrUnlicensedLOD(t *testing.T) {
 		t.Fatalf("network-backed LOD must be rejected, got %v", err)
 	}
 }
+
+// The basemap is the only provenance authority: validateMapContract proves the
+// basemap licence non-blank and its attribution valid before this gate runs, so
+// a blank LOD licence or a malformed LOD attribution necessarily differs from
+// the basemap and is reported by that comparison.
+func TestCameraMapLODProvenanceIsDecidedByTheBasemapComparison(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		mutate func(lod map[string]any)
+	}{
+		{"blank licence", func(lod map[string]any) { lod["source_license"] = "  " }},
+		{"malformed attribution", func(lod map[string]any) { lod["attribution"] = "\n" }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plan := cameraMapPlan()
+			item := plan["items"].([]any)[0].(map[string]any)
+			lods := item["map"].(map[string]any)["lods"].([]any)
+			test.mutate(lods[1].(map[string]any))
+			if _, err := compileMapTestPlan(t, plan); err == nil || !strings.Contains(err.Error(), "provenance and attribution") {
+				t.Fatalf("%s must be rejected as basemap-mismatched provenance, got %v", test.name, err)
+			}
+		})
+	}
+
+	// A negative camera start zoom is not the zoom gate's own finding: the first
+	// LOD zoom is bound to m.Zoom (validated in [0, maxMapZoom]), so lowering it
+	// below zero fails that binding first.
+	plan := cameraMapPlan()
+	item := plan["items"].([]any)[0].(map[string]any)
+	mapSpec := item["map"].(map[string]any)
+	mapSpec["lods"].([]any)[0].(map[string]any)["zoom"] = -1
+	mapSpec["camera_move"].(map[string]any)["start_zoom"] = -1.0
+	if _, err := compileMapTestPlan(t, plan); err == nil || !strings.Contains(err.Error(), "base raster must match first LOD") {
+		t.Fatalf("negative start zoom must be reported by the basemap binding, got %v", err)
+	}
+}
+
+// The camera gates iterate ordered slices, not map literals: an item with two
+// bad endpoints must report the same first error on every run. Go randomises
+// map iteration, so the map literal these loops replaced made the diagnostic
+// depend on the run.
+func TestCameraMapValidationReportsTheSameFirstErrorEveryRun(t *testing.T) {
+	first := ""
+	for attempt := 0; attempt < 32; attempt++ {
+		plan := cameraMapPlan()
+		camera := plan["items"].([]any)[0].(map[string]any)["map"].(map[string]any)["camera_move"].(map[string]any)
+		camera["from"] = map[string]any{"latitude": 91.0, "longitude": 0.0}
+		camera["to"] = map[string]any{"latitude": -91.0, "longitude": 0.0}
+		_, err := compileMapTestPlan(t, plan)
+		if err == nil {
+			t.Fatal("two out-of-range camera endpoints must fail closed")
+		}
+		if !strings.Contains(err.Error(), "camera from") {
+			t.Fatalf("the `from` endpoint must be reported first, got %v", err)
+		}
+		if first == "" {
+			first = err.Error()
+			continue
+		}
+		if err.Error() != first {
+			t.Fatalf("first error changed between runs:\n  %s\n  %s", first, err.Error())
+		}
+	}
+}

@@ -247,10 +247,7 @@ func resolveSemanticItems(src *semanticPlan) ([]resolvedItem, error) {
 // catalog or asset lookup.
 func resolveItemEnvelope(item semanticItem, src *semanticPlan) (itemEnvelope, error) {
 	start, end := itemFrames(item, int64(src.FPSNum), int64(src.FPSDen))
-	startUS, endUS := item.StartMS*1000, item.EndMS*1000
-	if item.StartUS != nil && item.DurationUS != nil {
-		startUS, endUS = *item.StartUS, *item.StartUS+*item.DurationUS
-	}
+	startUS, endUS := itemWindowUS(item)
 	if item.ID == "" || item.StartMS < 0 || item.EndMS <= item.StartMS {
 		return itemEnvelope{}, fmt.Errorf("overlay: invalid semantic item %q", item.ID)
 	}

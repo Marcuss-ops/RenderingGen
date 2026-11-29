@@ -1,5 +1,15 @@
 // Package countryflags exposes the bundled country-flag atlas to RenderingGen
 // callers without a network fetch or filesystem dependency at render time.
+//
+// The surface is LookupByName only, deliberately. The atlas is keyed by the
+// English names and catalog IDs the map lane actually resolves
+// (`saudi_arabia`), and an ISO-code lookup, a decoded-PNG accessor and a full
+// dump were never reachable from any consumer in this repository or the
+// workspace siblings that build against it. They are gone rather than kept as
+// an unreachable "library API": the deadcode gate cannot distinguish an
+// unused export from a supported one, and a standing allowlist entry is the
+// same claim made permanently. Flag.ImageDataURI already carries the bytes a
+// renderer needs.
 package countryflags
 
 import (
@@ -34,7 +44,6 @@ var (
 	loadOnce sync.Once
 	byCode   map[string]Flag
 	byName   map[string]Flag
-	allFlags []Flag
 	loadErr  error
 )
 
@@ -68,22 +77,12 @@ func load() {
 		flag.CountryCode = code
 		byCode[code] = flag
 		byName[nameKey(flag.Name)] = flag
-		allFlags = append(allFlags, flag)
 	}
 }
 
 func ready() error {
 	loadOnce.Do(load)
 	return loadErr
-}
-
-// Lookup returns the bundled flag for a two-letter ISO country code.
-func Lookup(code string) (Flag, bool) {
-	if ready() != nil {
-		return Flag{}, false
-	}
-	flag, ok := byCode[strings.ToUpper(strings.TrimSpace(code))]
-	return flag, ok
 }
 
 // LookupByName finds a flag by its English atlas name, ignoring case and
@@ -94,27 +93,6 @@ func LookupByName(name string) (Flag, bool) {
 	}
 	flag, ok := byName[nameKey(name)]
 	return flag, ok
-}
-
-// PNG returns decoded PNG bytes suitable for a runtime image asset.
-func PNG(code string) ([]byte, bool) {
-	flag, ok := Lookup(code)
-	if !ok {
-		return nil, false
-	}
-	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(flag.ImageDataURI, "data:image/png;base64,"))
-	if err != nil {
-		return nil, false
-	}
-	return data, true
-}
-
-// Entries returns the complete stable ISO-code-sorted atlas.
-func Entries() ([]Flag, error) {
-	if err := ready(); err != nil {
-		return nil, err
-	}
-	return append([]Flag(nil), allFlags...), nil
 }
 
 func nameKey(name string) string {

@@ -188,6 +188,18 @@ func numericMotionValue(value any) (float64, bool) {
 	}
 }
 
+// canonicalPhrasePoolForTest reads the catalog-owned certification pool the
+// batch builders still request by name. Production selection no longer has an
+// accessor for it: PhraseMotionIDsForWords is the only runtime projection.
+func canonicalPhrasePoolForTest(t *testing.T) []string {
+	t.Helper()
+	catalog, err := Canonical()
+	if err != nil {
+		t.Fatalf("canonical catalog: %v", err)
+	}
+	return append([]string(nil), catalog.Selections.PhraseMotionPool...)
+}
+
 func TestApplePhrasePackIsInTheCanonicalPoolAndHasNoPerGlyphBlur(t *testing.T) {
 	want := []string{
 		"apple_focus_rise", "apple_soft_scale", "apple_word_cascade", "apple_line_cascade",
@@ -200,7 +212,7 @@ func TestApplePhrasePackIsInTheCanonicalPoolAndHasNoPerGlyphBlur(t *testing.T) {
 		t.Fatalf("Apple phrase pack has %d motions, want %d: %v", len(got), len(want), got)
 	}
 	pool := make(map[string]bool)
-	phrasePool := PhraseMotionPool()
+	phrasePool := canonicalPhrasePoolForTest(t)
 	// 31 seeded phrase entrances + the 29 typewriter gestures authored for the
 	// short/long phrase pools (15 2D: 10 short + 5 long; 14 3D: 8 short + 6
 	// long; split by `targets`) + the 30 text-only web phrase entrances shared

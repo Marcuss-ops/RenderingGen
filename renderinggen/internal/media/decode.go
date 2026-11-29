@@ -25,7 +25,7 @@ import (
 // nb_frames in the container header. Decoder diagnostics are fatal even when
 // ffprobe returns zero: a partial decode must never certify a segment window.
 func CountDecodedFrames(ctx context.Context, path string) (int, error) {
-	stdout, stderr, err := runTool(ctx, ffprobeBinary(), "-v", "error", "-count_frames",
+	stdout, stderr, err := runTool(ctx, FFprobeBinary(), "-v", "error", "-count_frames",
 		"-select_streams", "v:0", "-show_entries", "stream=nb_read_frames",
 		"-of", "default=nokey=1:noprint_wrappers=1", path)
 	if err != nil || len(stderr) > 0 {
@@ -39,7 +39,7 @@ func CountDecodedFrames(ctx context.Context, path string) (int, error) {
 }
 
 func ValidateDecode(ctx context.Context, path string) error {
-	stdout, stderr, err := runTool(ctx, ffmpegBinary(), "-v", "error", "-i", path, "-f", "null", "-")
+	stdout, stderr, err := runTool(ctx, FFmpegBinary(), "-v", "error", "-i", path, "-f", "null", "-")
 	if err != nil {
 		detail := strings.TrimSpace(string(stdout) + "\n" + string(stderr))
 		if detail == "" {
@@ -80,7 +80,7 @@ func ValidateDecodeSampled(ctx context.Context, path string) error {
 	}
 	for _, pass := range passes {
 		args := append([]string{"-v", "error", "-xerror"}, pass...)
-		stdout, stderr, err := runTool(ctx, ffmpegBinary(), args...)
+		stdout, stderr, err := runTool(ctx, FFmpegBinary(), args...)
 		if err != nil {
 			detail := strings.TrimSpace(string(stdout) + "\n" + string(stderr))
 			if detail == "" {

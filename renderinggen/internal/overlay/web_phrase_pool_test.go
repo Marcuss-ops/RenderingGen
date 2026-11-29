@@ -7,11 +7,22 @@ import (
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/motion"
 )
 
+// canonicalPhrasePool is the catalog-owned certification pool the batch
+// builders request by name. Runtime selection reads PhraseMotionIDsForWords.
+func canonicalPhrasePool(t *testing.T) []string {
+	t.Helper()
+	catalog, err := motion.Canonical()
+	if err != nil {
+		t.Fatalf("canonical catalog: %v", err)
+	}
+	return append([]string(nil), catalog.Selections.PhraseMotionPool...)
+}
+
 // A pool entry is only useful if both runtime registries expose it and the
 // lowering step produces actual tracks. This pins all three links for the web
 // phrase family, including the long-lane lowering path.
 func TestWebPhrasePoolReachesBothRuntimesAndLowers(t *testing.T) {
-	pool := motion.PhraseMotionPool()
+	pool := canonicalPhrasePool(t)
 	var web []string
 	for _, id := range pool {
 		if strings.HasPrefix(id, "short_phrase_web_") {

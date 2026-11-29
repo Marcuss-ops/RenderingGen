@@ -5617,5 +5617,321 @@
       "short_phrase_web_geometric_pitch_lift",
       "short_phrase_web_geometric_depth_push"
     ]
+  },
+  "motion_capabilities": {
+    "schema_version": "motion_capabilities.v1",
+    "source": "ChrononTemplate",
+    "motions": [
+      {
+        "motion_id": "short_phrase_shape_phrase_wipe",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_editorial_focus_resolve",
+        "target": "phrase",
+        "supports_chain": true,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": true,
+        "max_hold_us": 9000000
+      },
+      {
+        "motion_id": "short_phrase_editorial_contrast_sweep",
+        "target": "phrase",
+        "supports_chain": true,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": true,
+        "max_hold_us": 9000000
+      },
+      {
+        "motion_id": "short_phrase_product_kinetic_center_build",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_product_per_word_rise",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_product_perspective_marquee",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_product_strikethrough_replace",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_product_chromatic_fringe_title",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_product_split_flap_text",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_product_scroll_reveal",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_product_word_stack",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_product_tracking_focus",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_editorial_claude_terminal_focus",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_burst",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": false,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_aperture_scan",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_split_flap",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_halftone_dissolve",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_ink_bloom",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_parallax_depth",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_slice_glitch",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_curtain_reveal",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_kinetic_split",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_staggered_manifesto",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_marquee_sweep",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_card_stack",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_circle_wipe",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_grid_rhythm",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_serif_emphasis",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_diagonal_cut",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_count_to_twelve",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_word_slot",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_end_card",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_tilt_snap",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_glow_pulse",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_typewriter_carriage",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_typewriter_staccato",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_typewriter_line_feed",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_highlight_marker_fill",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_highlight_word_band",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_highlight_emphasis_settle",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_geometric_yaw_open",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_geometric_pow_scale",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_geometric_pitch_lift",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      },
+      {
+        "motion_id": "short_phrase_web_geometric_depth_push",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": false
+      }
+    ]
   }
 }

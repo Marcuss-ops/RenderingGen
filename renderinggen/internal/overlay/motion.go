@@ -56,6 +56,15 @@ func lowerResolvedMotion(id string, resolved *resolvedMotion, enter, exit int, p
 	if err := motionDeprecationError(id); err != nil {
 		return nil, err
 	}
+	// The length class is part of admission, not a picker-only preference: a
+	// short-only gesture must also be rejected when a producer pins it on a 6+
+	// word phrase. This is the same classification the picker and the runtime
+	// fallback use, so the three paths cannot disagree.
+	if (target == TargetImportantPhrase || target == TargetPhrase) && resolved.definition != nil {
+		if err := validatePhraseMotionLength(id, text); err != nil {
+			return nil, fmt.Errorf("overlay: item %q: %w", itemID, err)
+		}
+	}
 	if target != "" && resolved.definition != nil && resolved.definition.Targets != nil &&
 		!motionDefinitionAdmitsTarget(resolved.definition, target) {
 		return nil, fmt.Errorf("overlay: item %q motion %q is not supported for target %q", itemID, id, target)
