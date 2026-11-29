@@ -70,7 +70,7 @@ func (p *Plan) ResolveMapCalloutGeometry(layerID, pinID, requested string, size 
 			!finiteNonNegative(sample.X) || !finiteNonNegative(sample.Y) ||
 			sample.X > context.CanvasWidth || sample.Y > context.CanvasHeight ||
 			(i > 0 && sample.Frame <= projections[i-1].Frame) {
-			return MapCalloutPlacement{}, fmt.Errorf("editorial layers: callout %q has invalid or unordered camera projection at index %d", layerID, i)
+			return MapCalloutPlacement{}, fmt.Errorf("editorial layers: callout %q has invalid or unordered camera projection at index %d (frame=%.3f x=%.3f y=%.3f canvas=%.1fx%.1f)", layerID, i, sample.Frame, sample.X, sample.Y, context.CanvasWidth, context.CanvasHeight)
 		}
 		minX, maxX = math.Min(minX, sample.X), math.Max(maxX, sample.X)
 		minY, maxY = math.Min(minY, sample.Y), math.Max(maxY, sample.Y)

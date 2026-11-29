@@ -1,0 +1,55 @@
+{
+  "actual_frames": 60,
+  "allowed_frame_tolerance": 0,
+  "backend": "vulkan",
+  "background_rgba": [
+    10,
+    13,
+    18,
+    255
+  ],
+  "blank_boundary_foreground_pixels": {
+    "11_first": 0,
+    "11_second": 0,
+    "20_second": 0,
+    "29_second": 0,
+    "42_first": 0,
+    "42_second": 0,
+    "45_first": 0,
+    "45_second": 0
+  },
+  "blank_boundary_frames": [
+    11,
+    20,
+    29,
+    42,
+    45
+  ],
+  "canvas": {
+    "fps": 24,
+    "height": 360,
+    "width": 640
+  },
+  "certification": "pass",
+  "chronon_cli_sha256": "8f9f08382403ec5cec7ccfb4786ab6bbf37c847a5f7d3dc1d4c5e70898c8998c",
+  "execution_downgrade_count": 0,
+  "expected_frames": 60,
+  "gpu_submissions": 125,
+  "plan_sha256": "db0be438194b84d94ae52e8ca5a4acb1fb10bc97febc82d01f985bfb9f4ad175",
+  "raw_rgba_bytes": 55296000,
+  "raw_rgba_sha256": "c3a090b57130d2e09ca6846b2a76c3f1b50ed63ab54438f84daff9d9eacc3f7e",
+  "renderinggen_source_sha256": "9d5d493cbf218cad6dd9d35cc5a40e97d84836d8763052f037c263ce33d249b5",
+  "schema": "editorial_composition_render_canary.v1",
+  "source_commit": "577d562c0d97e5992fae56d9f0fb1159b66f65d0",
+  "visibility_sample_frames": [
+    20,
+    35,
+    41
+  ],
+  "visibility_samples_foreground_pixels": {
+    "20": 8207,
+    "35": 8330,
+    "41": 8330
+  },
+  "visibility_threshold_pixels": 32
+}

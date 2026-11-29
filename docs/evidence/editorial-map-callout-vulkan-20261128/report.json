@@ -1,0 +1,39 @@
+{
+  "actual_frames": 60,
+  "allowed_frame_tolerance": 0,
+  "backend": "vulkan",
+  "camera_projected_pin_end": [
+    603.5911111111109,
+    360
+  ],
+  "camera_projected_pin_frame30": [
+    624.0711111111109,
+    360
+  ],
+  "camera_projected_pin_frame59": [
+    603.5911111111109,
+    360
+  ],
+  "camera_projected_pin_start": [
+    642.2755555555555,
+    360
+  ],
+  "certification": "pass",
+  "chronon_cli_sha256": "8f9f08382403ec5cec7ccfb4786ab6bbf37c847a5f7d3dc1d4c5e70898c8998c",
+  "execution_downgrade_count": 0,
+  "expected_frames": 60,
+  "fixed_card_photo_pixels": {
+    "0": 576,
+    "30": 576,
+    "59": 576
+  },
+  "gpu_submissions": 127,
+  "leader_anchor_pixels": {
+    "0": 6,
+    "30": 30,
+    "59": 30
+  },
+  "raw_rgba_bytes": 221184000,
+  "raw_rgba_sha256": "f35a8061b7f470a2232f457a10ec8e2196ce386fb87e2e53d403a8fba7814d5d",
+  "schema": "editorial_map_callout_vulkan.v1"
+}

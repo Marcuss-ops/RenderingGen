@@ -398,7 +398,7 @@ func TestRuntimeAnimationGroupCatalogPublishesRolePools(t *testing.T) {
 		}
 	}
 	progressive := catalog.GroupChoreographies[1]
-	if progressive.ID != AnimationGroupChoreographyProgressiveReveal || len(progressive.Roles) != 1 || progressive.Roles[0].Role != AnimationGroupRolePhrase {
+	if progressive.ID != AnimationGroupChoreographyProgressiveReveal || progressive.Selection != "fixed_certified_reveal" || len(progressive.Roles) != 1 || progressive.Roles[0].Role != AnimationGroupRolePhrase {
 		t.Fatalf("progressive reveal catalog entry = %+v", progressive)
 	}
 	var encoded strings.Builder

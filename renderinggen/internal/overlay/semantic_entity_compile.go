@@ -293,6 +293,10 @@ func appendResolvedItemLayers(plan *Plan, resolved []resolvedItem, src *semantic
 		if err != nil {
 			return err
 		}
+		layers, err = appendEditorialAttachmentLayers(ri, src, layers)
+		if err != nil {
+			return err
+		}
 
 		for _, layer := range layers {
 			// A premium image motion can expand one item into several linked

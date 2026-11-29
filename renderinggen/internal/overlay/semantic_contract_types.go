@@ -57,6 +57,13 @@ type semanticPlan struct {
 	// EditorialCompositions carries planner-owned contracts for compositions
 	// whose source timing must be lowered through the normal semantic pipeline.
 	EditorialCompositions []json.RawMessage `json:"editorial_compositions,omitempty"`
+	// editorialAttachments is populated only from admitted entity members in
+	// the opt-in composition sidecar. It is compiler state, not another wire
+	// field, so legacy plan schema parity remains unchanged.
+	editorialAttachments map[string][]editorialAttachmentWire `json:"-"`
+	// editorialMapCallouts contains only map callouts admitted against the
+	// owning map item's pin and verified asset refs.
+	editorialMapCallouts map[string][]editorialMapCallout `json:"-"`
 	// assetSizes carries the probed pixel size of every materialized image this
 	// compile must lay out. nil means the blind compile (no I/O yet): cards that
 	// await their source aspect keep their transient markers and a later

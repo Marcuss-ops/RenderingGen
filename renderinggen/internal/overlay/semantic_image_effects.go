@@ -11,6 +11,8 @@ package overlay
 import (
 	"fmt"
 	"strings"
+
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay/editoriallayers"
 )
 
 // compileImageItem lowers one semantic image item and then runs the shared
@@ -193,6 +195,42 @@ func resolveImageCaptionLayout(parent resolvedItem, src *semanticPlan, child sem
 	layout, err := ResolveEntityCardLayoutAtSize(src.Width, src.Height, imageBounds, caption, child.CaptionLayout, 0)
 	if err != nil {
 		return EntityCardLayout{}, fmt.Errorf("overlay: item %q entity caption layout: %w", parent.Item.ID, err)
+	}
+	// Run the shared attachment resolver against the final parent geometry and
+	// the measured caption box. This is the last physical placement decision
+	// before compileImageCaptionLayer writes the Chronon position. Composite
+	// layouts may intentionally bleed an edge photo past the canvas, and the
+	// shared resolver requires fully resolved on-canvas parent bounds; those
+	// captions keep the layout's own safe-area clamp instead of failing.
+	resolved := layout.ImageBounds
+	if resolved.X >= 0 && resolved.Y >= 0 &&
+		resolved.X+resolved.Width <= float64(src.Width) && resolved.Y+resolved.Height <= float64(src.Height) {
+		attachmentPlan := &editoriallayers.Plan{Document: &editoriallayers.Document{Layers: []editoriallayers.Layer{
+			{LayerID: "image", Role: editoriallayers.RoleImage},
+			{LayerID: "caption", Role: editoriallayers.RoleCaption, ParentLayerID: "image", Position: child.CaptionLayout},
+		}}}
+		placements, err := attachmentPlan.ResolveAttachmentPlacements(editoriallayers.LayoutContext{
+			CanvasWidth: float64(src.Width), CanvasHeight: float64(src.Height),
+			SafeInset: entityCaptionSafeMarginPX, Gap: entityCaptionMarginPX,
+			LayerBounds: map[string]editoriallayers.Rect{"image": {
+				X: resolved.X, Y: resolved.Y, Width: resolved.Width, Height: resolved.Height,
+			}},
+			LayerSizes: map[string]editoriallayers.Size{"caption": {
+				Width: layout.CaptionBounds.Width, Height: layout.CaptionBounds.Height,
+			}},
+		})
+		if err != nil {
+			return EntityCardLayout{}, fmt.Errorf("overlay: item %q entity caption attachment placement: %w", parent.Item.ID, err)
+		}
+		if len(placements) != 1 {
+			return EntityCardLayout{}, fmt.Errorf("overlay: item %q entity caption attachment resolver returned %d placements", parent.Item.ID, len(placements))
+		}
+		placed := placements[0].Bounds
+		layout.CaptionBounds.X, layout.CaptionBounds.Y = placed.X, placed.Y
+		layout.CaptionBounds.Width, layout.CaptionBounds.Height = placed.Width, placed.Height
+		layout.CaptionBounds.CenterX = placed.X + placed.Width/2
+		layout.CaptionBounds.CenterY = placed.Y + placed.Height/2
+		layout.CaptionBounds.Top = placed.Y
 	}
 	// Image layers are positioned relative to the canvas center, so an
 	// upward canvas shift converts to exactly minus `shift`.

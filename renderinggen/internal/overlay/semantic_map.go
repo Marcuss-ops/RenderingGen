@@ -469,8 +469,8 @@ func isSingleLineVisibleText(value string) bool {
 func validateMapLODs(item semanticItem, canvasWidth, canvasHeight int) error {
 	m := item.Map
 	if m.CameraMove == nil {
-		if len(m.LODs) != 0 || len(item.Assets) != 1 {
-			return fmt.Errorf("overlay: static map item %q requires exactly one asset and no LOD/camera metadata", item.ID)
+		if len(m.LODs) != 0 || len(item.Assets) < 1 {
+			return fmt.Errorf("overlay: static map item %q requires a basemap asset and no LOD/camera metadata", item.ID)
 		}
 		if !validMapPNGAsset(item.Assets[0]) {
 			return fmt.Errorf("overlay: map item %q basemap must be a content-addressed local image/png asset", item.ID)
@@ -478,7 +478,7 @@ func validateMapLODs(item semanticItem, canvasWidth, canvasHeight int) error {
 		return nil
 	}
 	move := m.CameraMove
-	if len(m.LODs) < 2 || len(m.LODs) > maxMapLODCount || len(item.Assets) != len(m.LODs) {
+	if len(m.LODs) < 2 || len(m.LODs) > maxMapLODCount || len(item.Assets) < len(m.LODs) {
 		return fmt.Errorf("overlay: camera map item %q requires 2..%d LODs and a matching asset per LOD", item.ID, maxMapLODCount)
 	}
 	if m.Width != m.LODs[0].Width || m.Height != m.LODs[0].Height || m.LODs[0].Zoom != m.Zoom || m.LODs[0].Center != m.Center {

@@ -48,7 +48,7 @@ func runtimeAnimationGroupChoreographies() []RuntimeAnimationGroupChoreography {
 		ID:             AnimationGroupChoreographyProgressiveReveal,
 		Description:    "Phrase members enter in strictly increasing order and accumulate; every phrase remains visible until the shared group end.",
 		Owner:          "animation_group",
-		Selection:      "stable_random_per_role",
+		Selection:      "fixed_certified_reveal",
 		MinimumMembers: animationGroupMinimumMembers,
 		MaximumMembers: animationGroupMaximumMembers,
 		Roles:          make([]RuntimeAnimationGroupRole, 0, 1),

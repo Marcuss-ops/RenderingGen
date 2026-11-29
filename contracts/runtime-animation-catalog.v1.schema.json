@@ -21,7 +21,7 @@
         "id": { "type": "string", "minLength": 1 },
         "description": { "type": "string", "minLength": 1 },
         "owner": { "const": "animation_group" },
-        "selection": { "const": "stable_random_per_role" },
+        "selection": { "enum": ["stable_random_per_role", "fixed_certified_reveal"] },
         "minimum_members": { "type": "integer", "minimum": 2, "maximum": 8 },
         "maximum_members": { "type": "integer", "minimum": 2, "maximum": 8 },
         "roles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/animation_group_role" } }

@@ -343,6 +343,9 @@ func sealPlan(plan *Plan, stats Stats, resolved resolvedPlan, opts CompileOption
 			return nil, nil, zeroStats(), nil, err
 		}
 	}
+	if err := appendEditorialMapCalloutLayers(plan, &resolved.Document, resolved.Registry, resolved.Items); err != nil {
+		return nil, nil, zeroStats(), nil, err
+	}
 	plan.Schema, plan.Version = RenderPlanWireVersion(plan)
 	return plan, resolved.Registry.Assets(), stats, resolved.Unknown, nil
 }

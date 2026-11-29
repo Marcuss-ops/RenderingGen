@@ -1,0 +1,26 @@
+{
+  "actual_frames": 60,
+  "allowed_frame_tolerance": 0,
+  "backend": "vulkan",
+  "blank_boundary_pixels": {
+    "post_exit_frame_48": 0,
+    "pre_entry_frame_11": 0
+  },
+  "certification": "pass",
+  "chronon_cli_sha256": "8f9f08382403ec5cec7ccfb4786ab6bbf37c847a5f7d3dc1d4c5e70898c8998c",
+  "execution_downgrade_count": 0,
+  "expected_frames": 60,
+  "expected_window_frames": [
+    12,
+    48
+  ],
+  "gpu_submissions": 125,
+  "raw_rgba_bytes": 55296000,
+  "raw_rgba_sha256": "b38e876e4775d7af2586117dcef3b2507a1af145af61100daa0bdb3f31599023",
+  "schema": "editorial_attachment_render_canary.v1",
+  "visible_pixel_samples": {
+    "12": 316,
+    "30": 316,
+    "47": 316
+  }
+}
