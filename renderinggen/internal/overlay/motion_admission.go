@@ -236,6 +236,12 @@ func motionDefinitionAdmitsTarget(definition *motion.MotionDefinition, target st
 // alignment. The long picker already excludes short-only gestures; without
 // this gate a producer pin could still lower one onto a 6+ word phrase and
 // every line would inherit a one-to-five-word entrance.
+//
+// The inverse is deliberately allowed: a long-only entrance is a valid
+// explicit pin on short copy, and the repository's chains, summaries and
+// full-family fixtures rely on that contract. NEG-02 is therefore enforced by
+// the short picker, which never offers a long-only motion, not by rejecting a
+// producer's explicit pin.
 func validatePhraseMotionLength(id, text string) error {
 	if len(strings.Fields(text)) < 6 {
 		return nil

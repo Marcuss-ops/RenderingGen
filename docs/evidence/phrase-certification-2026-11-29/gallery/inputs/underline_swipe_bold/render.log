@@ -1,0 +1,179 @@
+[2026-11-29 14:39:49.683] [info] [overlay-prepare] validated package=/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/underline_swipe_bold/prepared.json hash=3842a67a594c967da76fd03cf6c895b4cf48ebf48d09a77f55429b1acdc56c21 assets=0 text_runs=1 overlays=2
+[2026-11-29 14:39:49.688] [info] [asset-profile] kind=3 path=assets/fonts/Poppins-Bold.ttf bytes=155996 cache=miss invalidated=0 stat=0.01ms hash=4.54ms hashed_bytes=155996 total=4.76ms
+[2026-11-29 14:39:49.688] [info] [asset-digest-cache] hits=0 misses=1 invalidations=0 bytes_hashed=155996 lookup_ms=0.01 write_ms=0.04 full_hash_ms=4.54
+[2026-11-29 14:39:49.690] [info] [plan-profile] read=0.20ms parse=1.93ms decode=640.29ms resolver=0.04ms compile_validate=7.18ms total=651.69ms
+[2026-11-29 14:39:49.691] [info] [video] execution plan resolved (reason: gpu_composition_pipe_no_video_source); decode=2 composite=2 encode=2 interop=0 handoff=3 codec=3
+[2026-11-29 14:39:49.707] [info] [video-runtime] created persistent runtime for device 0 (CUDA ordinal 0)
+[2026-11-29 14:39:49.707] [info] [video] encoder feed capability: host_frame=true direct_yuv=false native_surface=false
+[2026-11-29 14:39:49.973] [info] [native_av] CUDA context contract: native=0x558f29345450 ffmpeg=0x558f29345450
+[2026-11-29 14:39:49.996] [info] [native_av] NVENC tuning applied: rc=constqp preset=p1 async_depth=4 nvenc_surfaces=8 qp=23 bitrate=0
+[2026-11-29 14:39:50.030] [info] [native_av] encoder bitstream contract: codec=27 profile=100 level=-99 pix_fmt=117 parameter_sets=51 materialized=true
+[2026-11-29 14:39:50.031] [info] [native_av] Opened native encoder: 1280x720 @ 24fps, codec=h264_nvenc, rc=constqp, preset=p1, output='/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/underline_swipe_bold/catalog-motions.partial.mp4'
+[2026-11-29 14:39:50.825] [warning] [text-fit] auto-fit changed the authored font size: authored=112.00 effective=64.00 box=1280.0x503.0 mode=shrink_only
+[2026-11-29 14:39:51.177] [info] [pool-warm] Pre-allocated and pre-imported 6 execution slots (1280x720) for native NVENC
+[2026-11-29 14:39:51.235] [warning] [text-fit] auto-fit changed the authored font size: authored=112.00 effective=64.00 box=1280.0x503.0 mode=shrink_only
+[2026-11-29 14:39:51.299] [info] chronon3d::vulkan text batch formats: dst_image.format=109 atlas_image.format=44 atlas_encoding=2 (shader contract: dst rgba32f, atlas rgba8)
+[2026-11-29 14:39:51.299] [info] [text-route] frame=0 route=mtsdf
+[2026-11-29 14:39:51.300] [info] [temp-lifetime] frame=0 after_level=0 live=[0,1,3,] retired=[]
+[2026-11-29 14:39:51.300] [info] [exec-level-diag] frame=0 level=0 nodes=3 input_ms=0.031 dispatch_ms=3.294 fb_release_ms=0.009
+[2026-11-29 14:39:51.300] [info] [graph-edge] frame=0 level=1 consumer_id=2 input_index=0 producer_id=0 producer_level=0
+[2026-11-29 14:39:51.300] [info] [graph-edge] frame=0 level=1 consumer_id=2 input_index=1 producer_id=1 producer_level=0
+[2026-11-29 14:39:51.300] [info] [graph-edge] frame=0 level=1 consumer_id=4 input_index=0 producer_id=3 producer_level=0
+[2026-11-29 14:39:51.301] [info] [temp-lifetime] frame=0 after_level=1 live=[2,4,] retired=[0,1,3,]
+[2026-11-29 14:39:51.301] [info] [exec-level-diag] frame=0 level=1 nodes=2 input_ms=0.042 dispatch_ms=1.430 fb_release_ms=0.026
+[2026-11-29 14:39:51.301] [info] [graph-edge] frame=0 level=2 consumer_id=5 input_index=0 producer_id=2 producer_level=1
+[2026-11-29 14:39:51.301] [info] [graph-edge] frame=0 level=2 consumer_id=5 input_index=1 producer_id=4 producer_level=1
+[2026-11-29 14:39:51.301] [info] [temp-lifetime] frame=0 after_level=2 live=[5,] retired=[2,4,]
+[2026-11-29 14:39:51.301] [info] [exec-level-diag] frame=0 level=2 nodes=1 input_ms=0.020 dispatch_ms=0.149 fb_release_ms=0.008
+[2026-11-29 14:39:51.302] [info] [video] Exporting via Arena-backed SIMD pipeline
+[2026-11-29 14:39:51.308] [info] [text-route] frame=1 route=mtsdf
+[2026-11-29 14:39:51.308] [info] [temp-lifetime] frame=1 after_level=0 live=[0,1,3,] retired=[]
+[2026-11-29 14:39:51.308] [info] [exec-level-diag] frame=1 level=0 nodes=3 input_ms=0.006 dispatch_ms=2.368 fb_release_ms=0.004
+[2026-11-29 14:39:51.308] [info] [graph-edge] frame=1 level=1 consumer_id=2 input_index=0 producer_id=0 producer_level=0
+[2026-11-29 14:39:51.308] [info] [graph-edge] frame=1 level=1 consumer_id=2 input_index=1 producer_id=1 producer_level=0
+[2026-11-29 14:39:51.308] [info] [graph-edge] frame=1 level=1 consumer_id=4 input_index=0 producer_id=3 producer_level=0
+[2026-11-29 14:39:51.309] [info] [temp-lifetime] frame=1 after_level=1 live=[2,4,] retired=[0,1,3,]
+[2026-11-29 14:39:51.309] [info] [exec-level-diag] frame=1 level=1 nodes=2 input_ms=0.054 dispatch_ms=1.142 fb_release_ms=0.013
+[2026-11-29 14:39:51.309] [info] [graph-edge] frame=1 level=2 consumer_id=5 input_index=0 producer_id=2 producer_level=1
+[2026-11-29 14:39:51.309] [info] [graph-edge] frame=1 level=2 consumer_id=5 input_index=1 producer_id=4 producer_level=1
+[2026-11-29 14:39:51.309] [info] [temp-lifetime] frame=1 after_level=2 live=[5,] retired=[2,4,]
+[2026-11-29 14:39:51.309] [info] [exec-level-diag] frame=1 level=2 nodes=1 input_ms=0.017 dispatch_ms=0.156 fb_release_ms=0.008
+[2026-11-29 14:39:51.323] [info] [text-route] frame=2 route=mtsdf
+[2026-11-29 14:39:51.323] [info] [temp-lifetime] frame=2 after_level=0 live=[0,1,3,] retired=[]
+[2026-11-29 14:39:51.323] [info] [exec-level-diag] frame=2 level=0 nodes=3 input_ms=0.008 dispatch_ms=2.247 fb_release_ms=0.004
+[2026-11-29 14:39:51.323] [info] [graph-edge] frame=2 level=1 consumer_id=2 input_index=0 producer_id=0 producer_level=0
+[2026-11-29 14:39:51.323] [info] [graph-edge] frame=2 level=1 consumer_id=2 input_index=1 producer_id=1 producer_level=0
+[2026-11-29 14:39:51.323] [info] [graph-edge] frame=2 level=1 consumer_id=4 input_index=0 producer_id=3 producer_level=0
+[2026-11-29 14:39:51.324] [info] [temp-lifetime] frame=2 after_level=1 live=[2,4,] retired=[0,1,3,]
+[2026-11-29 14:39:51.324] [info] [exec-level-diag] frame=2 level=1 nodes=2 input_ms=0.028 dispatch_ms=1.145 fb_release_ms=0.012
+[2026-11-29 14:39:51.324] [info] [graph-edge] frame=2 level=2 consumer_id=5 input_index=0 producer_id=2 producer_level=1
+[2026-11-29 14:39:51.324] [info] [graph-edge] frame=2 level=2 consumer_id=5 input_index=1 producer_id=4 producer_level=1
+[2026-11-29 14:39:51.324] [info] [temp-lifetime] frame=2 after_level=2 live=[5,] retired=[2,4,]
+[2026-11-29 14:39:51.324] [info] [exec-level-diag] frame=2 level=2 nodes=1 input_ms=0.017 dispatch_ms=0.149 fb_release_ms=0.008
+[2026-11-29 14:39:51.332] [info] [text-route] frame=3 route=mtsdf
+[2026-11-29 14:39:51.342] [info] [text-route] frame=4 route=mtsdf
+[2026-11-29 14:39:51.354] [info] [text-route] frame=5 route=mtsdf
+[2026-11-29 14:39:51.364] [info] [text-route] frame=6 route=mtsdf
+[2026-11-29 14:39:51.367] [info] [video]   8/84 frames
+[2026-11-29 14:39:51.373] [info] [text-route] frame=7 route=mtsdf
+[2026-11-29 14:39:51.384] [info] [text-route] frame=8 route=mtsdf
+[2026-11-29 14:39:51.392] [info] [text-route] frame=9 route=mtsdf
+[2026-11-29 14:39:51.401] [info] [text-route] frame=10 route=mtsdf
+[2026-11-29 14:39:51.410] [info] [text-route] frame=11 route=mtsdf
+[2026-11-29 14:39:51.420] [info] [text-route] frame=12 route=mtsdf
+[2026-11-29 14:39:51.429] [info] [text-route] frame=13 route=mtsdf
+[2026-11-29 14:39:51.438] [info] [text-route] frame=14 route=mtsdf
+[2026-11-29 14:39:51.442] [info] [video]   16/84 frames
+[2026-11-29 14:39:51.447] [info] [text-route] frame=15 route=mtsdf
+[2026-11-29 14:39:51.457] [info] [text-route] frame=16 route=mtsdf
+[2026-11-29 14:39:51.466] [info] [text-route] frame=17 route=mtsdf
+[2026-11-29 14:39:51.475] [info] [text-route] frame=18 route=mtsdf
+[2026-11-29 14:39:51.486] [info] [text-route] frame=19 route=mtsdf
+[2026-11-29 14:39:51.495] [info] [text-route] frame=20 route=mtsdf
+[2026-11-29 14:39:51.505] [info] [text-route] frame=21 route=mtsdf
+[2026-11-29 14:39:51.514] [info] [text-route] frame=22 route=mtsdf
+[2026-11-29 14:39:51.518] [info] [video]   24/84 frames
+[2026-11-29 14:39:51.523] [info] [text-route] frame=23 route=mtsdf
+[2026-11-29 14:39:51.533] [info] [text-route] frame=24 route=mtsdf
+[2026-11-29 14:39:51.536] [info] [vulkan-lifecycle] frame=25 vram_bytes=309166080 live_surfaces=14 surface_bindings=14 registry_live_handles=132 physical_images=14 deferred_releases=2 vma_allocations=46 surfaces_created=182 surfaces_released=168 queue_packages=1 execution_slots_busy=2 command_batch_active=false
+[2026-11-29 14:39:51.542] [info] [text-route] frame=25 route=mtsdf
+[2026-11-29 14:39:51.551] [info] [text-route] frame=26 route=mtsdf
+[2026-11-29 14:39:51.560] [info] [text-route] frame=27 route=mtsdf
+[2026-11-29 14:39:51.570] [info] [text-route] frame=28 route=mtsdf
+[2026-11-29 14:39:51.579] [info] [text-route] frame=29 route=mtsdf
+[2026-11-29 14:39:51.588] [info] [text-route] frame=30 route=mtsdf
+[2026-11-29 14:39:51.592] [info] [video]   32/84 frames
+[2026-11-29 14:39:51.597] [info] [text-route] frame=31 route=mtsdf
+[2026-11-29 14:39:51.606] [info] [text-route] frame=32 route=mtsdf
+[2026-11-29 14:39:51.613] [info] [text-route] frame=33 route=mtsdf
+[2026-11-29 14:39:51.620] [info] [text-route] frame=34 route=mtsdf
+[2026-11-29 14:39:51.628] [info] [text-route] frame=35 route=mtsdf
+[2026-11-29 14:39:51.639] [info] [text-route] frame=36 route=mtsdf
+[2026-11-29 14:39:51.649] [info] [text-route] frame=37 route=mtsdf
+[2026-11-29 14:39:51.664] [info] [text-route] frame=38 route=mtsdf
+[2026-11-29 14:39:51.667] [info] [video]   40/84 frames
+[2026-11-29 14:39:51.672] [info] [text-route] frame=39 route=mtsdf
+[2026-11-29 14:39:51.691] [info] [text-route] frame=40 route=mtsdf
+[2026-11-29 14:39:51.702] [info] [text-route] frame=41 route=mtsdf
+[2026-11-29 14:39:51.722] [info] [text-route] frame=42 route=mtsdf
+[2026-11-29 14:39:51.731] [info] [text-route] frame=43 route=mtsdf
+[2026-11-29 14:39:51.742] [info] [text-route] frame=44 route=mtsdf
+[2026-11-29 14:39:51.760] [info] [text-route] frame=45 route=mtsdf
+[2026-11-29 14:39:51.777] [info] [text-route] frame=46 route=mtsdf
+[2026-11-29 14:39:51.779] [info] [video]   48/84 frames
+[2026-11-29 14:39:51.785] [info] [text-route] frame=47 route=mtsdf
+[2026-11-29 14:39:51.791] [info] [text-route] frame=48 route=mtsdf
+[2026-11-29 14:39:51.798] [info] [text-route] frame=49 route=mtsdf
+[2026-11-29 14:39:51.801] [info] [vulkan-lifecycle] frame=50 vram_bytes=309166080 live_surfaces=14 surface_bindings=14 registry_live_handles=257 physical_images=14 deferred_releases=2 vma_allocations=46 surfaces_created=357 surfaces_released=343 queue_packages=1 execution_slots_busy=2 command_batch_active=false
+[2026-11-29 14:39:51.806] [info] [text-route] frame=50 route=mtsdf
+[2026-11-29 14:39:51.812] [info] [text-route] frame=51 route=mtsdf
+[2026-11-29 14:39:51.819] [info] [text-route] frame=52 route=mtsdf
+[2026-11-29 14:39:51.825] [info] [text-route] frame=53 route=mtsdf
+[2026-11-29 14:39:51.832] [info] [text-route] frame=54 route=mtsdf
+[2026-11-29 14:39:51.835] [info] [video]   56/84 frames
+[2026-11-29 14:39:51.848] [info] [text-route] frame=55 route=mtsdf
+[2026-11-29 14:39:51.856] [info] [text-route] frame=56 route=mtsdf
+[2026-11-29 14:39:51.873] [info] [text-route] frame=57 route=mtsdf
+[2026-11-29 14:39:51.889] [info] [text-route] frame=58 route=mtsdf
+[2026-11-29 14:39:51.895] [info] [text-route] frame=59 route=mtsdf
+[2026-11-29 14:39:51.914] [info] [text-route] frame=60 route=mtsdf
+[2026-11-29 14:39:51.920] [info] [text-route] frame=61 route=mtsdf
+[2026-11-29 14:39:51.933] [info] [text-route] frame=62 route=mtsdf
+[2026-11-29 14:39:51.936] [info] [video]   64/84 frames
+[2026-11-29 14:39:51.942] [info] [text-route] frame=63 route=mtsdf
+[2026-11-29 14:39:51.954] [info] [text-route] frame=64 route=mtsdf
+[2026-11-29 14:39:51.967] [info] [text-route] frame=65 route=mtsdf
+[2026-11-29 14:39:51.973] [info] [text-route] frame=66 route=mtsdf
+[2026-11-29 14:39:51.981] [info] [text-route] frame=67 route=mtsdf
+[2026-11-29 14:39:51.987] [info] [text-route] frame=68 route=mtsdf
+[2026-11-29 14:39:51.995] [info] [text-route] frame=69 route=mtsdf
+[2026-11-29 14:39:52.002] [info] [text-route] frame=70 route=mtsdf
+[2026-11-29 14:39:52.004] [info] [video]   72/84 frames
+[2026-11-29 14:39:52.009] [info] [text-route] frame=71 route=mtsdf
+[2026-11-29 14:39:52.015] [info] [text-route] frame=72 route=mtsdf
+[2026-11-29 14:39:52.021] [info] [text-route] frame=73 route=mtsdf
+[2026-11-29 14:39:52.031] [info] [text-route] frame=74 route=mtsdf
+[2026-11-29 14:39:52.036] [info] [vulkan-lifecycle] frame=75 vram_bytes=309166080 live_surfaces=14 surface_bindings=14 registry_live_handles=382 physical_images=14 deferred_releases=2 vma_allocations=46 surfaces_created=532 surfaces_released=518 queue_packages=0 execution_slots_busy=2 command_batch_active=false
+[2026-11-29 14:39:52.048] [info] [text-route] frame=75 route=mtsdf
+[2026-11-29 14:39:52.055] [info] [text-route] frame=76 route=mtsdf
+[2026-11-29 14:39:52.064] [info] [text-route] frame=77 route=mtsdf
+[2026-11-29 14:39:52.075] [info] [text-route] frame=78 route=mtsdf
+[2026-11-29 14:39:52.081] [info] [video]   80/84 frames
+[2026-11-29 14:39:52.092] [info] [text-route] frame=79 route=mtsdf
+[2026-11-29 14:39:52.106] [info] [text-route] frame=80 route=mtsdf
+[2026-11-29 14:39:52.113] [info] [text-route] frame=81 route=mtsdf
+[2026-11-29 14:39:52.128] [info] [text-route] frame=82 route=mtsdf
+[2026-11-29 14:39:52.132] [info] [video]   84/84 frames
+[2026-11-29 14:39:52.145] [info] [text-route] frame=83 route=mtsdf
+[2026-11-29 14:39:52.160] [info] [video] writer join complete
+[2026-11-29 14:39:52.160] [info] [drain-debug] start drain, capacity=6
+[2026-11-29 14:39:52.160] [info] [drain-debug] slot_id=4 has completion, waiting
+[2026-11-29 14:39:52.160] [info] [drain-debug] slot_id=4 wait complete
+[2026-11-29 14:39:52.160] [info] [drain-debug] slot_id=5 has completion, waiting
+[2026-11-29 14:39:52.162] [info] [drain-debug] slot_id=5 wait complete
+[2026-11-29 14:39:52.162] [info] [drain-debug] reap done, busy_count=0
+[2026-11-29 14:39:52.162] [info] [video] trimming framebuffer pool
+[2026-11-29 14:39:52.162] [info] [video] Released framebuffer pool — memory trimmed
+[2026-11-29 14:39:52.162] [info] [video] frame-loop cleanup complete
+[2026-11-29 14:39:52.162] [info] [video] Encoder write blocked duration: 0.00 ms
+[2026-11-29 14:39:52.162] [info] [video_diag] conversion_and_copy_duration_ms: 0 ms
+[2026-11-29 14:39:52.162] [info] [video_diag] conversion_bytes_written=0 encoder_staging_copy_bytes=0 encoder_slot_reuses=0
+[2026-11-29 14:39:52.162] [info] [native_av] close: sending encoder flush
+[2026-11-29 14:39:52.162] [info] [native_av] close: encoder flush accepted
+[2026-11-29 14:39:52.162] [info] [native_av] close: packets drained=true
+[2026-11-29 14:39:52.162] [info] [native_av] close: finalizing mux session
+[2026-11-29 14:39:52.162] [info] [native_av] close: mux session finalized
+[2026-11-29 14:39:52.162] [info] [native_av] Closed native encoder — 84 frames accepted, encoder_packets=84 mux_packets=84 packet_pts=0..83, YUV cache: 0 hits / 0 misses
+[2026-11-29 14:39:52.162] [info] [native_av] native-surface timings — hwframe_pool_ms=0.6 c2v_prepare_ms=2.5 encode_drain_ms=9.0 send_ms=142.0 submit_counter_ms=142.0 backpressure_ms=0.0
+[2026-11-29 14:39:52.162] [info] [video_native] convert=9.16ms  send_frame=142.00ms  backpressure=0.00ms  flush=0.52ms  receive_packet=0.37ms  mux_write=3.98ms  trailer=0.47ms
+[2026-11-29 14:39:52.164] [info] [video] render_ms=958.90 encode_ms=6.68 writer_encode_ms=181.81 wall_ms=2472.73 nvml_stop_ms=0.17
+[2026-11-29 14:39:52.164] [info] [video] FFmpeg queue wait duration: 3.33 ms
+[2026-11-29 14:39:52.165] [warning] [video] artifact decodable but not copy-eligible — pixel format mismatch: got cuda, expected yuv420p
+[2026-11-29 14:39:52.165] [info] [video] Wrote /home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/underline_swipe_bold/catalog-motions.mp4
+[2026-11-29 14:39:52.166] [info] [startup-profile] total=1732.26ms logger=0.09ms cli_bootstrap=23.48ms cli_parse=nullms composition=0.44ms plan_read=0.20ms json_parse=1.93ms plan_decode_validate=640.29ms asset_resolve=0.04ms plan_compile=7.18ms unaccounted=142.91ms
+[2026-11-29 14:39:52.229] [info] [video] Wrote exact per-frame timing sidecar: /home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/underline_swipe_bold/catalog-motions.mp4.timing.json
+[2026-11-29 14:39:52.257] [info] [INFO] job-lifecycle: queue_close_ms=0.0 writer_join_ms=0.0 encoder_reset_ms=24.3 decoder_reset_ms=0.0 full_graph_reset_ms=0.0 sink_ctx_reset_ms=0.0 device_runtime_reset_ms=0.0 device_reservation_reset_ms=0.0
+[2026-11-29 14:39:52.258] [info] [INFO] job-lifecycle: sidecar_write_ms=67.1 session_teardown_ms=24.7
+[2026-11-29 14:39:52.263] [info] [INFO] job-lifecycle: post_sidecar_to_receipt_ms=30.6
+[2026-11-29 14:39:52.264] [info] [INFO] job-lifecycle: execute_ms=2572.9 caller_tail_ms=0.0 receipt_deferred=0
+[2026-11-29 14:39:52.264] [info] [INFO] job-lifecycle: slot_pool_close_ms=0.0 surface_release_ms=0.1

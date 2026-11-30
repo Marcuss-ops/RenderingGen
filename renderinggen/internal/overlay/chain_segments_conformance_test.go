@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const conformanceFixtureSHA256 = "f086bb65d71b435d951ace3ff422ce57408ed9a81bc971e0a1d8a5f90564445d"
+const conformanceFixtureSHA256 = "325f1b1a04a5e7fe0aea3f5d740f6426cf333c6b5ccdf677483dd8aceb7156fd"
 
 // TestSharedChainSegmentsFixtureCompilesFiveImages is the consumer half of the
 // cross-repository chain_segments contract. The same bytes PipelineGen

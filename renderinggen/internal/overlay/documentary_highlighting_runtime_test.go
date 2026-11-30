@@ -57,14 +57,29 @@ func TestDocumentaryPhraseHighlightingLowersSemanticSpans(t *testing.T) {
 			if id == "doc_14_dual_highlight_sequence" && len(phrase.TextSpans) != 2 {
 				t.Fatalf("dual highlight lowered %d target spans, want 2", len(phrase.TextSpans))
 			}
+			if id == "doc_08_mixed_font_emphasis" {
+				for _, span := range phrase.TextSpans {
+					style, _ := span["style"].(map[string]any)
+					if style["font"] != "assets/fonts/PlayfairDisplay-Italic.ttf" {
+						t.Fatalf("mixed-font span lost its alternate family: %+v", span)
+					}
+					if color, _ := style["color"].(string); color == "" || strings.EqualFold(color, "#FFFFFF") {
+						t.Fatalf("mixed-font span has no readable colour: %+v", span)
+					}
+				}
+			}
 			markerCount := 0
-			mixedFontCount := 0
 			for _, layer := range result.Plan.Layers {
 				if strings.HasPrefix(layer.ID, "phrase-marker-") && layer.Type == "shape" && layer.Animation != nil {
 					markerCount++
-				}
-				if strings.HasPrefix(layer.ID, "phrase-mixed-font-") && layer.Style != nil && strings.Contains(layer.Style.Font, "Inter-Bold.ttf") {
-					mixedFontCount++
+					if len(layer.Position) != 2 || len(layer.Size) != 2 {
+						t.Fatalf("marker %q lost its absolute geometry", layer.ID)
+					}
+					centerX := layer.Position[0] + layer.Size[0]/2
+					centerY := layer.Position[1] + layer.Size[1]/2
+					if centerX < 0 || centerX > 1280 || centerY < 0 || centerY > 720 {
+						t.Fatalf("marker %q is outside the canvas: center=(%.1f,%.1f)", layer.ID, centerX, centerY)
+					}
 				}
 			}
 			if id != "doc_07_word_impact_reveal" && markerCount == 0 {
@@ -75,9 +90,6 @@ func TestDocumentaryPhraseHighlightingLowersSemanticSpans(t *testing.T) {
 			}
 			if id == "doc_12_quote_line_by_line_reveal" && len(phrase.TextAnimators) == 0 {
 				t.Fatal("line reveal did not lower its line animator")
-			}
-			if id == "doc_08_mixed_font_emphasis" && mixedFontCount == 0 {
-				t.Fatal("mixed-font emphasis did not lower an alternate font layer")
 			}
 			wire, err := result.Plan.Marshal()
 			if err != nil {
@@ -99,6 +111,48 @@ func TestDocumentaryPhraseHighlightingLowersSemanticSpans(t *testing.T) {
 			}
 			t.Fatalf("%q lost semantic spans in Chronon wire plan", id)
 		})
+	}
+}
+
+func TestDocumentaryMixedFontFallbackKeepsThePhraseReadable(t *testing.T) {
+	const phraseText = "Questa frase non contiene le parole chiave previste dal motion"
+	raw := []byte(fmt.Sprintf(`{"schema_version":"renderinggen.overlay-plan.v1","plan_id":"mixed-font-fallback","video_id":"v","width":1280,"height":720,"fps_num":24,"fps_den":1,"background":{"kind":"color","color":[1,1,1,1]},"items":[{"id":"phrase","kind":"important_phrase","template_id":"IMPORTANT_PHRASE","preset_id":"phrase_default","motion_id":"doc_08_mixed_font_emphasis","text":%q,"start_ms":0,"end_ms":5000}]}`, phraseText))
+	result, err := CompileSemantic(raw)
+	if err != nil {
+		t.Fatalf("compile mixed-font fallback: %v", err)
+	}
+	for _, layer := range result.Plan.Layers {
+		if strings.HasPrefix(layer.ID, "phrase-mixed-font-") && layer.Style != nil && strings.Contains(layer.Style.Font, "Inter-Bold.ttf") {
+			t.Fatalf("fallback duplicated the whole phrase in the alternate font layer: %s", layer.ID)
+		}
+	}
+	wire, err := result.Plan.Marshal()
+	if err != nil {
+		t.Fatalf("marshal fallback plan: %v", err)
+	}
+	var document struct {
+		Layers []struct {
+			ID    string `json:"id"`
+			Spans []struct {
+				Style map[string]any `json:"style"`
+			} `json:"spans"`
+		} `json:"layers"`
+	}
+	if err := json.Unmarshal(wire, &document); err != nil {
+		t.Fatalf("decode fallback wire plan: %v", err)
+	}
+	for _, layer := range document.Layers {
+		if layer.ID != "phrase" {
+			continue
+		}
+		for _, span := range layer.Spans {
+			if span.Style["font"] != nil {
+				t.Fatal("fallback restyled the whole phrase with the mixed-font family")
+			}
+			if color, _ := span.Style["color"].(string); strings.EqualFold(color, "#FFFFFF") {
+				t.Fatal("fallback erased the base phrase span with the white background color")
+			}
+		}
 	}
 }
 

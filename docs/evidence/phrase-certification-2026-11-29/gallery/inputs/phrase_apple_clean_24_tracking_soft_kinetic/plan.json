@@ -1,0 +1,391 @@
+{
+  "schema": "chronon.render-plan.v3",
+  "version": 3,
+  "job_id": "catalog-motions-gpu-126",
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps_num": 24,
+    "fps_den": 1,
+    "duration_frames": 72
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "color",
+      "color": [
+        0.08,
+        0.08,
+        0.08,
+        1
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "position": [
+        0,
+        0
+      ],
+      "start_frame": 0,
+      "duration_frames": 72,
+      "screen_space": true
+    },
+    {
+      "id": "phrase-126",
+      "type": "text",
+      "text": "MOTION CATALOG\nGPU CERTIFICATION\nCANARY PHRASE",
+      "size": [
+        1280,
+        503
+      ],
+      "position": [
+        640,
+        360
+      ],
+      "style": {
+        "font": "assets/fonts/Poppins-Bold.ttf",
+        "font_size": 112,
+        "fill": "#F8F5EA",
+        "text_align": "center",
+        "fit_mode": "shrink_only",
+        "min_font_size": 64,
+        "max_font_size": 112,
+        "stroke": {
+          "color": "#111827",
+          "width": 3.5
+        },
+        "shadow": {
+          "color": "#000000",
+          "opacity": 0.68,
+          "blur": 14,
+          "offset": [
+            0,
+            5
+          ]
+        },
+        "glow": {
+          "radius": 42,
+          "intensity": 0.25,
+          "color": "#FFFFFF"
+        }
+      },
+      "start_frame": 0,
+      "duration_frames": 72,
+      "animation": {
+        "tracks": [
+          {
+            "property": "position_y",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 10
+              },
+              {
+                "frame": 16,
+                "value": 0
+              },
+              {
+                "frame": 60,
+                "value": 0
+              },
+              {
+                "frame": 71,
+                "value": 0
+              }
+            ],
+            "easing": "out_cubic"
+          },
+          {
+            "property": "opacity",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0
+              },
+              {
+                "frame": 8,
+                "value": 1
+              },
+              {
+                "frame": 71,
+                "value": 1
+              }
+            ],
+            "easing": "linear"
+          }
+        ]
+      },
+      "text_animators": [
+        {
+          "id": "phrase_apple_clean_24_tracking_soft_kinetic_text",
+          "selectors": [
+            {
+              "id": "phrase_apple_clean_24_tracking_soft_kinetic_text_selector",
+              "unit": "glyph",
+              "shape": "smooth",
+              "order": "forward",
+              "combine": "replace",
+              "start": {
+                "keyframes": [
+                  {
+                    "frame": 0,
+                    "value": 0
+                  },
+                  {
+                    "frame": 1,
+                    "value": 17.6025390625
+                  },
+                  {
+                    "frame": 2,
+                    "value": 33.0078125
+                  },
+                  {
+                    "frame": 3,
+                    "value": 46.3623046875
+                  },
+                  {
+                    "frame": 4,
+                    "value": 57.8125
+                  },
+                  {
+                    "frame": 5,
+                    "value": 67.5048828125
+                  },
+                  {
+                    "frame": 6,
+                    "value": 75.5859375
+                  },
+                  {
+                    "frame": 7,
+                    "value": 82.2021484375
+                  },
+                  {
+                    "frame": 8,
+                    "value": 87.5
+                  },
+                  {
+                    "frame": 9,
+                    "value": 91.6259765625
+                  },
+                  {
+                    "frame": 10,
+                    "value": 94.7265625
+                  },
+                  {
+                    "frame": 11,
+                    "value": 96.9482421875
+                  },
+                  {
+                    "frame": 12,
+                    "value": 98.4375
+                  },
+                  {
+                    "frame": 13,
+                    "value": 99.3408203125
+                  },
+                  {
+                    "frame": 14,
+                    "value": 99.8046875
+                  },
+                  {
+                    "frame": 15,
+                    "value": 99.9755859375
+                  },
+                  {
+                    "frame": 16,
+                    "value": 100
+                  }
+                ],
+                "easing": "linear"
+              },
+              "exclude_spaces": true
+            }
+          ],
+          "properties": [
+            {
+              "property": "tracking",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 12.003249999999998
+                },
+                {
+                  "frame": 1,
+                  "value": 9.649435185185183
+                },
+                {
+                  "frame": 2,
+                  "value": 7.6253981481481485
+                },
+                {
+                  "frame": 3,
+                  "value": 6.308814814814813
+                },
+                {
+                  "frame": 4,
+                  "value": 4.802
+                },
+                {
+                  "frame": 5,
+                  "value": 3.5565185185185193
+                },
+                {
+                  "frame": 6,
+                  "value": 2.54748148148148
+                },
+                {
+                  "frame": 7,
+                  "value": 1.930898148148147
+                },
+                {
+                  "frame": 8,
+                  "value": 1.2757500000000004
+                },
+                {
+                  "frame": 9,
+                  "value": 0.7886018518518512
+                },
+                {
+                  "frame": 10,
+                  "value": 0.44456481481481447
+                },
+                {
+                  "frame": 11,
+                  "value": 0.26548148148148165
+                },
+                {
+                  "frame": 12,
+                  "value": 0.1120000000000001
+                },
+                {
+                  "frame": 13,
+                  "value": 0.03318518518518587
+                },
+                {
+                  "frame": 14,
+                  "value": 0.004148148148148678
+                },
+                {
+                  "frame": 15,
+                  "value": 0.00006481481481479534
+                },
+                {
+                  "frame": 16,
+                  "value": 0
+                }
+              ],
+              "easing": "linear"
+            },
+            {
+              "property": "position_y",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 6.858999999999999
+                },
+                {
+                  "frame": 1,
+                  "value": 5.513962962962962
+                },
+                {
+                  "frame": 2,
+                  "value": 4.35737037037037
+                },
+                {
+                  "frame": 3,
+                  "value": 3.605037037037036
+                },
+                {
+                  "frame": 4,
+                  "value": 2.7439999999999998
+                },
+                {
+                  "frame": 5,
+                  "value": 2.0322962962962965
+                },
+                {
+                  "frame": 6,
+                  "value": 1.455703703703703
+                },
+                {
+                  "frame": 7,
+                  "value": 1.10337037037037
+                },
+                {
+                  "frame": 8,
+                  "value": 0.7290000000000001
+                },
+                {
+                  "frame": 9,
+                  "value": 0.4506296296296295
+                },
+                {
+                  "frame": 10,
+                  "value": 0.25403703703703684
+                },
+                {
+                  "frame": 11,
+                  "value": 0.15170370370370367
+                },
+                {
+                  "frame": 12,
+                  "value": 0.06400000000000006
+                },
+                {
+                  "frame": 13,
+                  "value": 0.018962962962962848
+                },
+                {
+                  "frame": 14,
+                  "value": 0.0023703703703708
+                },
+                {
+                  "frame": 15,
+                  "value": 0.000037037037037279674
+                },
+                {
+                  "frame": 16,
+                  "value": 0
+                }
+              ],
+              "easing": "linear"
+            },
+            {
+              "property": "opacity",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 0.42129629629629617
+                },
+                {
+                  "frame": 1,
+                  "value": 0.7717764060356652
+                },
+                {
+                  "frame": 2,
+                  "value": 0.9411865569272977
+                },
+                {
+                  "frame": 3,
+                  "value": 0.9890260631001372
+                },
+                {
+                  "frame": 4,
+                  "value": 1
+                }
+              ],
+              "easing": "linear"
+            }
+          ]
+        }
+      ],
+      "screen_space": true
+    }
+  ],
+  "output": {
+    "path": "/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/phrase_apple_clean_24_tracking_soft_kinetic/catalog-motions.mp4",
+    "format": "mp4",
+    "codec": "h264"
+  }
+}

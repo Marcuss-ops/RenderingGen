@@ -1,0 +1,133 @@
+{
+  "plan_id": "catalog-motions-gpu-025",
+  "text_runs": [
+    {
+      "key": "efc48d8be1aef39ae172b60f7751964f1be684b112167df76d0c8bb86872bbda",
+      "text": "MOTION CATALOG\nGPU CERTIFICATION\nCANARY PHRASE",
+      "font": "assets/fonts/Poppins-Bold.ttf",
+      "font_size": 112,
+      "fill": "#F8F5EA",
+      "stroke_color": "#111827",
+      "stroke_width": 3.5,
+      "size": [
+        1280,
+        503
+      ],
+      "style": {
+        "font": "assets/fonts/Poppins-Bold.ttf",
+        "font_size": 112,
+        "fill": "#F8F5EA",
+        "text_align": "center",
+        "fit_mode": "shrink_only",
+        "min_font_size": 64,
+        "max_font_size": 112,
+        "stroke": {
+          "color": "#111827",
+          "width": 3.5
+        },
+        "shadow": {
+          "color": "#000000",
+          "opacity": 0.68,
+          "blur": 14,
+          "offset": [
+            0,
+            5
+          ]
+        },
+        "glow": {
+          "radius": 42,
+          "intensity": 0.25,
+          "color": "#FFFFFF"
+        }
+      }
+    }
+  ],
+  "overlays": [
+    {
+      "id": "background",
+      "kind": "color",
+      "static": true,
+      "dynamic": {
+        "start_frame": 0,
+        "duration_frames": 48,
+        "position": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "id": "phrase-025",
+      "kind": "text",
+      "text_key": "efc48d8be1aef39ae172b60f7751964f1be684b112167df76d0c8bb86872bbda",
+      "static": false,
+      "dynamic": {
+        "start_frame": 0,
+        "duration_frames": 48,
+        "position": [
+          640,
+          360
+        ],
+        "animation": {
+          "tracks": [
+            {
+              "property": "opacity",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 0
+                },
+                {
+                  "frame": 8,
+                  "value": 1
+                },
+                {
+                  "frame": 47,
+                  "value": 1
+                }
+              ],
+              "easing": "linear"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "phrase-025:premium:brush_cross_out_stroke",
+      "kind": "shape",
+      "static": false,
+      "dynamic": {
+        "start_frame": 0,
+        "duration_frames": 48,
+        "position": [
+          640,
+          360
+        ],
+        "animation": {
+          "tracks": [
+            {
+              "property": "opacity",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 0
+                },
+                {
+                  "frame": 8,
+                  "value": 1
+                },
+                {
+                  "frame": 47,
+                  "value": 1
+                }
+              ],
+              "easing": "linear"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "features": {},
+  "content_hash": "ac74397efada5f214143d4bbf2c83e0a99d26549e8fbd3a92280bcf3f3a3f815"
+}

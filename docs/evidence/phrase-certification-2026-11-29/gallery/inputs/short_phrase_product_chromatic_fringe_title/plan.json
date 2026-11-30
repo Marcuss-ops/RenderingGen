@@ -1,0 +1,566 @@
+{
+  "schema": "chronon.render-plan.v3",
+  "version": 3,
+  "job_id": "catalog-motions-gpu-156",
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps_num": 24,
+    "fps_den": 1,
+    "duration_frames": 108
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "color",
+      "color": [
+        0.08,
+        0.08,
+        0.08,
+        1
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "position": [
+        0,
+        0
+      ],
+      "start_frame": 0,
+      "duration_frames": 108,
+      "screen_space": true
+    },
+    {
+      "id": "phrase-156",
+      "type": "text",
+      "text": "MOTION CATALOG\nGPU CANARY",
+      "size": [
+        1280,
+        340
+      ],
+      "position": [
+        640,
+        360
+      ],
+      "style": {
+        "font": "assets/fonts/Poppins-Bold.ttf",
+        "font_size": 112,
+        "fill": "#F8F5EA",
+        "text_align": "center",
+        "fit_mode": "shrink_only",
+        "min_font_size": 64,
+        "max_font_size": 112,
+        "stroke": {
+          "color": "#111827",
+          "width": 3.5
+        },
+        "shadow": {
+          "color": "#000000",
+          "opacity": 0.68,
+          "blur": 14,
+          "offset": [
+            0,
+            5
+          ]
+        },
+        "glow": {
+          "radius": 42,
+          "intensity": 0.25,
+          "color": "#FFFFFF"
+        }
+      },
+      "start_frame": 0,
+      "duration_frames": 108,
+      "animation": {
+        "tracks": [
+          {
+            "property": "scale",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 1.0800000429153442
+              },
+              {
+                "frame": 30,
+                "value": 1
+              }
+            ],
+            "easing": "out_cubic"
+          },
+          {
+            "property": "opacity",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0
+              },
+              {
+                "frame": 8,
+                "value": 1
+              },
+              {
+                "frame": 107,
+                "value": 1
+              }
+            ],
+            "easing": "linear"
+          }
+        ]
+      },
+      "text_animators": [
+        {
+          "id": "short_phrase_product_chromatic_fringe_title_animator_0",
+          "selectors": [
+            {
+              "id": "short_phrase_product_chromatic_fringe_title_animator_0_selector",
+              "unit": "glyph",
+              "shape": "square",
+              "order": "forward",
+              "combine": "replace",
+              "exclude_spaces": true
+            }
+          ],
+          "properties": [
+            {
+              "property": "blur",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 18
+                },
+                {
+                  "frame": 1,
+                  "value": 17.489052812071332
+                },
+                {
+                  "frame": 2,
+                  "value": 16.989459533607683
+                },
+                {
+                  "frame": 3,
+                  "value": 16.50109259259259
+                },
+                {
+                  "frame": 4,
+                  "value": 16.023824417009603
+                },
+                {
+                  "frame": 5,
+                  "value": 15.557527434842248
+                },
+                {
+                  "frame": 6,
+                  "value": 15.102074074074075
+                },
+                {
+                  "frame": 7,
+                  "value": 14.657336762688615
+                },
+                {
+                  "frame": 8,
+                  "value": 14.22318792866941
+                },
+                {
+                  "frame": 9,
+                  "value": 13.799500000000002
+                },
+                {
+                  "frame": 10,
+                  "value": 13.386145404663923
+                },
+                {
+                  "frame": 11,
+                  "value": 12.982996570644719
+                },
+                {
+                  "frame": 12,
+                  "value": 12.589925925925929
+                },
+                {
+                  "frame": 13,
+                  "value": 12.206805898491087
+                },
+                {
+                  "frame": 14,
+                  "value": 11.83350891632373
+                },
+                {
+                  "frame": 15,
+                  "value": 11.469907407407408
+                },
+                {
+                  "frame": 16,
+                  "value": 11.115873799725652
+                },
+                {
+                  "frame": 17,
+                  "value": 10.771280521262003
+                },
+                {
+                  "frame": 18,
+                  "value": 10.436000000000002
+                },
+                {
+                  "frame": 19,
+                  "value": 10.109904663923182
+                },
+                {
+                  "frame": 20,
+                  "value": 9.79286694101509
+                },
+                {
+                  "frame": 21,
+                  "value": 9.484759259259256
+                },
+                {
+                  "frame": 22,
+                  "value": 9.185454046639231
+                },
+                {
+                  "frame": 23,
+                  "value": 8.894823731138546
+                },
+                {
+                  "frame": 24,
+                  "value": 8.612740740740742
+                },
+                {
+                  "frame": 25,
+                  "value": 8.339077503429356
+                },
+                {
+                  "frame": 26,
+                  "value": 8.073706447187927
+                },
+                {
+                  "frame": 27,
+                  "value": 7.8165
+                },
+                {
+                  "frame": 28,
+                  "value": 7.56733058984911
+                },
+                {
+                  "frame": 29,
+                  "value": 7.3260706447187935
+                },
+                {
+                  "frame": 30,
+                  "value": 7.0925925925925934
+                },
+                {
+                  "frame": 31,
+                  "value": 6.866768861454046
+                },
+                {
+                  "frame": 32,
+                  "value": 6.648471879286694
+                },
+                {
+                  "frame": 33,
+                  "value": 6.437574074074075
+                },
+                {
+                  "frame": 34,
+                  "value": 6.2339478737997265
+                },
+                {
+                  "frame": 35,
+                  "value": 6.03746570644719
+                },
+                {
+                  "frame": 36,
+                  "value": 5.847999999999999
+                },
+                {
+                  "frame": 37,
+                  "value": 5.665423182441701
+                },
+                {
+                  "frame": 38,
+                  "value": 5.48960768175583
+                },
+                {
+                  "frame": 39,
+                  "value": 5.320425925925925
+                },
+                {
+                  "frame": 40,
+                  "value": 5.157750342935529
+                },
+                {
+                  "frame": 41,
+                  "value": 5.001453360768176
+                },
+                {
+                  "frame": 42,
+                  "value": 4.851407407407407
+                },
+                {
+                  "frame": 43,
+                  "value": 4.707484910836762
+                },
+                {
+                  "frame": 44,
+                  "value": 4.56955829903978
+                },
+                {
+                  "frame": 45,
+                  "value": 4.4375
+                },
+                {
+                  "frame": 46,
+                  "value": 4.311182441700961
+                },
+                {
+                  "frame": 47,
+                  "value": 4.190478052126201
+                },
+                {
+                  "frame": 48,
+                  "value": 4.0752592592592585
+                },
+                {
+                  "frame": 49,
+                  "value": 3.9653984910836755
+                },
+                {
+                  "frame": 50,
+                  "value": 3.86076817558299
+                },
+                {
+                  "frame": 51,
+                  "value": 3.7612407407407424
+                },
+                {
+                  "frame": 52,
+                  "value": 3.6666886145404654
+                },
+                {
+                  "frame": 54,
+                  "value": 3.576984224965706
+                },
+                {
+                  "frame": 55,
+                  "value": 3.492000000000001
+                },
+                {
+                  "frame": 56,
+                  "value": 3.4116083676268865
+                },
+                {
+                  "frame": 57,
+                  "value": 3.3356817558299046
+                },
+                {
+                  "frame": 58,
+                  "value": 3.2640925925925917
+                },
+                {
+                  "frame": 59,
+                  "value": 3.1967133058984913
+                },
+                {
+                  "frame": 60,
+                  "value": 3.1334163237311383
+                },
+                {
+                  "frame": 61,
+                  "value": 3.0740740740740744
+                },
+                {
+                  "frame": 62,
+                  "value": 3.018558984910836
+                },
+                {
+                  "frame": 63,
+                  "value": 2.966743484224965
+                },
+                {
+                  "frame": 64,
+                  "value": 2.9185
+                },
+                {
+                  "frame": 65,
+                  "value": 2.8737009602194785
+                },
+                {
+                  "frame": 66,
+                  "value": 2.832218792866941
+                },
+                {
+                  "frame": 67,
+                  "value": 2.793925925925926
+                },
+                {
+                  "frame": 68,
+                  "value": 2.758694787379973
+                },
+                {
+                  "frame": 69,
+                  "value": 2.7263978052126188
+                },
+                {
+                  "frame": 70,
+                  "value": 2.696907407407407
+                },
+                {
+                  "frame": 71,
+                  "value": 2.6700960219478738
+                },
+                {
+                  "frame": 72,
+                  "value": 2.6458360768175577
+                },
+                {
+                  "frame": 73,
+                  "value": 2.6240000000000006
+                },
+                {
+                  "frame": 74,
+                  "value": 2.6044602194787387
+                },
+                {
+                  "frame": 75,
+                  "value": 2.5870891632373123
+                },
+                {
+                  "frame": 76,
+                  "value": 2.5717592592592595
+                },
+                {
+                  "frame": 77,
+                  "value": 2.558342935528122
+                },
+                {
+                  "frame": 78,
+                  "value": 2.546712620027435
+                },
+                {
+                  "frame": 79,
+                  "value": 2.53674074074074
+                },
+                {
+                  "frame": 80,
+                  "value": 2.5282997256515785
+                },
+                {
+                  "frame": 81,
+                  "value": 2.5212620027434838
+                },
+                {
+                  "frame": 82,
+                  "value": 2.5154999999999994
+                },
+                {
+                  "frame": 83,
+                  "value": 2.5108861454046636
+                },
+                {
+                  "frame": 84,
+                  "value": 2.5072928669410164
+                },
+                {
+                  "frame": 85,
+                  "value": 2.5045925925925943
+                },
+                {
+                  "frame": 86,
+                  "value": 2.5026577503429355
+                },
+                {
+                  "frame": 87,
+                  "value": 2.5013607681755836
+                },
+                {
+                  "frame": 88,
+                  "value": 2.500574074074075
+                },
+                {
+                  "frame": 89,
+                  "value": 2.5001700960219484
+                },
+                {
+                  "frame": 90,
+                  "value": 2.5000212620027433
+                },
+                {
+                  "frame": 91,
+                  "value": 2.5
+                },
+                {
+                  "frame": 92,
+                  "value": 2.5
+                },
+                {
+                  "frame": 93,
+                  "value": 2.5
+                },
+                {
+                  "frame": 94,
+                  "value": 2.5
+                },
+                {
+                  "frame": 95,
+                  "value": 2.5
+                },
+                {
+                  "frame": 96,
+                  "value": 2.5
+                },
+                {
+                  "frame": 97,
+                  "value": 2.5
+                },
+                {
+                  "frame": 98,
+                  "value": 2.5
+                },
+                {
+                  "frame": 99,
+                  "value": 2.5
+                },
+                {
+                  "frame": 100,
+                  "value": 2.5
+                },
+                {
+                  "frame": 101,
+                  "value": 2.5
+                },
+                {
+                  "frame": 102,
+                  "value": 2.5
+                },
+                {
+                  "frame": 103,
+                  "value": 2.5
+                },
+                {
+                  "frame": 104,
+                  "value": 2.5
+                },
+                {
+                  "frame": 105,
+                  "value": 2.5
+                },
+                {
+                  "frame": 107,
+                  "value": 2.5
+                }
+              ],
+              "easing": "linear"
+            }
+          ]
+        }
+      ],
+      "screen_space": true
+    }
+  ],
+  "output": {
+    "path": "/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/short_phrase_product_chromatic_fringe_title/catalog-motions.mp4",
+    "format": "mp4",
+    "codec": "h264"
+  }
+}

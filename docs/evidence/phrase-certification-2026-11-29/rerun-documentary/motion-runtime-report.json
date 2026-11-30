@@ -1,0 +1,84 @@
+{
+  "generated_at_utc": "2026-11-29T14:41:10Z",
+  "backend": "vulkan",
+  "hardware_encoder": "nvenc",
+  "encoder_backend": "native",
+  "gpu_hot_path_mode": "require_gpu_native",
+  "motions": [
+    {
+      "motion_id": "doc_01_yellow_marker_sweep",
+      "status": "passed",
+      "duration_seconds": 3.455822908
+    },
+    {
+      "motion_id": "doc_02_multiline_stagger_highlight",
+      "status": "passed",
+      "duration_seconds": 3.235953452
+    },
+    {
+      "motion_id": "doc_03_documentary_quote_marker",
+      "status": "passed",
+      "duration_seconds": 2.965421964
+    },
+    {
+      "motion_id": "doc_04_archival_source_highlight",
+      "status": "passed",
+      "duration_seconds": 3.062565888
+    },
+    {
+      "motion_id": "doc_05_selective_phrase_tracking",
+      "status": "passed",
+      "duration_seconds": 3.130995053
+    },
+    {
+      "motion_id": "doc_06_red_keyword_punch",
+      "status": "passed",
+      "duration_seconds": 2.795297214
+    },
+    {
+      "motion_id": "doc_07_word_impact_reveal",
+      "status": "passed",
+      "duration_seconds": 2.895889731
+    },
+    {
+      "motion_id": "doc_08_mixed_font_emphasis",
+      "status": "passed",
+      "duration_seconds": 3.515965633
+    },
+    {
+      "motion_id": "doc_09_cinematic_underline_draw",
+      "status": "passed",
+      "duration_seconds": 3.068399075
+    },
+    {
+      "motion_id": "doc_10_selective_contrast_focus",
+      "status": "passed",
+      "duration_seconds": 2.7054318200000003
+    },
+    {
+      "motion_id": "doc_11_headline_cinematic_zoom",
+      "status": "passed",
+      "duration_seconds": 2.84500249
+    },
+    {
+      "motion_id": "doc_12_quote_line_by_line_reveal",
+      "status": "passed",
+      "duration_seconds": 2.810396991
+    },
+    {
+      "motion_id": "doc_13_analog_scanner_highlight",
+      "status": "passed",
+      "duration_seconds": 2.876613586
+    },
+    {
+      "motion_id": "doc_14_dual_highlight_sequence",
+      "status": "passed",
+      "duration_seconds": 2.909085793
+    },
+    {
+      "motion_id": "doc_15_documentary_source_focus",
+      "status": "passed",
+      "duration_seconds": 2.838460584
+    }
+  ]
+}

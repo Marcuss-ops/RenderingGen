@@ -1,0 +1,149 @@
+{
+  "schema": "chronon.render-plan.v3",
+  "version": 3,
+  "job_id": "catalog-motions-gpu-188",
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps_num": 24,
+    "fps_den": 1,
+    "duration_frames": 60
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "color",
+      "color": [
+        0.08,
+        0.08,
+        0.08,
+        1
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "position": [
+        0,
+        0
+      ],
+      "start_frame": 0,
+      "duration_frames": 60,
+      "screen_space": true
+    },
+    {
+      "id": "phrase-188",
+      "type": "text",
+      "text": "MOTION CATALOG\nGPU CANARY",
+      "size": [
+        1280,
+        340
+      ],
+      "position": [
+        640,
+        360
+      ],
+      "style": {
+        "font": "assets/fonts/Poppins-Bold.ttf",
+        "font_size": 112,
+        "fill": "#F8F5EA",
+        "text_align": "center",
+        "fit_mode": "shrink_only",
+        "min_font_size": 64,
+        "max_font_size": 112,
+        "stroke": {
+          "color": "#111827",
+          "width": 3.5
+        },
+        "shadow": {
+          "color": "#000000",
+          "opacity": 0.68,
+          "blur": 14,
+          "offset": [
+            0,
+            5
+          ]
+        },
+        "glow": {
+          "radius": 42,
+          "intensity": 0.25,
+          "color": "#FFFFFF"
+        }
+      },
+      "start_frame": 0,
+      "duration_frames": 60,
+      "animation": {
+        "tracks": [
+          {
+            "property": "position_z",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 360
+              },
+              {
+                "frame": 16,
+                "value": 0
+              },
+              {
+                "frame": 48,
+                "value": 0
+              },
+              {
+                "frame": 59,
+                "value": 0
+              }
+            ],
+            "easing": "out_cubic"
+          },
+          {
+            "property": "rotation_x",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 16
+              },
+              {
+                "frame": 16,
+                "value": 0
+              },
+              {
+                "frame": 48,
+                "value": 0
+              },
+              {
+                "frame": 59,
+                "value": 0
+              }
+            ],
+            "easing": "out_cubic"
+          },
+          {
+            "property": "opacity",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0
+              },
+              {
+                "frame": 8,
+                "value": 1
+              },
+              {
+                "frame": 59,
+                "value": 1
+              }
+            ],
+            "easing": "linear"
+          }
+        ]
+      },
+      "enable_3d": true
+    }
+  ],
+  "output": {
+    "path": "/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/short_phrase_web_split_flap/catalog-motions.mp4",
+    "format": "mp4",
+    "codec": "h264"
+  }
+}

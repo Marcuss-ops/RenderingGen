@@ -1,0 +1,205 @@
+{
+  "schema": "chronon.render-plan.v3",
+  "version": 3,
+  "job_id": "catalog-motions-gpu-261",
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps_num": 24,
+    "fps_den": 1,
+    "duration_frames": 48
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "color",
+      "color": [
+        0.08,
+        0.08,
+        0.08,
+        1
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "position": [
+        0,
+        0
+      ],
+      "start_frame": 0,
+      "duration_frames": 48,
+      "screen_space": true
+    },
+    {
+      "id": "phrase-261",
+      "type": "text",
+      "text": "MOTION CATALOG\nGPU CANARY",
+      "size": [
+        1280,
+        340
+      ],
+      "position": [
+        640,
+        360
+      ],
+      "style": {
+        "font": "assets/fonts/Poppins-Bold.ttf",
+        "font_size": 112,
+        "fill": "#F8F5EA",
+        "text_align": "center",
+        "fit_mode": "shrink_only",
+        "min_font_size": 64,
+        "max_font_size": 112,
+        "stroke": {
+          "color": "#111827",
+          "width": 3.5
+        },
+        "shadow": {
+          "color": "#000000",
+          "opacity": 0.68,
+          "blur": 14,
+          "offset": [
+            0,
+            5
+          ]
+        },
+        "glow": {
+          "radius": 42,
+          "intensity": 0.25,
+          "color": "#FFFFFF"
+        }
+      },
+      "start_frame": 0,
+      "duration_frames": 48,
+      "animation": {
+        "tracks": [
+          {
+            "property": "opacity",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0
+              },
+              {
+                "frame": 8,
+                "value": 1
+              },
+              {
+                "frame": 47,
+                "value": 1
+              }
+            ],
+            "easing": "linear"
+          }
+        ]
+      },
+      "text_animators": [
+        {
+          "id": "typing",
+          "selectors": [
+            {
+              "id": "typing_selector",
+              "unit": "glyph",
+              "shape": "square",
+              "order": "forward",
+              "combine": "replace",
+              "start": {
+                "keyframes": [
+                  {
+                    "frame": 0,
+                    "value": 0
+                  },
+                  {
+                    "frame": 1,
+                    "value": 18.69629629629629
+                  },
+                  {
+                    "frame": 2,
+                    "value": 34.90370370370369
+                  },
+                  {
+                    "frame": 3,
+                    "value": 48.79999999999999
+                  },
+                  {
+                    "frame": 4,
+                    "value": 60.56296296296295
+                  },
+                  {
+                    "frame": 5,
+                    "value": 70.37037037037037
+                  },
+                  {
+                    "frame": 6,
+                    "value": 78.4
+                  },
+                  {
+                    "frame": 7,
+                    "value": 84.82962962962964
+                  },
+                  {
+                    "frame": 8,
+                    "value": 89.83703703703704
+                  },
+                  {
+                    "frame": 9,
+                    "value": 93.6
+                  },
+                  {
+                    "frame": 10,
+                    "value": 96.29629629629629
+                  },
+                  {
+                    "frame": 11,
+                    "value": 98.1037037037037
+                  },
+                  {
+                    "frame": 12,
+                    "value": 99.2
+                  },
+                  {
+                    "frame": 13,
+                    "value": 99.76296296296296
+                  },
+                  {
+                    "frame": 14,
+                    "value": 99.97037037037036
+                  },
+                  {
+                    "frame": 15,
+                    "value": 100
+                  }
+                ],
+                "easing": "linear"
+              },
+              "exclude_spaces": true
+            }
+          ],
+          "properties": [
+            {
+              "property": "opacity",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 0
+                },
+                {
+                  "frame": 15,
+                  "value": 0
+                }
+              ],
+              "easing": "linear"
+            }
+          ]
+        }
+      ],
+      "screen_space": true
+    }
+  ],
+  "output": {
+    "path": "/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/typewriter_rapid_fire_short/catalog-motions.mp4",
+    "format": "mp4",
+    "codec": "h264"
+  }
+}

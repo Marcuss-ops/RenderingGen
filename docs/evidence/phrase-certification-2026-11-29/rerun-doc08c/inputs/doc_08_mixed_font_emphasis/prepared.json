@@ -1,0 +1,207 @@
+{
+  "plan_id": "catalog-motions-gpu-000",
+  "text_runs": [
+    {
+      "key": "5cc9898a045e2ff442199fa20c4ecc52146f74b60b3e11e4a7ba93c88ba6dd76",
+      "text": "Le sentenze\ndefinitive vanno\nseparate dalle\nindagini ancora\naperte.",
+      "font": "assets/fonts/Poppins-Bold.ttf",
+      "font_size": 97.10344827586206,
+      "fill": "#000000",
+      "stroke_color": "#111827",
+      "stroke_width": 3.5,
+      "size": [
+        1280,
+        720
+      ],
+      "style": {
+        "font": "assets/fonts/Poppins-Bold.ttf",
+        "font_size": 97.10344827586206,
+        "fill": "#000000",
+        "text_align": "center",
+        "fit_mode": "shrink_only",
+        "min_font_size": 64,
+        "max_font_size": 97.10344827586206,
+        "stroke": {
+          "color": "#111827",
+          "width": 3.5
+        },
+        "shadow": {
+          "color": "#000000",
+          "opacity": 0.68,
+          "blur": 14,
+          "offset": [
+            0,
+            5
+          ]
+        }
+      }
+    }
+  ],
+  "overlays": [
+    {
+      "id": "background",
+      "kind": "color",
+      "static": true,
+      "dynamic": {
+        "start_frame": 0,
+        "duration_frames": 48,
+        "position": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "id": "phrase-072-marker-1",
+      "kind": "shape",
+      "static": false,
+      "dynamic": {
+        "start_frame": 0,
+        "duration_frames": 48,
+        "position": [
+          43.69655172413786,
+          -217.51172413793105
+        ],
+        "opacity": 0.88,
+        "animation": {
+          "tracks": [
+            {
+              "property": "scale_x",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 0.01
+                },
+                {
+                  "frame": 24,
+                  "value": 1
+                }
+              ],
+              "easing": "out_cubic"
+            },
+            {
+              "property": "position_x",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": -140.353324137931
+                },
+                {
+                  "frame": 24,
+                  "value": 0
+                }
+              ],
+              "easing": "out_cubic"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "phrase-072-marker-2",
+      "kind": "shape",
+      "static": false,
+      "dynamic": {
+        "start_frame": 0,
+        "duration_frames": 48,
+        "position": [
+          -93.21931034482759,
+          -108.75586206896554
+        ],
+        "opacity": 0.88,
+        "animation": {
+          "tracks": [
+            {
+              "property": "scale_x",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 0.01
+                },
+                {
+                  "frame": 24,
+                  "value": 1
+                }
+              ],
+              "easing": "out_cubic"
+            },
+            {
+              "property": "position_x",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": -152.85053793103447
+                },
+                {
+                  "frame": 24,
+                  "value": 0
+                }
+              ],
+              "easing": "out_cubic"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "phrase-072",
+      "kind": "text",
+      "text_key": "5cc9898a045e2ff442199fa20c4ecc52146f74b60b3e11e4a7ba93c88ba6dd76",
+      "static": false,
+      "dynamic": {
+        "start_frame": 0,
+        "duration_frames": 48,
+        "position": [
+          640,
+          360
+        ],
+        "animation": {
+          "tracks": [
+            {
+              "property": "position_y",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 14
+                },
+                {
+                  "frame": 11,
+                  "value": 0
+                },
+                {
+                  "frame": 36,
+                  "value": 0
+                },
+                {
+                  "frame": 47,
+                  "value": 0
+                }
+              ],
+              "easing": "out_cubic"
+            },
+            {
+              "property": "opacity",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 0
+                },
+                {
+                  "frame": 8,
+                  "value": 1
+                },
+                {
+                  "frame": 47,
+                  "value": 1
+                }
+              ],
+              "easing": "linear"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "features": {},
+  "content_hash": "bce585a72169c7bc1d8ba6c18ceb9ebc2831fdc509102810ded53fdcb401f44c"
+}

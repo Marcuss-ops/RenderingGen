@@ -40,7 +40,7 @@ func TestClassicPhrasePresetExecutesOnStrictGPU(t *testing.T) {
 	if rendered, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("strict Vulkan/NVENC render failed: %v\n%s", err, rendered)
 	}
-	if err := verifyCatalogMotionOutput(output, 1280, 720, true); err != nil {
+	if err := verifyCatalogMotionOutput(output, 1280, 720, true, 48); err != nil {
 		t.Fatalf("verify strict GPU artifact: %v", err)
 	}
 }

@@ -82,7 +82,7 @@ func TestPhrasePickerNeverOffersShortOnlyToLongCopy(t *testing.T) {
 // or narrower set.
 func TestPhraseAdmissionGateMatchesTheClass(t *testing.T) {
 	options, definitions := runtimeMotionCatalog()
-	longText := "this is a long phrase with eight words here"
+	longText := "this is a long phrase with fifteen words to verify the admission gate rejects short"
 	shortText := "four word phrase"
 	for _, option := range options {
 		definition := definitions[option.ID]

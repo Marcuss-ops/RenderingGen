@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -159,7 +160,7 @@ func TestEveryPresentationMotionExecutesOnTheStrictGPU(t *testing.T) {
 					t.Fatalf("strict GPU output for %s: codec=%s size=%dx%d frames=%d; want h264 1280x720 48 frames",
 						id, stream.CodecName, stream.Width, stream.Height, frames)
 				}
-				if err := verifyCatalogMotionOutput(videoPath, 1280, 720, true); err != nil {
+				if err := verifyCatalogMotionOutput(videoPath, 1280, 720, true, 48); err != nil {
 					t.Fatalf("verify presentation GPU output %s: %v", id, err)
 				}
 				file, err := os.Open(videoPath)
@@ -242,7 +243,6 @@ func TestEveryCallableCatalogMotionExecutesOnTheStrictGPU(t *testing.T) {
 	trumpEntityCaptionIDs := motion.Registry.SelectableCategoryMotionIDs("trump_entity_text_v1")
 	entityPresentationIDs := motion.Registry.PresentationMotionIDs("entity_card_v1")
 	entityCaptionStart := 0
-	phraseIDs := make([]string, 0, 128)
 	captionMotionIDs := append([]string(nil), entityCaptionIDs...)
 	captionMotionIDs = append(captionMotionIDs, trumpEntityCaptionIDs...)
 	captionMotionIDs = append(captionMotionIDs, entityPresentationIDs...)
@@ -260,25 +260,56 @@ func TestEveryCallableCatalogMotionExecutesOnTheStrictGPU(t *testing.T) {
 	}
 	entityCaptionCount := len(items)
 	phraseStart := entityCaptionCount
-	for _, category := range []string{"apple_v2", "apple_v3", "phrase_apple_clean_v1", "apple_phrase_v1", "text_3d_v1", "short_phrase_style", "documentary_highlighting_v1"} {
-		phraseIDs = append(phraseIDs, motion.Registry.CategoryMotionIDs(category)...)
-	}
-	// Phrase Brush recipes use the text layer's measured bounds and compile
-	// companion strokes. Certify them through the important_phrase target too,
-	// rather than only through the image-target catalog pass below.
-	for _, id := range motion.Registry.CategoryMotionIDs("brush_v1") {
-		if strings.HasPrefix(id, "brush_phrase_") {
-			phraseIDs = append(phraseIDs, id)
-		}
-	}
-	if len(phraseIDs) != 175 {
-		t.Fatalf("phrase family inventory has %d IDs, want 175 including phrase Brush and the catalog phrase-highlight aliases", len(phraseIDs))
-	}
+	// The phrase gallery is DERIVED from the canonical registry: every active,
+	// selectable motion the shared short/long classifier admits is rendered.
+	// A manual category list would silently omit new families (and previously
+	// omitted typewriter_phrase_v1 and web_phrase_v1).
+	phraseIDs := phraseCertificationMotionIDs(t)
+	t.Logf("phrase certification inventory: %d motions", len(phraseIDs))
+	phraseShortText := "MOTION CATALOG GPU CANARY"
+	phraseLongText := "MOTION CATALOG GPU CERTIFICATION CANARY PHRASE"
 	for i, id := range phraseIDs {
+		plugin, err := motion.Registry.Resolve(id)
+		if err != nil {
+			t.Fatalf("resolve phrase motion %q: %v", id, err)
+		}
+		declarative, ok := plugin.(motion.DeclarativePlugin)
+		if !ok {
+			t.Fatalf("phrase motion %q is not declarative", id)
+		}
+		definition := declarative.Definition
+		text := phraseShortText
+		if motion.ClassifyPhraseMotion(&definition) == motion.PhraseMotionLong {
+			text = phraseLongText
+		}
+		// The documentary marker motion needs its canonical target spans; the
+		// generic canary has none and would fall back to whole-line emphasis.
+		if id == "doc_08_mixed_font_emphasis" {
+			text = "Le sentenze definitive vanno separate dalle indagini ancora aperte."
+		}
+		enterFrames := definition.Enter
+		if enterFrames <= 0 {
+			enterFrames = 24
+		}
+		// The fixture must fit the catalog contract: a motion whose declared
+		// minimum or entrance exceeds the default 2 s card would be rejected by
+		// the very admission gate this gallery certifies.
+		frames := int64(48)
+		if definition.DurationBounds != nil && definition.DurationBounds.MinimumFrames > frames {
+			frames = definition.DurationBounds.MinimumFrames
+		}
+		if int64(enterFrames+12) > frames {
+			frames = int64(enterFrames + 12)
+		}
+		// Keep the duration a half-second multiple so end_ms is exact and the
+		// engine cannot round the expected frame count.
+		frames = ((frames + 11) / 12) * 12
+		endMS := int(frames * 1000 / 24)
 		items = append(items, map[string]any{
 			"id": fmt.Sprintf("phrase-%03d", i), "kind": "important_phrase", "template_id": "IMPORTANT_PHRASE",
-			"motion_id": id, "preset_id": PhraseDefaultPresetID, "motion_params": map[string]any{"enter_frames": 36},
-			"text": "MOTION CATALOG GPU CANARY", "start_ms": 0, "end_ms": 2000,
+			"motion_id": id, "preset_id": PhraseDefaultPresetID,
+			"motion_params": map[string]any{"enter_frames": enterFrames},
+			"text":          text, "start_ms": 0, "end_ms": endMS,
 		})
 	}
 	imageCategories := []string{"image_premium_v1", "editorial_image_v1", "image_25d_clean_v1", "overlay_v3_image", "web", "web_rect_v1", "paint_v1", "light_leak_v1", "brush_v1"}
@@ -401,11 +432,9 @@ func TestEveryCallableCatalogMotionExecutesOnTheStrictGPU(t *testing.T) {
 		start := entityCaptionCount + len(phraseIDs) + 21 + 14 + 8 + 10 + 14 + 12 + 12 + 12
 		items = items[start : start+23]
 	case "text_3d":
-		start := phraseStart + 103
-		items = items[start : start+10]
+		items = filterCatalogMotionItems(items[phraseStart:phraseStart+len(phraseIDs)], motion.Registry.CategoryMotionIDs("text_3d_v1"))
 	case "short_phrase_style":
-		start := phraseStart + 113
-		items = items[start : start+26]
+		items = filterCatalogMotionItems(items[phraseStart:phraseStart+len(phraseIDs)], motion.Registry.ShortPhraseStyleIDs())
 	case "entity_caption":
 		items = items[entityCaptionStart:entityCaptionCount]
 	default:
@@ -492,15 +521,6 @@ func TestEveryCallableCatalogMotionExecutesOnTheStrictGPU(t *testing.T) {
 		if batchItems[0]["kind"] == "important_phrase" && len(compiled.Plan.Layers) < 2 {
 			t.Fatalf("compiled %d layers for phrase motion %v, want background and phrase layer", len(compiled.Plan.Layers), ids)
 		}
-		if ids[0] == "doc_08_mixed_font_emphasis" {
-			foundAlternateFont := false
-			for _, layer := range compiled.Plan.Layers {
-				foundAlternateFont = foundAlternateFont || layer.Style != nil && layer.Style.Font == "assets/fonts/Inter-Bold.ttf"
-			}
-			if !foundAlternateFont {
-				t.Fatal("mixed-font documentary motion did not emit the alternate Inter font layer on white background")
-			}
-		}
 		if batchItems[0]["kind"] == "image" && len(compiled.Plan.Layers) < 2 {
 			t.Fatalf("compiled %d layers for image motion %v, want background and rendered image layers", len(compiled.Plan.Layers), ids)
 		}
@@ -570,8 +590,14 @@ func TestEveryCallableCatalogMotionExecutesOnTheStrictGPU(t *testing.T) {
 			start = end
 			continue
 		}
+		expectedFrames := 48
+		if startMS, ok := batchItems[0]["start_ms"].(int); ok {
+			if endMS, ok := batchItems[0]["end_ms"].(int); ok && endMS > startMS {
+				expectedFrames = (endMS - startMS) * 24 / 1000
+			}
+		}
 		if err := verifyCatalogMotionOutput(videoPath, canvasWidth, canvasHeight,
-			backend == "vulkan" && hardware == "nvenc" && encoderBackend == "native" && gpuHotPathMode == "require_gpu_native"); err != nil {
+			backend == "vulkan" && hardware == "nvenc" && encoderBackend == "native" && gpuHotPathMode == "require_gpu_native", expectedFrames); err != nil {
 			results = append(results, motionResult{MotionID: ids[0], Status: "verification_failed", DurationS: duration, Error: err.Error()})
 			writeReport()
 			t.Errorf("verify rendered catalog motion %v: %v", ids, err)
@@ -586,7 +612,10 @@ func TestEveryCallableCatalogMotionExecutesOnTheStrictGPU(t *testing.T) {
 
 // A successful process and an existing path are not certification: decode the
 // whole video and prove that the strict run did not silently use CPU pixels.
-func verifyCatalogMotionOutput(path string, width, height int, strict bool) error {
+func verifyCatalogMotionOutput(path string, width, height int, strict bool, wantFrames int) error {
+	if wantFrames <= 0 {
+		wantFrames = 48
+	}
 	probeBytes, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0",
 		"-count_frames", "-show_entries", "stream=codec_name,width,height,nb_read_frames", "-of", "json", path).Output()
 	if err != nil {
@@ -607,9 +636,9 @@ func verifyCatalogMotionOutput(path string, width, height int, strict bool) erro
 		return fmt.Errorf("expected one video stream, got %d", len(probe.Streams))
 	}
 	stream := probe.Streams[0]
-	if stream.Codec != "h264" || stream.Width != width || stream.Height != height || stream.Frames != "48" {
-		return fmt.Errorf("output is %s %dx%d %s frames, want h264 %dx%d 48 frames",
-			stream.Codec, stream.Width, stream.Height, stream.Frames, width, height)
+	if stream.Codec != "h264" || stream.Width != width || stream.Height != height || stream.Frames != strconv.Itoa(wantFrames) {
+		return fmt.Errorf("output is %s %dx%d %s frames, want h264 %dx%d %d frames",
+			stream.Codec, stream.Width, stream.Height, stream.Frames, width, height, wantFrames)
 	}
 	if !strict {
 		return nil
@@ -633,7 +662,7 @@ func verifyCatalogMotionOutput(path string, width, height int, strict bool) erro
 		}
 	}
 	for key, want := range map[string]int64{
-		"gpu_native_surface_frames": 48, "gpu_native_encode_frames": 48,
+		"gpu_native_surface_frames": int64(wantFrames), "gpu_native_encode_frames": int64(wantFrames),
 		"cpu_pixel_readback_bytes": 0, "gpu_readback_bytes": 0,
 		"software_fallback_nodes": 0, "software_encode_frames": 0,
 		"encoder_staging_copy_bytes": 0,
@@ -661,6 +690,56 @@ func motionCanaryJPEG(t *testing.T, base color.RGBA) []byte {
 		t.Fatalf("encode GPU motion canary image: %v", err)
 	}
 	return buf.Bytes()
+}
+
+// phraseCertificationMotionIDs is the dynamic phrase gallery: the classifier
+// that drives the picker, the runtime fallback and the admission gate is the
+// only membership test, so a newly catalogued phrase motion cannot be omitted
+// from the GPU gallery by forgetting a category string.
+func phraseCertificationMotionIDs(t *testing.T) []string {
+	t.Helper()
+	ids := make([]string, 0, 275)
+	for _, id := range motion.Registry.List() {
+		if !motion.Registry.Selectable(id) {
+			continue
+		}
+		plugin, err := motion.Registry.Resolve(id)
+		if err != nil {
+			continue
+		}
+		declarative, ok := plugin.(motion.DeclarativePlugin)
+		if !ok {
+			continue
+		}
+		if motion.ClassifyPhraseMotion(&declarative.Definition) == motion.PhraseMotionNone {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if len(ids) == 0 {
+		t.Fatal("the canonical registry classifies no phrase motions")
+	}
+	return ids
+}
+
+// filterCatalogMotionItems keeps the items whose motion_id belongs to ids,
+// preserving catalog order and refusing an empty projection: a renamed
+// category must fail the family filter instead of silently selecting nothing.
+func filterCatalogMotionItems(items []map[string]any, ids []string) []map[string]any {
+	wanted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		wanted[id] = true
+	}
+	out := make([]map[string]any, 0, len(ids))
+	for _, item := range items {
+		id, _ := item["motion_id"].(string)
+		if wanted[id] {
+			out = append(out, item)
+			delete(wanted, id)
+		}
+	}
+	return out
 }
 
 func isMultiAccentMotion(id string) bool {

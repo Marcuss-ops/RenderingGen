@@ -64,7 +64,7 @@ func TestLongPhraseRendersEveryWrappedLine(t *testing.T) {
 	}
 
 	outDir := t.TempDir()
-	videoPath := filepath.Join(outDir, "long-phrase.mp4")
+	videoPath := filepath.Join(outDir, "long-phrase.rgba")
 	result.Plan.Output.Path = videoPath
 	planPath := filepath.Join(outDir, "plan.json")
 	planBytes, err := json.Marshal(result.Plan)
@@ -75,14 +75,47 @@ func TestLongPhraseRendersEveryWrappedLine(t *testing.T) {
 		t.Fatalf("write plan: %v", err)
 	}
 
+	// Render the production Vulkan lane, not the debug-speed software
+	// fallback: the software rasterizer needs ~10 s per 720p frame for this
+	// seven-line card and cannot reach the assertion inside the test budget.
+	// Raw output keeps the pixel check free of encoder variables while the
+	// sidecar still proves the frames came from the GPU.
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "render", "--plan", planPath, "--assets-root", assetsRoot,
-		"--backend", "software", "--encoder-backend", "pipe", "--hardware", "none",
-		"--gpu-hot-path-mode", "auto", "--encode-preset", "ultrafast", "-o", videoPath)
+		"--backend", "vulkan", "--video-sink", "raw", "--hardware", "none",
+		"--gpu-hot-path-mode", "require_gpu_native", "-o", videoPath)
 	cmd.Dir = assetsRoot
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("render long phrase: %v\n%s", err, tailBytes(out))
+	}
+
+	const frameBytes = 1280 * 720 * 4
+	info, err := os.Stat(videoPath)
+	if err != nil {
+		t.Fatalf("stat long-phrase raw output: %v", err)
+	}
+	if want := int64(frameBytes) * 96; info.Size() != want {
+		t.Fatalf("long-phrase raw output bytes = %d, want %d (96 RGBA frames)", info.Size(), want)
+	}
+	sidecarBytes, err := os.ReadFile(videoPath + ".timing.json")
+	if err != nil {
+		t.Fatalf("read long-phrase Vulkan telemetry: %v", err)
+	}
+	var sidecar struct {
+		FramesTotal int `json:"frames_total"`
+		Job         struct {
+			ExecutionDowngradeCount int `json:"execution_downgrade_count"`
+			GPU                     struct {
+				EffectiveBackend string `json:"effective_backend"`
+			} `json:"gpu"`
+		} `json:"job"`
+	}
+	if err := json.Unmarshal(sidecarBytes, &sidecar); err != nil {
+		t.Fatalf("decode long-phrase Vulkan telemetry: %v", err)
+	}
+	if sidecar.FramesTotal != 96 || sidecar.Job.GPU.EffectiveBackend != "vulkan" || sidecar.Job.ExecutionDowngradeCount != 0 {
+		t.Fatalf("long-phrase telemetry is not Vulkan-certified: %+v", sidecar)
 	}
 
 	// Sample a few frames past the entrance: whichever frame shows the most
@@ -90,8 +123,8 @@ func TestLongPhraseRendersEveryWrappedLine(t *testing.T) {
 	// and it keeps the assertion independent of the preset's entry timing.
 	best, bestFrame, bestStats := 0, -1, ""
 	for _, frame := range []int{40, 60, 80} {
-		rgb := frameRGBAt(t, videoPath, frame, 1280, 720)
-		bands, stats := inkLineBands(rgb, 1280, 720)
+		rgba := readCanaryRGBAFrame(t, videoPath, int64(frame), frameBytes)
+		bands, stats := inkLineBandsRGBA(rgba, 1280, 720)
 		if bands > best {
 			best, bestFrame, bestStats = bands, frame, stats
 		}
@@ -132,11 +165,25 @@ func frameRGBAt(t *testing.T, path string, frame, w, h int) []byte {
 // fixed threshold, and they bridge every gap between lines into one band.
 func inkLineBands(rgb []byte, w, h int) (int, string) {
 	lum := make([]int, w*h)
-	maxLum := 0
 	for i := 0; i < w*h; i++ {
 		j := i * 3
-		v := (int(rgb[j]) + int(rgb[j+1]) + int(rgb[j+2])) / 3
-		lum[i] = v
+		lum[i] = (int(rgb[j]) + int(rgb[j+1]) + int(rgb[j+2])) / 3
+	}
+	return inkLineBandsFromLuma(lum, w, h)
+}
+
+func inkLineBandsRGBA(rgba []byte, w, h int) (int, string) {
+	lum := make([]int, w*h)
+	for i := 0; i < w*h; i++ {
+		j := i * 4
+		lum[i] = (int(rgba[j]) + int(rgba[j+1]) + int(rgba[j+2])) / 3
+	}
+	return inkLineBandsFromLuma(lum, w, h)
+}
+
+func inkLineBandsFromLuma(lum []int, w, h int) (int, string) {
+	maxLum := 0
+	for _, v := range lum {
 		if v > maxLum {
 			maxLum = v
 		}

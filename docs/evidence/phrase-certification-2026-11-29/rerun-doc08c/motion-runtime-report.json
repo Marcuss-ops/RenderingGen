@@ -1,0 +1,14 @@
+{
+  "generated_at_utc": "2026-11-29T14:44:29Z",
+  "backend": "vulkan",
+  "hardware_encoder": "nvenc",
+  "encoder_backend": "native",
+  "gpu_hot_path_mode": "require_gpu_native",
+  "motions": [
+    {
+      "motion_id": "doc_08_mixed_font_emphasis",
+      "status": "passed",
+      "duration_seconds": 2.709737154
+    }
+  ]
+}

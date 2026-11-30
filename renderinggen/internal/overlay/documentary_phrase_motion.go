@@ -58,12 +58,11 @@ func compileDocumentaryPhraseMotion(ri resolvedItem, src *semanticPlan, text Lay
 	if _, ok := documentaryMotionIDs[semanticID]; !ok {
 		return nil, fmt.Errorf("overlay: unsupported documentary phrase motion %q", id)
 	}
-	targets := documentaryTargets(text.Text, semanticID)
+	targets, matched := documentaryTargets(text.Text, semanticID)
 	// Keep phrase color owned by the selected visual style. In particular, a
 	// highlight motion must never fade the underlying copy to grey: the marker
 	// is the emphasis and the type remains solid black (or the caller's color).
 	var markers []Layer
-	var emphasis []Layer
 	text.Style.Fill = "#000000"
 	for index, target := range targets {
 		if target.start < 0 || target.end > len(text.Text) || target.start >= target.end {
@@ -71,32 +70,29 @@ func compileDocumentaryPhraseMotion(ri resolvedItem, src *semanticPlan, text Lay
 		}
 		spanID := fmt.Sprintf("%s-target-%d", id, index+1)
 		span := map[string]any{"start": target.start, "end": target.end, "semantic_id": spanID}
-		color := documentaryTextColor(semanticID)
-		if semanticID == "doc_08_mixed_font_emphasis" && lightSolidBackground(src.Background) {
-			color = backgroundHex(src.Background.Color)
+		style := map[string]any{}
+		// doc_08's mixed-font emphasis is only meaningful on the matched
+		// wording. The whole-phrase fallback keeps the base typography so a
+		// missing needle cannot silently restyle (or lighten) the copy.
+		if color := documentaryTextColor(semanticID); color != "" &&
+			(semanticID != "doc_08_mixed_font_emphasis" || matched) {
+			style["color"] = color
 		}
-		if color != "" {
-			span["style"] = map[string]any{"color": color}
+		if font := documentaryTextFont(semanticID); font != "" && matched {
+			style["font"] = font
 		}
-		if semanticID == "doc_08_mixed_font_emphasis" {
-			style, _ := span["style"].(map[string]any)
-			if style == nil {
-				style = map[string]any{}
-				span["style"] = style
-			}
-			style["font_size_mult"] = 1.04
+		if len(style) > 0 {
+			span["style"] = style
 		}
 		text.TextSpans = append(text.TextSpans, span)
 		if documentaryNeedsMarker(semanticID) {
 			markers = append(markers, documentaryMarker(text, src, semanticID, target, index)...)
 		}
-		// doc_08 is catalog-pinned (documentary_highlighting_runtime_test):
-		// the alternate Inter-Bold layer is the emphasis, one per target.
-		if semanticID == "doc_08_mixed_font_emphasis" && lightSolidBackground(src.Background) {
-			emphasis = append(emphasis, documentaryMixedFontLayer(text, src, target, index))
-		}
 	}
-	return append(append(markers, text), emphasis...), nil
+	// doc_08 used to append an Inter-Bold duplicate of the target span. The
+	// renderer now applies the span font and colour in place, so the phrase is
+	// rendered exactly once with a genuine mixed-font emphasis.
+	return append(markers, text), nil
 }
 
 var documentaryMotionIDs = map[string]struct{}{
@@ -107,7 +103,7 @@ var documentaryMotionIDs = map[string]struct{}{
 	"doc_13_analog_scanner_highlight": {}, "doc_14_dual_highlight_sequence": {}, "doc_15_documentary_source_focus": {},
 }
 
-func documentaryTargets(text, id string) []documentaryTarget {
+func documentaryTargets(text, id string) ([]documentaryTarget, bool) {
 	if id == "doc_02_multiline_stagger_highlight" || id == "doc_12_quote_line_by_line_reveal" {
 		var out []documentaryTarget
 		at := 0
@@ -117,23 +113,29 @@ func documentaryTargets(text, id string) []documentaryTarget {
 			}
 			at += len(line) + 1
 		}
-		return out
+		return out, true
 	}
 
+	// Match against the unwrapped copy so a preferred phrase survives the
+	// compiler's line wrapping, then split the match back into one target per
+	// line. A cross-line span otherwise misses the needle and falls back to the
+	// whole phrase, which duplicates the text in doc_08's alternate font layer.
+	normalized := strings.ReplaceAll(text, "\n", " ")
+	lower := strings.ToLower(normalized)
 	if needles, ok := documentaryNeedles[id]; ok {
 		for _, alternatives := range needles {
 			for _, needle := range alternatives {
-				at := strings.Index(strings.ToLower(text), strings.ToLower(needle))
+				at := strings.Index(lower, strings.ToLower(needle))
 				if at >= 0 {
 					if id != "doc_14_dual_highlight_sequence" {
-						return []documentaryTarget{targetAt(text, at, at+len(needle))}
+						return targetsForRange(text, at, at+len(needle)), true
 					}
-					first := targetAt(text, at, at+len(needle))
-					secondAt := strings.LastIndex(strings.ToLower(text), "interpretazioni")
+					first := targetsForRange(text, at, at+len(needle))
+					secondAt := strings.LastIndex(lower, "interpretazioni")
 					if secondAt > at {
-						return []documentaryTarget{first, targetAt(text, secondAt, secondAt+len("interpretazioni"))}
+						return append(first, targetsForRange(text, secondAt, secondAt+len("interpretazioni"))...), true
 					}
-					return []documentaryTarget{first}
+					return first, true
 				}
 			}
 		}
@@ -141,7 +143,9 @@ func documentaryTargets(text, id string) []documentaryTarget {
 
 	// If a motion's preferred wording is absent, emphasize the actual phrase as
 	// a whole. Guessing the last token made the marker appear on arbitrary words
-	// unrelated to the motion's intended emphasis.
+	// unrelated to the motion's intended emphasis. The bool reports whether a
+	// preferred needle matched; doc_08 needs it to avoid duplicating the whole
+	// phrase in the alternate font layer.
 	var out []documentaryTarget
 	at := 0
 	for _, line := range strings.Split(text, "\n") {
@@ -149,6 +153,38 @@ func documentaryTargets(text, id string) []documentaryTarget {
 			out = append(out, targetAt(text, at, at+len(line)))
 		}
 		at += len(line) + 1
+	}
+	return out, false
+}
+
+func lightSolidBackground(background *semanticBackground) bool {
+	if background == nil || background.Kind != "color" || len(background.Color) < 3 {
+		return false
+	}
+	return background.Color[0] >= 0.92 && background.Color[1] >= 0.92 && background.Color[2] >= 0.92
+}
+
+// targetsForRange splits a byte range into per-line targets. The range may
+// cross one or more wrapped lines; newlines are excluded from the targets.
+func targetsForRange(text string, start, end int) []documentaryTarget {
+	out := make([]documentaryTarget, 0, 2)
+	for start < end {
+		lineEnd := len(text)
+		if n := strings.IndexByte(text[start:], '\n'); n >= 0 {
+			lineEnd = start + n
+		}
+		segmentEnd := end
+		if segmentEnd > lineEnd {
+			segmentEnd = lineEnd
+		}
+		if segmentEnd > start {
+			out = append(out, targetAt(text, start, segmentEnd))
+		}
+		if segmentEnd < lineEnd {
+			start = segmentEnd
+			continue
+		}
+		start = lineEnd + 1
 	}
 	return out
 }
@@ -166,53 +202,26 @@ func documentaryTextColor(id string) string {
 	case "doc_10_selective_contrast_focus":
 		return "#111827"
 	case "doc_08_mixed_font_emphasis":
-		return "#D97706"
+		// Warm dark brown stays legible on both the white documentary plate
+		// and the amber marker, unlike the old amber-on-amber pair.
+		return "#7C2D12"
 	default:
 		return ""
 	}
 }
 
-func lightSolidBackground(background *semanticBackground) bool {
-	if background == nil || background.Kind != "color" || len(background.Color) < 3 {
-		return false
+// documentaryTextFont is the per-span alternate family. The base phrase uses
+// the preset's bold sans; doc_08 contrasts the matched wording with an italic
+// serif. The path travels through the Chronon span style contract.
+func documentaryTextFont(id string) string {
+	if id != "doc_08_mixed_font_emphasis" {
+		return ""
 	}
-	return background.Color[0] >= 0.92 && background.Color[1] >= 0.92 && background.Color[2] >= 0.92
-}
-
-func backgroundHex(color []float64) string {
-	if len(color) < 3 {
-		return "#FFFFFF"
+	path, ok := runtimeFontPath("playfair_display_italic")
+	if !ok {
+		return ""
 	}
-	return fmt.Sprintf("#%02X%02X%02X", int(math.Round(color[0]*255)), int(math.Round(color[1]*255)), int(math.Round(color[2]*255)))
-}
-
-func documentaryMixedFontLayer(text Layer, src *semanticPlan, target documentaryTarget, index int) Layer {
-	lineStart := strings.LastIndex(text.Text[:target.start], "\n") + 1
-	lineEnd := len(text.Text)
-	if n := strings.Index(text.Text[target.end:], "\n"); n >= 0 {
-		lineEnd = target.end + n
-	}
-	line := text.Text[lineStart:lineEnd]
-	prefix := text.Text[lineStart:target.start]
-	value := text.Text[target.start:target.end]
-	fontSize := text.Style.FontSize
-	if fontSize <= 0 {
-		fontSize = 72
-	}
-	lineWidth := documentaryAdvance(line, fontSize)
-	valueWidth := documentaryAdvance(value, fontSize)
-	x := -lineWidth/2 + documentaryAdvance(prefix, fontSize) + valueWidth/2
-	width := valueWidth + fontSize*0.35
-	lineCount := strings.Count(text.Text, "\n") + 1
-	y := text.Position[1] + (float64(target.line)-(float64(lineCount)-1)/2)*fontSize*1.3
-	return Layer{
-		ID: fmt.Sprintf("%s-mixed-font-%d", text.ID, index+1), Type: "text", Text: value,
-		Size: []float64{width, fontSize * 1.5}, Position: []float64{text.Position[0] + x, y},
-		StartFrame: text.StartFrame, DurationFrames: text.DurationFrames, ScreenSpace: true,
-		Style: &LayerStyle{Font: "assets/fonts/Inter-Bold.ttf", FontSize: fontSize * 1.04, Fill: "#202020",
-			FitMode: FitModeShrinkOnly, MinFontSize: fontSize * 1.04, MaxFontSize: fontSize * 1.04},
-		Animation: &LayerAnimation{Tracks: []AnimationTrack{{Property: "opacity", Easing: "linear", Keyframes: []AnimationKeyframe{{Frame: 0, Value: 0.0}, {Frame: 8, Value: 1.0}}}}},
-	}
+	return path
 }
 
 func documentaryHighlightColor(id string) string {
@@ -297,10 +306,10 @@ func documentaryMarker(text Layer, src *semanticPlan, id string, target document
 	}
 	marker := Layer{
 		ID: fmt.Sprintf("%s-marker-%d", text.ID, index+1), Type: "shape",
-		// Shape positions are consumed in center-relative screen coordinates.
-		// The text layout above is measured in absolute canvas pixels, so
-		// convert the marker once here before it enters the render plan.
-		Size: []float64{width, markerHeight}, Position: []float64{text.Position[0] + x - float64(src.Width)/2, y - float64(src.Height)/2},
+		// Screen-space shape positions are absolute canvas top-left corners,
+		// while the text layout is measured in absolute canvas centres. Convert
+		// the marker's centre to a top-left once, at this boundary.
+		Size: []float64{width, markerHeight}, Position: []float64{text.Position[0] + x - width/2, y - markerHeight/2},
 		StartFrame: text.StartFrame, DurationFrames: text.DurationFrames, ScreenSpace: true,
 		Opacity: floatPointer(0.88), Shape: &LayerShape{Type: "rounded_rect", Fill: markerColor, Radius: math.Min(fontSize*0.06, markerHeight/2)},
 		Animation: &LayerAnimation{Tracks: []AnimationTrack{

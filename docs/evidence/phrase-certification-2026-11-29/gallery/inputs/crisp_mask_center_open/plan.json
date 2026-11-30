@@ -1,0 +1,264 @@
+{
+  "schema": "chronon.render-plan.v3",
+  "version": 3,
+  "job_id": "catalog-motions-gpu-062",
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps_num": 24,
+    "fps_den": 1,
+    "duration_frames": 84
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "color",
+      "color": [
+        0.08,
+        0.08,
+        0.08,
+        1
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "position": [
+        0,
+        0
+      ],
+      "start_frame": 0,
+      "duration_frames": 84,
+      "screen_space": true
+    },
+    {
+      "id": "phrase-062",
+      "type": "text",
+      "text": "MOTION CATALOG\nGPU CERTIFICATION\nCANARY PHRASE",
+      "size": [
+        1280,
+        503
+      ],
+      "position": [
+        640,
+        360
+      ],
+      "style": {
+        "font": "assets/fonts/Poppins-Bold.ttf",
+        "font_size": 112,
+        "fill": "#F8F5EA",
+        "text_align": "center",
+        "fit_mode": "shrink_only",
+        "min_font_size": 64,
+        "max_font_size": 112,
+        "stroke": {
+          "color": "#111827",
+          "width": 3.5
+        },
+        "shadow": {
+          "color": "#000000",
+          "opacity": 0.68,
+          "blur": 14,
+          "offset": [
+            0,
+            5
+          ]
+        },
+        "glow": {
+          "radius": 42,
+          "intensity": 0.25,
+          "color": "#FFFFFF"
+        }
+      },
+      "start_frame": 0,
+      "duration_frames": 84,
+      "animation": {
+        "tracks": [
+          {
+            "property": "scale",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 1.02
+              },
+              {
+                "frame": 7,
+                "value": 1
+              },
+              {
+                "frame": 16,
+                "value": 1
+              },
+              {
+                "frame": 72,
+                "value": 1
+              },
+              {
+                "frame": 83,
+                "value": 1
+              }
+            ],
+            "easing": "out_cubic"
+          },
+          {
+            "property": "opacity",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0
+              },
+              {
+                "frame": 8,
+                "value": 1
+              },
+              {
+                "frame": 83,
+                "value": 1
+              }
+            ],
+            "easing": "linear"
+          }
+        ]
+      },
+      "text_animators": [
+        {
+          "id": "crisp_mask_center_open_text",
+          "selectors": [
+            {
+              "id": "crisp_mask_center_open_text_selector",
+              "unit": "word",
+              "shape": "smooth",
+              "order": "forward",
+              "combine": "replace",
+              "exclude_spaces": true
+            }
+          ],
+          "properties": [
+            {
+              "property": "scale_x",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 0.4580907795644209
+                },
+                {
+                  "frame": 1,
+                  "value": 0.553480561774883
+                },
+                {
+                  "frame": 2,
+                  "value": 0.6369631589660085
+                },
+                {
+                  "frame": 3,
+                  "value": 0.7093323834724201
+                },
+                {
+                  "frame": 4,
+                  "value": 0.7713820476287401
+                },
+                {
+                  "frame": 5,
+                  "value": 0.8239059637695909
+                },
+                {
+                  "frame": 6,
+                  "value": 0.867697944229595
+                },
+                {
+                  "frame": 7,
+                  "value": 0.9035518013433746
+                },
+                {
+                  "frame": 8,
+                  "value": 0.9441850702218604
+                },
+                {
+                  "frame": 9,
+                  "value": 0.9636665479340525
+                },
+                {
+                  "frame": 10,
+                  "value": 0.9779882454711988
+                },
+                {
+                  "frame": 11,
+                  "value": 0.9879439751679219
+                },
+                {
+                  "frame": 12,
+                  "value": 0.9943275493588438
+                },
+                {
+                  "frame": 13,
+                  "value": 0.9979327803785873
+                },
+                {
+                  "frame": 14,
+                  "value": 0.9995534805617748
+                },
+                {
+                  "frame": 15,
+                  "value": 0.9999834622430287
+                },
+                {
+                  "frame": 16,
+                  "value": 1
+                }
+              ],
+              "easing": "linear"
+            },
+            {
+              "property": "opacity",
+              "keyframes": [
+                {
+                  "frame": 0,
+                  "value": 0.2976680384087792
+                },
+                {
+                  "frame": 1,
+                  "value": 0.5294924554183813
+                },
+                {
+                  "frame": 2,
+                  "value": 0.7037037037037036
+                },
+                {
+                  "frame": 3,
+                  "value": 0.8285322359396433
+                },
+                {
+                  "frame": 4,
+                  "value": 0.9122085048010974
+                },
+                {
+                  "frame": 5,
+                  "value": 0.9629629629629629
+                },
+                {
+                  "frame": 6,
+                  "value": 0.9890260631001372
+                },
+                {
+                  "frame": 7,
+                  "value": 0.9986282578875172
+                },
+                {
+                  "frame": 8,
+                  "value": 1
+                }
+              ],
+              "easing": "linear"
+            }
+          ]
+        }
+      ],
+      "screen_space": true
+    }
+  ],
+  "output": {
+    "path": "/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/crisp_mask_center_open/catalog-motions.mp4",
+    "format": "mp4",
+    "codec": "h264"
+  }
+}

@@ -1,0 +1,347 @@
+[2026-11-29 14:29:38.776] [info] [overlay-prepare] validated package=/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/light_sweep_reveal/prepared.json hash=ac5a839e5b67a76f3f817e83d1597845f81a3fafc3982d09c841b4c85807d0a0 assets=0 text_runs=1 overlays=2
+[2026-11-29 14:29:38.780] [info] [asset-profile] kind=3 path=assets/fonts/Poppins-Bold.ttf bytes=155996 cache=miss invalidated=0 stat=0.01ms hash=3.21ms hashed_bytes=155996 total=3.35ms
+[2026-11-29 14:29:38.780] [info] [asset-digest-cache] hits=0 misses=1 invalidations=0 bytes_hashed=155996 lookup_ms=0.01 write_ms=0.01 full_hash_ms=3.21
+[2026-11-29 14:29:38.782] [info] [plan-profile] read=0.14ms parse=1.33ms decode=497.07ms resolver=0.03ms compile_validate=5.32ms total=505.81ms
+[2026-11-29 14:29:38.782] [info] [video] execution plan resolved (reason: gpu_composition_pipe_no_video_source); decode=2 composite=2 encode=2 interop=0 handoff=3 codec=3
+[2026-11-29 14:29:38.798] [info] [video-runtime] created persistent runtime for device 0 (CUDA ordinal 0)
+[2026-11-29 14:29:38.799] [info] [video] encoder feed capability: host_frame=true direct_yuv=false native_surface=false
+[2026-11-29 14:29:39.038] [info] [native_av] CUDA context contract: native=0x55b330399ea0 ffmpeg=0x55b330399ea0
+[2026-11-29 14:29:39.071] [info] [native_av] NVENC tuning applied: rc=constqp preset=p1 async_depth=4 nvenc_surfaces=8 qp=23 bitrate=0
+[2026-11-29 14:29:39.103] [info] [native_av] encoder bitstream contract: codec=27 profile=100 level=-99 pix_fmt=117 parameter_sets=51 materialized=true
+[2026-11-29 14:29:39.104] [info] [native_av] Opened native encoder: 1280x720 @ 24fps, codec=h264_nvenc, rc=constqp, preset=p1, output='/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/light_sweep_reveal/catalog-motions.partial.mp4'
+[2026-11-29 14:29:39.915] [warning] [text-fit] auto-fit changed the authored font size: authored=112.00 effective=64.00 box=1280.0x503.0 mode=shrink_only
+[2026-11-29 14:29:40.228] [info] [pool-warm] Pre-allocated and pre-imported 6 execution slots (1280x720) for native NVENC
+[2026-11-29 14:29:40.296] [warning] [text-fit] auto-fit changed the authored font size: authored=112.00 effective=64.00 box=1280.0x503.0 mode=shrink_only
+[2026-11-29 14:29:40.402] [warning] [text-bbox] FU04_EXPAND node=text tight=(292, 189, 1280, 536) expanded=(292.33594, 189, 1388.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.403] [info] chronon3d::vulkan text batch formats: dst_image.format=109 atlas_image.format=44 atlas_encoding=2 (shader contract: dst rgba32f, atlas rgba8)
+[2026-11-29 14:29:40.403] [info] [text-route] frame=0 route=mtsdf
+[2026-11-29 14:29:40.403] [warning] [text-bbox] FU04_EXPAND node=text tight=(292, 189, 1280, 536) expanded=(292.33594, 189, 1388.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.403] [info] [temp-lifetime] frame=0 after_level=0 live=[0,1,3,] retired=[]
+[2026-11-29 14:29:40.403] [info] [exec-level-diag] frame=0 level=0 nodes=3 input_ms=0.006 dispatch_ms=2.930 fb_release_ms=0.005
+[2026-11-29 14:29:40.403] [info] [graph-edge] frame=0 level=1 consumer_id=2 input_index=0 producer_id=0 producer_level=0
+[2026-11-29 14:29:40.403] [info] [graph-edge] frame=0 level=1 consumer_id=2 input_index=1 producer_id=1 producer_level=0
+[2026-11-29 14:29:40.403] [info] [graph-edge] frame=0 level=1 consumer_id=4 input_index=0 producer_id=3 producer_level=0
+[2026-11-29 14:29:40.405] [info] [temp-lifetime] frame=0 after_level=1 live=[2,4,] retired=[0,1,3,]
+[2026-11-29 14:29:40.405] [info] [exec-level-diag] frame=0 level=1 nodes=2 input_ms=0.033 dispatch_ms=1.210 fb_release_ms=0.013
+[2026-11-29 14:29:40.405] [info] [graph-edge] frame=0 level=2 consumer_id=5 input_index=0 producer_id=2 producer_level=1
+[2026-11-29 14:29:40.405] [info] [graph-edge] frame=0 level=2 consumer_id=5 input_index=1 producer_id=4 producer_level=1
+[2026-11-29 14:29:40.405] [info] [temp-lifetime] frame=0 after_level=2 live=[5,] retired=[2,4,]
+[2026-11-29 14:29:40.405] [info] [exec-level-diag] frame=0 level=2 nodes=1 input_ms=0.033 dispatch_ms=0.155 fb_release_ms=0.008
+[2026-11-29 14:29:40.405] [info] [video] Exporting via Arena-backed SIMD pipeline
+[2026-11-29 14:29:40.408] [warning] [text-bbox] FU04_EXPAND node=text tight=(294, 189, 1280, 536) expanded=(294.18207, 189, 1390.8005, 536) effect_padding=8.0
+[2026-11-29 14:29:40.409] [info] [text-route] frame=1 route=mtsdf
+[2026-11-29 14:29:40.409] [warning] [text-bbox] FU04_EXPAND node=text tight=(294, 189, 1280, 536) expanded=(294.18207, 189, 1390.8005, 536) effect_padding=8.0
+[2026-11-29 14:29:40.409] [info] [temp-lifetime] frame=1 after_level=0 live=[0,1,3,] retired=[]
+[2026-11-29 14:29:40.409] [info] [exec-level-diag] frame=1 level=0 nodes=3 input_ms=0.003 dispatch_ms=1.774 fb_release_ms=0.003
+[2026-11-29 14:29:40.409] [info] [graph-edge] frame=1 level=1 consumer_id=2 input_index=0 producer_id=0 producer_level=0
+[2026-11-29 14:29:40.409] [info] [graph-edge] frame=1 level=1 consumer_id=2 input_index=1 producer_id=1 producer_level=0
+[2026-11-29 14:29:40.409] [info] [graph-edge] frame=1 level=1 consumer_id=4 input_index=0 producer_id=3 producer_level=0
+[2026-11-29 14:29:40.410] [info] [temp-lifetime] frame=1 after_level=1 live=[2,4,] retired=[0,1,3,]
+[2026-11-29 14:29:40.410] [info] [exec-level-diag] frame=1 level=1 nodes=2 input_ms=0.030 dispatch_ms=1.163 fb_release_ms=0.010
+[2026-11-29 14:29:40.410] [info] [graph-edge] frame=1 level=2 consumer_id=5 input_index=0 producer_id=2 producer_level=1
+[2026-11-29 14:29:40.410] [info] [graph-edge] frame=1 level=2 consumer_id=5 input_index=1 producer_id=4 producer_level=1
+[2026-11-29 14:29:40.411] [info] [temp-lifetime] frame=1 after_level=2 live=[5,] retired=[2,4,]
+[2026-11-29 14:29:40.411] [info] [exec-level-diag] frame=1 level=2 nodes=1 input_ms=0.017 dispatch_ms=0.167 fb_release_ms=0.008
+[2026-11-29 14:29:40.420] [warning] [text-bbox] FU04_EXPAND node=text tight=(296, 189, 1280, 536) expanded=(296.02826, 189, 1392.6467, 536) effect_padding=8.0
+[2026-11-29 14:29:40.421] [info] [text-route] frame=2 route=mtsdf
+[2026-11-29 14:29:40.421] [warning] [text-bbox] FU04_EXPAND node=text tight=(296, 189, 1280, 536) expanded=(296.02826, 189, 1392.6467, 536) effect_padding=8.0
+[2026-11-29 14:29:40.421] [info] [temp-lifetime] frame=2 after_level=0 live=[0,1,3,] retired=[]
+[2026-11-29 14:29:40.421] [info] [exec-level-diag] frame=2 level=0 nodes=3 input_ms=0.004 dispatch_ms=1.936 fb_release_ms=0.003
+[2026-11-29 14:29:40.421] [info] [graph-edge] frame=2 level=1 consumer_id=2 input_index=0 producer_id=0 producer_level=0
+[2026-11-29 14:29:40.421] [info] [graph-edge] frame=2 level=1 consumer_id=2 input_index=1 producer_id=1 producer_level=0
+[2026-11-29 14:29:40.421] [info] [graph-edge] frame=2 level=1 consumer_id=4 input_index=0 producer_id=3 producer_level=0
+[2026-11-29 14:29:40.423] [info] [temp-lifetime] frame=2 after_level=1 live=[2,4,] retired=[0,1,3,]
+[2026-11-29 14:29:40.423] [info] [exec-level-diag] frame=2 level=1 nodes=2 input_ms=0.029 dispatch_ms=1.265 fb_release_ms=0.011
+[2026-11-29 14:29:40.423] [info] [graph-edge] frame=2 level=2 consumer_id=5 input_index=0 producer_id=2 producer_level=1
+[2026-11-29 14:29:40.423] [info] [graph-edge] frame=2 level=2 consumer_id=5 input_index=1 producer_id=4 producer_level=1
+[2026-11-29 14:29:40.423] [info] [temp-lifetime] frame=2 after_level=2 live=[5,] retired=[2,4,]
+[2026-11-29 14:29:40.423] [info] [exec-level-diag] frame=2 level=2 nodes=1 input_ms=0.016 dispatch_ms=0.148 fb_release_ms=0.008
+[2026-11-29 14:29:40.429] [warning] [text-bbox] FU04_EXPAND node=text tight=(297, 189, 1280, 536) expanded=(297.8744, 189, 1394.4928, 536) effect_padding=8.0
+[2026-11-29 14:29:40.431] [info] [text-route] frame=3 route=mtsdf
+[2026-11-29 14:29:40.431] [warning] [text-bbox] FU04_EXPAND node=text tight=(297, 189, 1280, 536) expanded=(297.8744, 189, 1394.4928, 536) effect_padding=8.0
+[2026-11-29 14:29:40.437] [warning] [text-bbox] FU04_EXPAND node=text tight=(299, 189, 1280, 536) expanded=(299.72058, 189, 1396.339, 536) effect_padding=8.0
+[2026-11-29 14:29:40.439] [info] [text-route] frame=4 route=mtsdf
+[2026-11-29 14:29:40.440] [warning] [text-bbox] FU04_EXPAND node=text tight=(299, 189, 1280, 536) expanded=(299.72058, 189, 1396.339, 536) effect_padding=8.0
+[2026-11-29 14:29:40.447] [warning] [text-bbox] FU04_EXPAND node=text tight=(301, 189, 1280, 536) expanded=(301.5667, 189, 1398.185, 536) effect_padding=8.0
+[2026-11-29 14:29:40.447] [info] [text-route] frame=5 route=mtsdf
+[2026-11-29 14:29:40.447] [warning] [text-bbox] FU04_EXPAND node=text tight=(301, 189, 1280, 536) expanded=(301.5667, 189, 1398.185, 536) effect_padding=8.0
+[2026-11-29 14:29:40.454] [warning] [text-bbox] FU04_EXPAND node=text tight=(303, 189, 1280, 536) expanded=(303.41284, 189, 1400.0312, 536) effect_padding=8.0
+[2026-11-29 14:29:40.455] [info] [text-route] frame=6 route=mtsdf
+[2026-11-29 14:29:40.455] [warning] [text-bbox] FU04_EXPAND node=text tight=(303, 189, 1280, 536) expanded=(303.41284, 189, 1400.0312, 536) effect_padding=8.0
+[2026-11-29 14:29:40.457] [info] [video]   8/84 frames
+[2026-11-29 14:29:40.461] [warning] [text-bbox] FU04_EXPAND node=text tight=(305, 189, 1280, 536) expanded=(305.25903, 189, 1401.8774, 536) effect_padding=8.0
+[2026-11-29 14:29:40.462] [info] [text-route] frame=7 route=mtsdf
+[2026-11-29 14:29:40.462] [warning] [text-bbox] FU04_EXPAND node=text tight=(305, 189, 1280, 536) expanded=(305.25903, 189, 1401.8774, 536) effect_padding=8.0
+[2026-11-29 14:29:40.469] [warning] [text-bbox] FU04_EXPAND node=text tight=(307, 189, 1280, 536) expanded=(307.10516, 189, 1403.7236, 536) effect_padding=8.0
+[2026-11-29 14:29:40.470] [info] [text-route] frame=8 route=mtsdf
+[2026-11-29 14:29:40.470] [warning] [text-bbox] FU04_EXPAND node=text tight=(307, 189, 1280, 536) expanded=(307.10516, 189, 1403.7236, 536) effect_padding=8.0
+[2026-11-29 14:29:40.477] [warning] [text-bbox] FU04_EXPAND node=text tight=(308, 189, 1280, 536) expanded=(308.9513, 189, 1405.5697, 536) effect_padding=8.0
+[2026-11-29 14:29:40.478] [info] [text-route] frame=9 route=mtsdf
+[2026-11-29 14:29:40.478] [warning] [text-bbox] FU04_EXPAND node=text tight=(308, 189, 1280, 536) expanded=(308.9513, 189, 1405.5697, 536) effect_padding=8.0
+[2026-11-29 14:29:40.484] [warning] [text-bbox] FU04_EXPAND node=text tight=(310, 189, 1280, 536) expanded=(310.7975, 189, 1407.4159, 536) effect_padding=8.0
+[2026-11-29 14:29:40.485] [info] [text-route] frame=10 route=mtsdf
+[2026-11-29 14:29:40.485] [warning] [text-bbox] FU04_EXPAND node=text tight=(310, 189, 1280, 536) expanded=(310.7975, 189, 1407.4159, 536) effect_padding=8.0
+[2026-11-29 14:29:40.492] [warning] [text-bbox] FU04_EXPAND node=text tight=(312, 189, 1280, 536) expanded=(312.64362, 189, 1409.262, 536) effect_padding=8.0
+[2026-11-29 14:29:40.493] [info] [text-route] frame=11 route=mtsdf
+[2026-11-29 14:29:40.493] [warning] [text-bbox] FU04_EXPAND node=text tight=(312, 189, 1280, 536) expanded=(312.64362, 189, 1409.262, 536) effect_padding=8.0
+[2026-11-29 14:29:40.499] [warning] [text-bbox] FU04_EXPAND node=text tight=(314, 189, 1280, 536) expanded=(314.4898, 189, 1411.1082, 536) effect_padding=8.0
+[2026-11-29 14:29:40.500] [info] [text-route] frame=12 route=mtsdf
+[2026-11-29 14:29:40.500] [warning] [text-bbox] FU04_EXPAND node=text tight=(314, 189, 1280, 536) expanded=(314.4898, 189, 1411.1082, 536) effect_padding=8.0
+[2026-11-29 14:29:40.508] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.508] [info] [text-route] frame=13 route=mtsdf
+[2026-11-29 14:29:40.508] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.515] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.516] [info] [text-route] frame=14 route=mtsdf
+[2026-11-29 14:29:40.516] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.519] [info] [video]   16/84 frames
+[2026-11-29 14:29:40.523] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.524] [info] [text-route] frame=15 route=mtsdf
+[2026-11-29 14:29:40.524] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.530] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.531] [info] [text-route] frame=16 route=mtsdf
+[2026-11-29 14:29:40.531] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.538] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.538] [info] [text-route] frame=17 route=mtsdf
+[2026-11-29 14:29:40.538] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.545] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.545] [info] [text-route] frame=18 route=mtsdf
+[2026-11-29 14:29:40.545] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.552] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.553] [info] [text-route] frame=19 route=mtsdf
+[2026-11-29 14:29:40.553] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.559] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.560] [info] [text-route] frame=20 route=mtsdf
+[2026-11-29 14:29:40.560] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.567] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.568] [info] [text-route] frame=21 route=mtsdf
+[2026-11-29 14:29:40.568] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.575] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.576] [info] [text-route] frame=22 route=mtsdf
+[2026-11-29 14:29:40.576] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.578] [info] [video]   24/84 frames
+[2026-11-29 14:29:40.583] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.583] [info] [text-route] frame=23 route=mtsdf
+[2026-11-29 14:29:40.583] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.590] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.591] [info] [text-route] frame=24 route=mtsdf
+[2026-11-29 14:29:40.591] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.594] [info] [vulkan-lifecycle] frame=25 vram_bytes=309166080 live_surfaces=14 surface_bindings=14 registry_live_handles=132 physical_images=14 deferred_releases=2 vma_allocations=46 surfaces_created=182 surfaces_released=168 queue_packages=1 execution_slots_busy=2 command_batch_active=false
+[2026-11-29 14:29:40.598] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.599] [info] [text-route] frame=25 route=mtsdf
+[2026-11-29 14:29:40.599] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.606] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.607] [info] [text-route] frame=26 route=mtsdf
+[2026-11-29 14:29:40.607] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.614] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.615] [info] [text-route] frame=27 route=mtsdf
+[2026-11-29 14:29:40.615] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.622] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.623] [info] [text-route] frame=28 route=mtsdf
+[2026-11-29 14:29:40.623] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.630] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.631] [info] [text-route] frame=29 route=mtsdf
+[2026-11-29 14:29:40.631] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.638] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.638] [info] [text-route] frame=30 route=mtsdf
+[2026-11-29 14:29:40.638] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.641] [info] [video]   32/84 frames
+[2026-11-29 14:29:40.645] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.646] [info] [text-route] frame=31 route=mtsdf
+[2026-11-29 14:29:40.646] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.653] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.653] [info] [text-route] frame=32 route=mtsdf
+[2026-11-29 14:29:40.653] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.660] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.661] [info] [text-route] frame=33 route=mtsdf
+[2026-11-29 14:29:40.662] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.668] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.669] [info] [text-route] frame=34 route=mtsdf
+[2026-11-29 14:29:40.669] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.676] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.677] [info] [text-route] frame=35 route=mtsdf
+[2026-11-29 14:29:40.677] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.684] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.684] [info] [text-route] frame=36 route=mtsdf
+[2026-11-29 14:29:40.685] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.691] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.692] [info] [text-route] frame=37 route=mtsdf
+[2026-11-29 14:29:40.692] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.699] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.700] [info] [text-route] frame=38 route=mtsdf
+[2026-11-29 14:29:40.700] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.703] [info] [video]   40/84 frames
+[2026-11-29 14:29:40.708] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.708] [info] [text-route] frame=39 route=mtsdf
+[2026-11-29 14:29:40.709] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.715] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.716] [info] [text-route] frame=40 route=mtsdf
+[2026-11-29 14:29:40.716] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.723] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.723] [info] [text-route] frame=41 route=mtsdf
+[2026-11-29 14:29:40.723] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.730] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.731] [info] [text-route] frame=42 route=mtsdf
+[2026-11-29 14:29:40.731] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.738] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.738] [info] [text-route] frame=43 route=mtsdf
+[2026-11-29 14:29:40.738] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.745] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.746] [info] [text-route] frame=44 route=mtsdf
+[2026-11-29 14:29:40.746] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.753] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.753] [info] [text-route] frame=45 route=mtsdf
+[2026-11-29 14:29:40.753] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.760] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.761] [info] [text-route] frame=46 route=mtsdf
+[2026-11-29 14:29:40.761] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.763] [info] [video]   48/84 frames
+[2026-11-29 14:29:40.767] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.768] [info] [text-route] frame=47 route=mtsdf
+[2026-11-29 14:29:40.768] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.775] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.776] [info] [text-route] frame=48 route=mtsdf
+[2026-11-29 14:29:40.776] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.782] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.783] [info] [text-route] frame=49 route=mtsdf
+[2026-11-29 14:29:40.783] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.786] [info] [vulkan-lifecycle] frame=50 vram_bytes=309166080 live_surfaces=14 surface_bindings=14 registry_live_handles=257 physical_images=14 deferred_releases=2 vma_allocations=46 surfaces_created=357 surfaces_released=343 queue_packages=1 execution_slots_busy=2 command_batch_active=false
+[2026-11-29 14:29:40.790] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.791] [info] [text-route] frame=50 route=mtsdf
+[2026-11-29 14:29:40.791] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.797] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.798] [info] [text-route] frame=51 route=mtsdf
+[2026-11-29 14:29:40.798] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.805] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.806] [info] [text-route] frame=52 route=mtsdf
+[2026-11-29 14:29:40.806] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.813] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.813] [info] [text-route] frame=53 route=mtsdf
+[2026-11-29 14:29:40.813] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.820] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.821] [info] [text-route] frame=54 route=mtsdf
+[2026-11-29 14:29:40.821] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.824] [info] [video]   56/84 frames
+[2026-11-29 14:29:40.829] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.830] [info] [text-route] frame=55 route=mtsdf
+[2026-11-29 14:29:40.830] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.836] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.837] [info] [text-route] frame=56 route=mtsdf
+[2026-11-29 14:29:40.837] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.844] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.845] [info] [text-route] frame=57 route=mtsdf
+[2026-11-29 14:29:40.845] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.852] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.853] [info] [text-route] frame=58 route=mtsdf
+[2026-11-29 14:29:40.853] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.860] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.861] [info] [text-route] frame=59 route=mtsdf
+[2026-11-29 14:29:40.861] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.868] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.868] [info] [text-route] frame=60 route=mtsdf
+[2026-11-29 14:29:40.868] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.876] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.877] [info] [text-route] frame=61 route=mtsdf
+[2026-11-29 14:29:40.877] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.885] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.886] [info] [text-route] frame=62 route=mtsdf
+[2026-11-29 14:29:40.886] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.892] [info] [video]   64/84 frames
+[2026-11-29 14:29:40.897] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.898] [info] [text-route] frame=63 route=mtsdf
+[2026-11-29 14:29:40.898] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.906] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.907] [info] [text-route] frame=64 route=mtsdf
+[2026-11-29 14:29:40.907] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.916] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.918] [info] [text-route] frame=65 route=mtsdf
+[2026-11-29 14:29:40.918] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.926] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.928] [info] [text-route] frame=66 route=mtsdf
+[2026-11-29 14:29:40.928] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.937] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.938] [info] [text-route] frame=67 route=mtsdf
+[2026-11-29 14:29:40.938] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.946] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.947] [info] [text-route] frame=68 route=mtsdf
+[2026-11-29 14:29:40.947] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.957] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.958] [info] [text-route] frame=69 route=mtsdf
+[2026-11-29 14:29:40.958] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.965] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.966] [info] [text-route] frame=70 route=mtsdf
+[2026-11-29 14:29:40.967] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.970] [info] [video]   72/84 frames
+[2026-11-29 14:29:40.975] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.976] [info] [text-route] frame=71 route=mtsdf
+[2026-11-29 14:29:40.976] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.984] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.985] [info] [text-route] frame=72 route=mtsdf
+[2026-11-29 14:29:40.985] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.993] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:40.994] [info] [text-route] frame=73 route=mtsdf
+[2026-11-29 14:29:40.994] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.002] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.003] [info] [text-route] frame=74 route=mtsdf
+[2026-11-29 14:29:41.003] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.006] [info] [vulkan-lifecycle] frame=75 vram_bytes=309166080 live_surfaces=14 surface_bindings=14 registry_live_handles=382 physical_images=14 deferred_releases=2 vma_allocations=46 surfaces_created=532 surfaces_released=518 queue_packages=1 execution_slots_busy=2 command_batch_active=false
+[2026-11-29 14:29:41.010] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.011] [info] [text-route] frame=75 route=mtsdf
+[2026-11-29 14:29:41.011] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.018] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.019] [info] [text-route] frame=76 route=mtsdf
+[2026-11-29 14:29:41.019] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.026] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.027] [info] [text-route] frame=77 route=mtsdf
+[2026-11-29 14:29:41.027] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.035] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.035] [info] [text-route] frame=78 route=mtsdf
+[2026-11-29 14:29:41.036] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.038] [info] [video]   80/84 frames
+[2026-11-29 14:29:41.042] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.043] [info] [text-route] frame=79 route=mtsdf
+[2026-11-29 14:29:41.043] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.050] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.051] [info] [text-route] frame=80 route=mtsdf
+[2026-11-29 14:29:41.051] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.057] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.058] [info] [text-route] frame=81 route=mtsdf
+[2026-11-29 14:29:41.058] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.065] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.065] [info] [text-route] frame=82 route=mtsdf
+[2026-11-29 14:29:41.065] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.068] [info] [video]   84/84 frames
+[2026-11-29 14:29:41.072] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.073] [info] [text-route] frame=83 route=mtsdf
+[2026-11-29 14:29:41.073] [warning] [text-bbox] FU04_EXPAND node=text tight=(316, 189, 1280, 536) expanded=(316.33594, 189, 1412.9543, 536) effect_padding=8.0
+[2026-11-29 14:29:41.078] [info] [video] writer join complete
+[2026-11-29 14:29:41.078] [info] [drain-debug] start drain, capacity=6
+[2026-11-29 14:29:41.078] [info] [drain-debug] slot_id=4 has completion, waiting
+[2026-11-29 14:29:41.078] [info] [drain-debug] slot_id=4 wait complete
+[2026-11-29 14:29:41.078] [info] [drain-debug] slot_id=5 has completion, waiting
+[2026-11-29 14:29:41.079] [info] [drain-debug] slot_id=5 wait complete
+[2026-11-29 14:29:41.079] [info] [drain-debug] reap done, busy_count=0
+[2026-11-29 14:29:41.079] [info] [video] trimming framebuffer pool
+[2026-11-29 14:29:41.079] [info] [video] Released framebuffer pool — memory trimmed
+[2026-11-29 14:29:41.079] [info] [video] frame-loop cleanup complete
+[2026-11-29 14:29:41.079] [info] [video] Encoder write blocked duration: 0.00 ms
+[2026-11-29 14:29:41.079] [info] [video_diag] conversion_and_copy_duration_ms: 0 ms
+[2026-11-29 14:29:41.079] [info] [video_diag] conversion_bytes_written=0 encoder_staging_copy_bytes=0 encoder_slot_reuses=0
+[2026-11-29 14:29:41.079] [info] [native_av] close: sending encoder flush
+[2026-11-29 14:29:41.079] [info] [native_av] close: encoder flush accepted
+[2026-11-29 14:29:41.079] [info] [native_av] close: packets drained=true
+[2026-11-29 14:29:41.079] [info] [native_av] close: finalizing mux session
+[2026-11-29 14:29:41.080] [info] [native_av] close: mux session finalized
+[2026-11-29 14:29:41.080] [info] [native_av] Closed native encoder — 84 frames accepted, encoder_packets=84 mux_packets=84 packet_pts=0..83, YUV cache: 0 hits / 0 misses
+[2026-11-29 14:29:41.080] [info] [native_av] native-surface timings — hwframe_pool_ms=0.2 c2v_prepare_ms=2.0 encode_drain_ms=0.4 send_ms=111.6 submit_counter_ms=111.6 backpressure_ms=0.0
+[2026-11-29 14:29:41.080] [info] [video_native] convert=3.92ms  send_frame=111.57ms  backpressure=0.00ms  flush=0.55ms  receive_packet=0.14ms  mux_write=1.40ms  trailer=0.48ms
+[2026-11-29 14:29:41.081] [info] [video] render_ms=814.98 encode_ms=5.47 writer_encode_ms=129.46 wall_ms=2298.53 nvml_stop_ms=0.13
+[2026-11-29 14:29:41.081] [info] [video] FFmpeg queue wait duration: 2.15 ms
+[2026-11-29 14:29:41.082] [warning] [video] artifact decodable but not copy-eligible — pixel format mismatch: got cuda, expected yuv420p
+[2026-11-29 14:29:41.082] [info] [video] Wrote /home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/light_sweep_reveal/catalog-motions.mp4
+[2026-11-29 14:29:41.083] [info] [startup-profile] total=1601.95ms logger=0.10ms cli_bootstrap=19.64ms cli_parse=nullms composition=0.41ms plan_read=0.14ms json_parse=1.33ms plan_decode_validate=497.07ms asset_resolve=0.03ms plan_compile=5.32ms unaccounted=226.69ms
+[2026-11-29 14:29:41.140] [info] [video] Wrote exact per-frame timing sidecar: /home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/gallery/inputs/light_sweep_reveal/catalog-motions.mp4.timing.json
+[2026-11-29 14:29:41.169] [info] [INFO] job-lifecycle: queue_close_ms=0.0 writer_join_ms=0.0 encoder_reset_ms=23.6 decoder_reset_ms=0.0 full_graph_reset_ms=0.0 sink_ctx_reset_ms=0.0 device_runtime_reset_ms=0.0 device_reservation_reset_ms=0.0
+[2026-11-29 14:29:41.169] [info] [INFO] job-lifecycle: sidecar_write_ms=62.6 session_teardown_ms=23.9
+[2026-11-29 14:29:41.176] [info] [INFO] job-lifecycle: post_sidecar_to_receipt_ms=30.9
+[2026-11-29 14:29:41.176] [info] [INFO] job-lifecycle: execute_ms=2394.1 caller_tail_ms=0.0 receipt_deferred=0
+[2026-11-29 14:29:41.176] [info] [INFO] job-lifecycle: slot_pool_close_ms=0.0 surface_release_ms=0.1

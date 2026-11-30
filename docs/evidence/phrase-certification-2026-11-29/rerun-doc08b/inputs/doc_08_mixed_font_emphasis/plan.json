@@ -1,0 +1,342 @@
+{
+  "schema": "chronon.render-plan.v3",
+  "version": 3,
+  "job_id": "catalog-motions-gpu-000",
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps_num": 24,
+    "fps_den": 1,
+    "duration_frames": 48
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "color",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "position": [
+        0,
+        0
+      ],
+      "start_frame": 0,
+      "duration_frames": 48,
+      "screen_space": true
+    },
+    {
+      "id": "phrase-072-marker-1",
+      "type": "shape",
+      "size": [
+        283.54206896551716,
+        69.91448275862068
+      ],
+      "position": [
+        43.69655172413786,
+        -217.51172413793105
+      ],
+      "start_frame": 0,
+      "duration_frames": 48,
+      "animation": {
+        "tracks": [
+          {
+            "property": "scale_x",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0.01
+              },
+              {
+                "frame": 24,
+                "value": 1
+              }
+            ],
+            "easing": "out_cubic"
+          },
+          {
+            "property": "position_x",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": -140.353324137931
+              },
+              {
+                "frame": 24,
+                "value": 0
+              }
+            ],
+            "easing": "out_cubic"
+          }
+        ]
+      },
+      "screen_space": true,
+      "opacity": 0.88,
+      "shape": {
+        "type": "rounded_rect",
+        "fill": [
+          0.8509803921568627,
+          0.4666666666666667,
+          0.023529411764705882,
+          0.88
+        ],
+        "radius": 5.8262068965517235
+      }
+    },
+    {
+      "id": "phrase-072-marker-2",
+      "type": "shape",
+      "size": [
+        308.78896551724137,
+        69.91448275862068
+      ],
+      "position": [
+        -93.21931034482759,
+        -108.75586206896554
+      ],
+      "start_frame": 0,
+      "duration_frames": 48,
+      "animation": {
+        "tracks": [
+          {
+            "property": "scale_x",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0.01
+              },
+              {
+                "frame": 24,
+                "value": 1
+              }
+            ],
+            "easing": "out_cubic"
+          },
+          {
+            "property": "position_x",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": -152.85053793103447
+              },
+              {
+                "frame": 24,
+                "value": 0
+              }
+            ],
+            "easing": "out_cubic"
+          }
+        ]
+      },
+      "screen_space": true,
+      "opacity": 0.88,
+      "shape": {
+        "type": "rounded_rect",
+        "fill": [
+          0.8509803921568627,
+          0.4666666666666667,
+          0.023529411764705882,
+          0.88
+        ],
+        "radius": 5.8262068965517235
+      }
+    },
+    {
+      "id": "phrase-072",
+      "type": "text",
+      "text": "Le sentenze\ndefinitive vanno\nseparate dalle\nindagini ancora\naperte.",
+      "spans": [
+        {
+          "end": 11,
+          "semantic_id": "doc_08_mixed_font_emphasis-target-1",
+          "start": 3,
+          "style": {
+            "color": "#FFFFFF",
+            "font_size_mult": 1.04
+          }
+        },
+        {
+          "end": 22,
+          "semantic_id": "doc_08_mixed_font_emphasis-target-2",
+          "start": 12,
+          "style": {
+            "color": "#FFFFFF",
+            "font_size_mult": 1.04
+          }
+        }
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "position": [
+        640,
+        360
+      ],
+      "style": {
+        "font": "assets/fonts/Poppins-Bold.ttf",
+        "font_size": 97.10344827586206,
+        "fill": "#000000",
+        "text_align": "center",
+        "fit_mode": "shrink_only",
+        "min_font_size": 64,
+        "max_font_size": 97.10344827586206,
+        "stroke": {
+          "color": "#111827",
+          "width": 3.5
+        },
+        "shadow": {
+          "color": "#000000",
+          "opacity": 0.68,
+          "blur": 14,
+          "offset": [
+            0,
+            5
+          ]
+        }
+      },
+      "start_frame": 0,
+      "duration_frames": 48,
+      "animation": {
+        "tracks": [
+          {
+            "property": "position_y",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 14
+              },
+              {
+                "frame": 11,
+                "value": 0
+              },
+              {
+                "frame": 36,
+                "value": 0
+              },
+              {
+                "frame": 47,
+                "value": 0
+              }
+            ],
+            "easing": "out_cubic"
+          },
+          {
+            "property": "opacity",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0
+              },
+              {
+                "frame": 8,
+                "value": 1
+              },
+              {
+                "frame": 47,
+                "value": 1
+              }
+            ],
+            "easing": "linear"
+          }
+        ]
+      },
+      "screen_space": true
+    },
+    {
+      "id": "phrase-072-mixed-font-1",
+      "type": "text",
+      "text": "sentenze",
+      "size": [
+        509.4046896551723,
+        145.65517241379308
+      ],
+      "position": [
+        683.6965517241379,
+        107.53103448275863
+      ],
+      "style": {
+        "font": "assets/fonts/Inter-Bold.ttf",
+        "font_size": 100.98758620689655,
+        "fill": "#202020",
+        "fit_mode": "shrink_only",
+        "min_font_size": 43.69655172413793,
+        "max_font_size": 100.98758620689655
+      },
+      "start_frame": 0,
+      "duration_frames": 48,
+      "animation": {
+        "tracks": [
+          {
+            "property": "opacity",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0
+              },
+              {
+                "frame": 8,
+                "value": 1
+              }
+            ],
+            "easing": "linear"
+          }
+        ]
+      },
+      "screen_space": true
+    },
+    {
+      "id": "phrase-072-mixed-font-2",
+      "type": "text",
+      "text": "definitive",
+      "size": [
+        554.8491034482759,
+        145.65517241379308
+      ],
+      "position": [
+        546.7806896551724,
+        233.7655172413793
+      ],
+      "style": {
+        "font": "assets/fonts/Inter-Bold.ttf",
+        "font_size": 100.98758620689655,
+        "fill": "#202020",
+        "fit_mode": "shrink_only",
+        "min_font_size": 43.69655172413793,
+        "max_font_size": 100.98758620689655
+      },
+      "start_frame": 0,
+      "duration_frames": 48,
+      "animation": {
+        "tracks": [
+          {
+            "property": "opacity",
+            "keyframes": [
+              {
+                "frame": 0,
+                "value": 0
+              },
+              {
+                "frame": 8,
+                "value": 1
+              }
+            ],
+            "easing": "linear"
+          }
+        ]
+      },
+      "screen_space": true
+    }
+  ],
+  "output": {
+    "path": "/home/pierone/src/go-master/projects/Pyt/VeloxEditing/RenderingGen/docs/evidence/phrase-certification-2026-11-29/rerun-doc08b/inputs/doc_08_mixed_font_emphasis/catalog-motions.mp4",
+    "format": "mp4",
+    "codec": "h264"
+  }
+}

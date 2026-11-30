@@ -1,0 +1,1384 @@
+{
+  "generated_at_utc": "2026-11-29T14:40:07Z",
+  "backend": "vulkan",
+  "hardware_encoder": "nvenc",
+  "encoder_backend": "native",
+  "gpu_hot_path_mode": "require_gpu_native",
+  "motions": [
+    {
+      "motion_id": "air_rise_type_on",
+      "status": "passed",
+      "duration_seconds": 3.015031258
+    },
+    {
+      "motion_id": "apple_cinematic_exit",
+      "status": "passed",
+      "duration_seconds": 2.941873331
+    },
+    {
+      "motion_id": "apple_compress_in",
+      "status": "passed",
+      "duration_seconds": 3.029596151
+    },
+    {
+      "motion_id": "apple_expand_from_center",
+      "status": "passed",
+      "duration_seconds": 3.12136512
+    },
+    {
+      "motion_id": "apple_focus_rise",
+      "status": "passed",
+      "duration_seconds": 3.380081
+    },
+    {
+      "motion_id": "apple_hero_statement",
+      "status": "passed",
+      "duration_seconds": 3.586061716
+    },
+    {
+      "motion_id": "apple_line_cascade",
+      "status": "passed",
+      "duration_seconds": 3.163365001
+    },
+    {
+      "motion_id": "apple_line_sweep",
+      "status": "passed",
+      "duration_seconds": 2.805481177
+    },
+    {
+      "motion_id": "apple_phrase_v2",
+      "status": "passed",
+      "duration_seconds": 2.972816689
+    },
+    {
+      "motion_id": "apple_precision_type",
+      "status": "passed",
+      "duration_seconds": 3.21174823
+    },
+    {
+      "motion_id": "apple_scale_push",
+      "status": "passed",
+      "duration_seconds": 2.8957518049999997
+    },
+    {
+      "motion_id": "apple_scale_settle",
+      "status": "passed",
+      "duration_seconds": 2.997186837
+    },
+    {
+      "motion_id": "apple_soft_scale",
+      "status": "passed",
+      "duration_seconds": 3.076140165
+    },
+    {
+      "motion_id": "apple_spread_rise",
+      "status": "passed",
+      "duration_seconds": 3.038601955
+    },
+    {
+      "motion_id": "apple_tracking_reveal",
+      "status": "passed",
+      "duration_seconds": 2.817402886
+    },
+    {
+      "motion_id": "apple_vertical_glyph_lift",
+      "status": "passed",
+      "duration_seconds": 2.940561321
+    },
+    {
+      "motion_id": "apple_word_cascade",
+      "status": "passed",
+      "duration_seconds": 2.797235957
+    },
+    {
+      "motion_id": "apple_word_pulse",
+      "status": "passed",
+      "duration_seconds": 2.954897113
+    },
+    {
+      "motion_id": "aurora_gradient_sweep",
+      "status": "passed",
+      "duration_seconds": 3.230196894
+    },
+    {
+      "motion_id": "bounce_in",
+      "status": "passed",
+      "duration_seconds": 3.105488865
+    },
+    {
+      "motion_id": "brush_arrow_point",
+      "status": "passed",
+      "duration_seconds": 3.321377541
+    },
+    {
+      "motion_id": "brush_chalk_reveal",
+      "status": "passed",
+      "duration_seconds": 3.425355016
+    },
+    {
+      "motion_id": "brush_check_mark",
+      "status": "passed",
+      "duration_seconds": 3.36643825
+    },
+    {
+      "motion_id": "brush_circle_focus",
+      "status": "passed",
+      "duration_seconds": 3.163093197
+    },
+    {
+      "motion_id": "brush_corner_accent",
+      "status": "passed",
+      "duration_seconds": 2.756916442
+    },
+    {
+      "motion_id": "brush_cross_out",
+      "status": "passed",
+      "duration_seconds": 2.966337734
+    },
+    {
+      "motion_id": "brush_double_underline",
+      "status": "passed",
+      "duration_seconds": 3.367115743
+    },
+    {
+      "motion_id": "brush_dynamic_underline",
+      "status": "passed",
+      "duration_seconds": 3.399915557
+    },
+    {
+      "motion_id": "brush_marker_highlight",
+      "status": "passed",
+      "duration_seconds": 2.767204288
+    },
+    {
+      "motion_id": "brush_pencil_circle",
+      "status": "passed",
+      "duration_seconds": 3.054979747
+    },
+    {
+      "motion_id": "brush_phrase_arrow_point",
+      "status": "passed",
+      "duration_seconds": 2.7922036500000003
+    },
+    {
+      "motion_id": "brush_phrase_circle_focus",
+      "status": "passed",
+      "duration_seconds": 3.2514487819999998
+    },
+    {
+      "motion_id": "brush_phrase_gold_marker",
+      "status": "passed",
+      "duration_seconds": 3.109373898
+    },
+    {
+      "motion_id": "brush_phrase_lower_rule",
+      "status": "passed",
+      "duration_seconds": 2.8673418699999997
+    },
+    {
+      "motion_id": "brush_phrase_red_brush_underline",
+      "status": "passed",
+      "duration_seconds": 2.835743721
+    },
+    {
+      "motion_id": "brush_phrase_red_endpoint_rule",
+      "status": "passed",
+      "duration_seconds": 3.596114384
+    },
+    {
+      "motion_id": "brush_phrase_red_underline",
+      "status": "passed",
+      "duration_seconds": 2.925530486
+    },
+    {
+      "motion_id": "brush_phrase_signature_flourish",
+      "status": "passed",
+      "duration_seconds": 3.129677576
+    },
+    {
+      "motion_id": "brush_phrase_white_double_underline",
+      "status": "passed",
+      "duration_seconds": 2.934384373
+    },
+    {
+      "motion_id": "brush_phrase_white_light_sweep",
+      "status": "passed",
+      "duration_seconds": 3.005164023
+    },
+    {
+      "motion_id": "brush_phrase_white_underline",
+      "status": "passed",
+      "duration_seconds": 2.883059345
+    },
+    {
+      "motion_id": "brush_scribble_frame",
+      "status": "passed",
+      "duration_seconds": 2.9465942849999998
+    },
+    {
+      "motion_id": "brush_signature_sweep",
+      "status": "passed",
+      "duration_seconds": 3.038441843
+    },
+    {
+      "motion_id": "chromatic_aberration_pop",
+      "status": "passed",
+      "duration_seconds": 3.124932636
+    },
+    {
+      "motion_id": "cinematic_camera_push",
+      "status": "passed",
+      "duration_seconds": 2.895050135
+    },
+    {
+      "motion_id": "cinematic_credits_drift",
+      "status": "passed",
+      "duration_seconds": 3.046821085
+    },
+    {
+      "motion_id": "classic_playfair_baseline_rise",
+      "status": "passed",
+      "duration_seconds": 2.898078279
+    },
+    {
+      "motion_id": "classic_playfair_breath_in",
+      "status": "passed",
+      "duration_seconds": 3.095979534
+    },
+    {
+      "motion_id": "classic_playfair_depth_push",
+      "status": "passed",
+      "duration_seconds": 2.996351958
+    },
+    {
+      "motion_id": "classic_playfair_focus_resolve",
+      "status": "passed",
+      "duration_seconds": 3.128306068
+    },
+    {
+      "motion_id": "classic_playfair_glyph_curtain",
+      "status": "passed",
+      "duration_seconds": 3.096191125
+    },
+    {
+      "motion_id": "classic_playfair_glyph_glide",
+      "status": "passed",
+      "duration_seconds": 3.163657033
+    },
+    {
+      "motion_id": "classic_playfair_hero_settle",
+      "status": "passed",
+      "duration_seconds": 3.332154062
+    },
+    {
+      "motion_id": "classic_playfair_letter_tick",
+      "status": "passed",
+      "duration_seconds": 3.068065819
+    },
+    {
+      "motion_id": "classic_playfair_line_float",
+      "status": "passed",
+      "duration_seconds": 3.626136867
+    },
+    {
+      "motion_id": "classic_playfair_quiet_dissolve",
+      "status": "passed",
+      "duration_seconds": 3.2585372870000002
+    },
+    {
+      "motion_id": "classic_playfair_quiet_zoom",
+      "status": "passed",
+      "duration_seconds": 3.336797811
+    },
+    {
+      "motion_id": "classic_playfair_soft_push_in",
+      "status": "passed",
+      "duration_seconds": 3.423633912
+    },
+    {
+      "motion_id": "classic_playfair_tracking_close",
+      "status": "passed",
+      "duration_seconds": 3.559281301
+    },
+    {
+      "motion_id": "classic_playfair_tracking_open",
+      "status": "passed",
+      "duration_seconds": 3.550267823
+    },
+    {
+      "motion_id": "classic_playfair_word_lift",
+      "status": "passed",
+      "duration_seconds": 3.037579354
+    },
+    {
+      "motion_id": "counter_scroll_reveal",
+      "status": "passed",
+      "duration_seconds": 3.351168637
+    },
+    {
+      "motion_id": "crisp_mask_center_open",
+      "status": "passed",
+      "duration_seconds": 3.241328746
+    },
+    {
+      "motion_id": "depth_of_field_rack_focus",
+      "status": "passed",
+      "duration_seconds": 3.386341133
+    },
+    {
+      "motion_id": "depth_parallax_reveal",
+      "status": "passed",
+      "duration_seconds": 3.234559077
+    },
+    {
+      "motion_id": "doc_01_yellow_marker_sweep",
+      "status": "passed",
+      "duration_seconds": 3.455822908
+    },
+    {
+      "motion_id": "doc_02_multiline_stagger_highlight",
+      "status": "passed",
+      "duration_seconds": 3.235953452
+    },
+    {
+      "motion_id": "doc_03_documentary_quote_marker",
+      "status": "passed",
+      "duration_seconds": 2.965421964
+    },
+    {
+      "motion_id": "doc_04_archival_source_highlight",
+      "status": "passed",
+      "duration_seconds": 3.062565888
+    },
+    {
+      "motion_id": "doc_05_selective_phrase_tracking",
+      "status": "passed",
+      "duration_seconds": 3.130995053
+    },
+    {
+      "motion_id": "doc_06_red_keyword_punch",
+      "status": "passed",
+      "duration_seconds": 2.795297214
+    },
+    {
+      "motion_id": "doc_07_word_impact_reveal",
+      "status": "passed",
+      "duration_seconds": 2.895889731
+    },
+    {
+      "motion_id": "doc_08_mixed_font_emphasis",
+      "status": "passed",
+      "duration_seconds": 2.709737154
+    },
+    {
+      "motion_id": "doc_09_cinematic_underline_draw",
+      "status": "passed",
+      "duration_seconds": 3.068399075
+    },
+    {
+      "motion_id": "doc_10_selective_contrast_focus",
+      "status": "passed",
+      "duration_seconds": 2.7054318200000003
+    },
+    {
+      "motion_id": "doc_11_headline_cinematic_zoom",
+      "status": "passed",
+      "duration_seconds": 2.84500249
+    },
+    {
+      "motion_id": "doc_12_quote_line_by_line_reveal",
+      "status": "passed",
+      "duration_seconds": 2.810396991
+    },
+    {
+      "motion_id": "doc_13_analog_scanner_highlight",
+      "status": "passed",
+      "duration_seconds": 2.876613586
+    },
+    {
+      "motion_id": "doc_14_dual_highlight_sequence",
+      "status": "passed",
+      "duration_seconds": 2.909085793
+    },
+    {
+      "motion_id": "doc_15_documentary_source_focus",
+      "status": "passed",
+      "duration_seconds": 2.838460584
+    },
+    {
+      "motion_id": "duotone_block_rise",
+      "status": "passed",
+      "duration_seconds": 2.939852337
+    },
+    {
+      "motion_id": "dynamic_island_expansion",
+      "status": "passed",
+      "duration_seconds": 2.9288290420000003
+    },
+    {
+      "motion_id": "editorial_line_build",
+      "status": "passed",
+      "duration_seconds": 2.977222444
+    },
+    {
+      "motion_id": "editorial_push_in",
+      "status": "passed",
+      "duration_seconds": 2.954355334
+    },
+    {
+      "motion_id": "elastic_pop",
+      "status": "passed",
+      "duration_seconds": 2.764391339
+    },
+    {
+      "motion_id": "fade",
+      "status": "passed",
+      "duration_seconds": 2.7221548159999998
+    },
+    {
+      "motion_id": "fade_in",
+      "status": "passed",
+      "duration_seconds": 2.659704984
+    },
+    {
+      "motion_id": "fade_out",
+      "status": "passed",
+      "duration_seconds": 2.814119906
+    },
+    {
+      "motion_id": "fluid_gradient_text_flow",
+      "status": "passed",
+      "duration_seconds": 2.930619058
+    },
+    {
+      "motion_id": "focus_in",
+      "status": "passed",
+      "duration_seconds": 2.76522377
+    },
+    {
+      "motion_id": "focus_pull_macro",
+      "status": "passed",
+      "duration_seconds": 3.09336105
+    },
+    {
+      "motion_id": "glass_morphism_fade",
+      "status": "passed",
+      "duration_seconds": 3.255031884
+    },
+    {
+      "motion_id": "glassmorphism_card_tilt",
+      "status": "passed",
+      "duration_seconds": 3.231975451
+    },
+    {
+      "motion_id": "glitch_slice_band",
+      "status": "passed",
+      "duration_seconds": 3.463248657
+    },
+    {
+      "motion_id": "hero_scale_focus",
+      "status": "passed",
+      "duration_seconds": 4.293447274
+    },
+    {
+      "motion_id": "high_specular_light_sweep",
+      "status": "passed",
+      "duration_seconds": 4.026580491
+    },
+    {
+      "motion_id": "hologram_scanline_build",
+      "status": "passed",
+      "duration_seconds": 3.145426038
+    },
+    {
+      "motion_id": "ink_bleed_spread",
+      "status": "passed",
+      "duration_seconds": 2.942254966
+    },
+    {
+      "motion_id": "isometric_3d_fold",
+      "status": "passed",
+      "duration_seconds": 2.951894729
+    },
+    {
+      "motion_id": "isometric_plane_fold",
+      "status": "passed",
+      "duration_seconds": 3.186066779
+    },
+    {
+      "motion_id": "kinetic_keyword_lock",
+      "status": "passed",
+      "duration_seconds": 3.1242952920000002
+    },
+    {
+      "motion_id": "kinetic_split_word",
+      "status": "passed",
+      "duration_seconds": 3.861844327
+    },
+    {
+      "motion_id": "kinetic_stamp_impact",
+      "status": "passed",
+      "duration_seconds": 4.512320354
+    },
+    {
+      "motion_id": "letterbox_wipe",
+      "status": "passed",
+      "duration_seconds": 3.595684374
+    },
+    {
+      "motion_id": "light_sweep_reveal",
+      "status": "passed",
+      "duration_seconds": 3.174866382
+    },
+    {
+      "motion_id": "liquid_glass_ripple",
+      "status": "passed",
+      "duration_seconds": 3.296943372
+    },
+    {
+      "motion_id": "magnetic_letters_converge",
+      "status": "passed",
+      "duration_seconds": 3.280749669
+    },
+    {
+      "motion_id": "magnetic_word_focus",
+      "status": "passed",
+      "duration_seconds": 3.322848573
+    },
+    {
+      "motion_id": "masked_upward_reveal",
+      "status": "passed",
+      "duration_seconds": 3.282333049
+    },
+    {
+      "motion_id": "masked_vertical_lift",
+      "status": "passed",
+      "duration_seconds": 3.258625182
+    },
+    {
+      "motion_id": "micro_tracker_kerning_compression",
+      "status": "passed",
+      "duration_seconds": 3.475452288
+    },
+    {
+      "motion_id": "neon_flicker_ignite",
+      "status": "passed",
+      "duration_seconds": 3.377030904
+    },
+    {
+      "motion_id": "parallax_depth_stack",
+      "status": "passed",
+      "duration_seconds": 3.722400928
+    },
+    {
+      "motion_id": "phrase_apple_clean_01_blur_soft_reveal",
+      "status": "passed",
+      "duration_seconds": 3.333216711
+    },
+    {
+      "motion_id": "phrase_apple_clean_02_blur_focus_snap",
+      "status": "passed",
+      "duration_seconds": 3.386514714
+    },
+    {
+      "motion_id": "phrase_apple_clean_03_blur_scale_clean",
+      "status": "passed",
+      "duration_seconds": 2.979963998
+    },
+    {
+      "motion_id": "phrase_apple_clean_04_blur_tracking_drift",
+      "status": "passed",
+      "duration_seconds": 3.45957762
+    },
+    {
+      "motion_id": "phrase_apple_clean_05_blur_apple_fade",
+      "status": "passed",
+      "duration_seconds": 3.46915096
+    },
+    {
+      "motion_id": "phrase_apple_clean_08_slide_up_spring",
+      "status": "passed",
+      "duration_seconds": 3.475073501
+    },
+    {
+      "motion_id": "phrase_apple_clean_12_slide_diagonal_pop",
+      "status": "passed",
+      "duration_seconds": 3.629128219
+    },
+    {
+      "motion_id": "phrase_apple_clean_13_scale_soft_pop",
+      "status": "passed",
+      "duration_seconds": 4.024183706
+    },
+    {
+      "motion_id": "phrase_apple_clean_15_scale_hero_focus",
+      "status": "passed",
+      "duration_seconds": 4.666603688
+    },
+    {
+      "motion_id": "phrase_apple_clean_16_scale_line_build",
+      "status": "passed",
+      "duration_seconds": 4.147008309
+    },
+    {
+      "motion_id": "phrase_apple_clean_17_scale_in_place",
+      "status": "passed",
+      "duration_seconds": 3.987846815
+    },
+    {
+      "motion_id": "phrase_apple_clean_18_scale_card_tilt",
+      "status": "passed",
+      "duration_seconds": 4.268335599
+    },
+    {
+      "motion_id": "phrase_apple_clean_19_tracking_tighten",
+      "status": "passed",
+      "duration_seconds": 4.298619153
+    },
+    {
+      "motion_id": "phrase_apple_clean_24_tracking_soft_kinetic",
+      "status": "passed",
+      "duration_seconds": 4.270067425
+    },
+    {
+      "motion_id": "phrase_apple_clean_25_opacity_soft_reveal",
+      "status": "passed",
+      "duration_seconds": 4.168648541
+    },
+    {
+      "motion_id": "phrase_apple_clean_26_opacity_depth_push",
+      "status": "passed",
+      "duration_seconds": 3.882563182
+    },
+    {
+      "motion_id": "phrase_apple_clean_27_opacity_parallax",
+      "status": "passed",
+      "duration_seconds": 4.112243979
+    },
+    {
+      "motion_id": "phrase_apple_clean_28_opacity_cinematic",
+      "status": "passed",
+      "duration_seconds": 4.490765067
+    },
+    {
+      "motion_id": "phrase_apple_clean_29_opacity_hero_settle",
+      "status": "passed",
+      "duration_seconds": 4.438120391
+    },
+    {
+      "motion_id": "phrase_apple_clean_30_opacity_clean_apple",
+      "status": "passed",
+      "duration_seconds": 4.302835498
+    },
+    {
+      "motion_id": "phrase_highlight_archive_yellow",
+      "status": "passed",
+      "duration_seconds": 4.427746153
+    },
+    {
+      "motion_id": "phrase_highlight_document_scan",
+      "status": "passed",
+      "duration_seconds": 3.926972756
+    },
+    {
+      "motion_id": "phrase_highlight_evidence_red",
+      "status": "passed",
+      "duration_seconds": 3.385802558
+    },
+    {
+      "motion_id": "phrase_highlight_phrase_focus",
+      "status": "passed",
+      "duration_seconds": 4.648967109
+    },
+    {
+      "motion_id": "phrase_highlight_soft_marker",
+      "status": "passed",
+      "duration_seconds": 4.149285468
+    },
+    {
+      "motion_id": "pixel_grid_alpha_matrix",
+      "status": "passed",
+      "duration_seconds": 4.495274376
+    },
+    {
+      "motion_id": "precision_spring_up",
+      "status": "passed",
+      "duration_seconds": 3.466872231
+    },
+    {
+      "motion_id": "precision_tracking_lock",
+      "status": "passed",
+      "duration_seconds": 4.02401633
+    },
+    {
+      "motion_id": "precision_word_stagger",
+      "status": "passed",
+      "duration_seconds": 3.967600975
+    },
+    {
+      "motion_id": "premium_soft_reveal",
+      "status": "passed",
+      "duration_seconds": 3.8817135179999998
+    },
+    {
+      "motion_id": "pulse",
+      "status": "passed",
+      "duration_seconds": 3.116565864
+    },
+    {
+      "motion_id": "pulse_emphasis_beat",
+      "status": "passed",
+      "duration_seconds": 3.867221687
+    },
+    {
+      "motion_id": "quiet_hero_settle",
+      "status": "passed",
+      "duration_seconds": 4.282369053
+    },
+    {
+      "motion_id": "reveal_from_bottom",
+      "status": "passed",
+      "duration_seconds": 3.833675908
+    },
+    {
+      "motion_id": "risograph_offset_print",
+      "status": "passed",
+      "duration_seconds": 4.486210275
+    },
+    {
+      "motion_id": "scale_drop",
+      "status": "passed",
+      "duration_seconds": 3.649841967
+    },
+    {
+      "motion_id": "scale_in",
+      "status": "passed",
+      "duration_seconds": 3.541490872
+    },
+    {
+      "motion_id": "scale_out",
+      "status": "passed",
+      "duration_seconds": 3.60755399
+    },
+    {
+      "motion_id": "shake",
+      "status": "passed",
+      "duration_seconds": 3.6551013
+    },
+    {
+      "motion_id": "short_phrase_burst",
+      "status": "passed",
+      "duration_seconds": 4.474267007
+    },
+    {
+      "motion_id": "short_phrase_editorial_claude_terminal_focus",
+      "status": "passed",
+      "duration_seconds": 5.010225215
+    },
+    {
+      "motion_id": "short_phrase_editorial_contrast_sweep",
+      "status": "passed",
+      "duration_seconds": 4.872821844
+    },
+    {
+      "motion_id": "short_phrase_editorial_focus_resolve",
+      "status": "passed",
+      "duration_seconds": 4.065428505
+    },
+    {
+      "motion_id": "short_phrase_product_chromatic_fringe_title",
+      "status": "passed",
+      "duration_seconds": 4.005583161
+    },
+    {
+      "motion_id": "short_phrase_product_kinetic_center_build",
+      "status": "passed",
+      "duration_seconds": 3.6884646290000003
+    },
+    {
+      "motion_id": "short_phrase_product_per_word_rise",
+      "status": "passed",
+      "duration_seconds": 3.552730933
+    },
+    {
+      "motion_id": "short_phrase_product_perspective_marquee",
+      "status": "passed",
+      "duration_seconds": 3.597857629
+    },
+    {
+      "motion_id": "short_phrase_product_scroll_reveal",
+      "status": "passed",
+      "duration_seconds": 3.565504979
+    },
+    {
+      "motion_id": "short_phrase_product_strikethrough_replace",
+      "status": "passed",
+      "duration_seconds": 3.9165603239999998
+    },
+    {
+      "motion_id": "short_phrase_product_tracking_focus",
+      "status": "passed",
+      "duration_seconds": 2.949169378
+    },
+    {
+      "motion_id": "short_phrase_product_word_stack",
+      "status": "passed",
+      "duration_seconds": 3.198797117
+    },
+    {
+      "motion_id": "short_phrase_shape_phrase_wipe",
+      "status": "passed",
+      "duration_seconds": 3.807218599
+    },
+    {
+      "motion_id": "short_phrase_web_aperture_scan",
+      "status": "passed",
+      "duration_seconds": 3.373021852
+    },
+    {
+      "motion_id": "short_phrase_web_card_stack",
+      "status": "passed",
+      "duration_seconds": 3.361361106
+    },
+    {
+      "motion_id": "short_phrase_web_circle_wipe",
+      "status": "passed",
+      "duration_seconds": 3.226214797
+    },
+    {
+      "motion_id": "short_phrase_web_count_to_twelve",
+      "status": "passed",
+      "duration_seconds": 3.182798992
+    },
+    {
+      "motion_id": "short_phrase_web_curtain_reveal",
+      "status": "passed",
+      "duration_seconds": 3.203860907
+    },
+    {
+      "motion_id": "short_phrase_web_diagonal_cut",
+      "status": "passed",
+      "duration_seconds": 3.335113925
+    },
+    {
+      "motion_id": "short_phrase_web_end_card",
+      "status": "passed",
+      "duration_seconds": 3.178120888
+    },
+    {
+      "motion_id": "short_phrase_web_geometric_depth_push",
+      "status": "passed",
+      "duration_seconds": 3.9941631429999997
+    },
+    {
+      "motion_id": "short_phrase_web_geometric_pitch_lift",
+      "status": "passed",
+      "duration_seconds": 3.812309489
+    },
+    {
+      "motion_id": "short_phrase_web_geometric_pow_scale",
+      "status": "passed",
+      "duration_seconds": 3.278501316
+    },
+    {
+      "motion_id": "short_phrase_web_geometric_yaw_open",
+      "status": "passed",
+      "duration_seconds": 3.790985858
+    },
+    {
+      "motion_id": "short_phrase_web_glow_pulse",
+      "status": "passed",
+      "duration_seconds": 3.161542981
+    },
+    {
+      "motion_id": "short_phrase_web_grid_rhythm",
+      "status": "passed",
+      "duration_seconds": 2.990758043
+    },
+    {
+      "motion_id": "short_phrase_web_halftone_dissolve",
+      "status": "passed",
+      "duration_seconds": 3.362013448
+    },
+    {
+      "motion_id": "short_phrase_web_highlight_emphasis_settle",
+      "status": "passed",
+      "duration_seconds": 3.5712015900000003
+    },
+    {
+      "motion_id": "short_phrase_web_highlight_marker_fill",
+      "status": "passed",
+      "duration_seconds": 3.83593809
+    },
+    {
+      "motion_id": "short_phrase_web_highlight_word_band",
+      "status": "passed",
+      "duration_seconds": 3.574684079
+    },
+    {
+      "motion_id": "short_phrase_web_ink_bloom",
+      "status": "passed",
+      "duration_seconds": 3.575749837
+    },
+    {
+      "motion_id": "short_phrase_web_kinetic_split",
+      "status": "passed",
+      "duration_seconds": 4.121964943
+    },
+    {
+      "motion_id": "short_phrase_web_marquee_sweep",
+      "status": "passed",
+      "duration_seconds": 3.530740894
+    },
+    {
+      "motion_id": "short_phrase_web_parallax_depth",
+      "status": "passed",
+      "duration_seconds": 3.7306394750000003
+    },
+    {
+      "motion_id": "short_phrase_web_serif_emphasis",
+      "status": "passed",
+      "duration_seconds": 3.932714989
+    },
+    {
+      "motion_id": "short_phrase_web_slice_glitch",
+      "status": "passed",
+      "duration_seconds": 3.579283841
+    },
+    {
+      "motion_id": "short_phrase_web_split_flap",
+      "status": "passed",
+      "duration_seconds": 3.174358695
+    },
+    {
+      "motion_id": "short_phrase_web_staggered_manifesto",
+      "status": "passed",
+      "duration_seconds": 2.809269624
+    },
+    {
+      "motion_id": "short_phrase_web_tilt_snap",
+      "status": "passed",
+      "duration_seconds": 3.1788082109999998
+    },
+    {
+      "motion_id": "short_phrase_web_typewriter_carriage",
+      "status": "passed",
+      "duration_seconds": 3.77826598
+    },
+    {
+      "motion_id": "short_phrase_web_typewriter_line_feed",
+      "status": "passed",
+      "duration_seconds": 3.669238987
+    },
+    {
+      "motion_id": "short_phrase_web_typewriter_staccato",
+      "status": "passed",
+      "duration_seconds": 3.516666873
+    },
+    {
+      "motion_id": "short_phrase_web_word_slot",
+      "status": "passed",
+      "duration_seconds": 2.901769423
+    },
+    {
+      "motion_id": "shutter_blade_reveal",
+      "status": "passed",
+      "duration_seconds": 3.091566621
+    },
+    {
+      "motion_id": "slide_down",
+      "status": "passed",
+      "duration_seconds": 3.068967309
+    },
+    {
+      "motion_id": "slide_from_right",
+      "status": "passed",
+      "duration_seconds": 3.056595305
+    },
+    {
+      "motion_id": "slide_in",
+      "status": "passed",
+      "duration_seconds": 3.293345918
+    },
+    {
+      "motion_id": "slide_left",
+      "status": "passed",
+      "duration_seconds": 3.335590674
+    },
+    {
+      "motion_id": "slide_right",
+      "status": "passed",
+      "duration_seconds": 3.5437998090000002
+    },
+    {
+      "motion_id": "slide_up",
+      "status": "passed",
+      "duration_seconds": 5.650349848
+    },
+    {
+      "motion_id": "soft_clay_press",
+      "status": "passed",
+      "duration_seconds": 4.251324282
+    },
+    {
+      "motion_id": "soft_edge_spotlight_dissolve",
+      "status": "passed",
+      "duration_seconds": 3.999936497
+    },
+    {
+      "motion_id": "soft_kinetic_rise",
+      "status": "passed",
+      "duration_seconds": 3.24101338
+    },
+    {
+      "motion_id": "soft_pop",
+      "status": "passed",
+      "duration_seconds": 4.240665909
+    },
+    {
+      "motion_id": "soft_scale_reveal",
+      "status": "passed",
+      "duration_seconds": 3.577269979
+    },
+    {
+      "motion_id": "spectrum_shimmer_wave",
+      "status": "passed",
+      "duration_seconds": 3.532651618
+    },
+    {
+      "motion_id": "spotlight_iris_open",
+      "status": "passed",
+      "duration_seconds": 3.270416779
+    },
+    {
+      "motion_id": "staggered_char_float",
+      "status": "passed",
+      "duration_seconds": 3.304383867
+    },
+    {
+      "motion_id": "text_3d_camera_push",
+      "status": "passed",
+      "duration_seconds": 2.886122385
+    },
+    {
+      "motion_id": "text_3d_double_axis_reveal",
+      "status": "passed",
+      "duration_seconds": 2.928286118
+    },
+    {
+      "motion_id": "text_3d_orbit_lock",
+      "status": "passed",
+      "duration_seconds": 2.869724082
+    },
+    {
+      "motion_id": "text_3d_perspective_drop",
+      "status": "passed",
+      "duration_seconds": 3.218365685
+    },
+    {
+      "motion_id": "text_3d_pitch_lift",
+      "status": "passed",
+      "duration_seconds": 3.406974258
+    },
+    {
+      "motion_id": "text_3d_roll_depth",
+      "status": "passed",
+      "duration_seconds": 3.483265471
+    },
+    {
+      "motion_id": "text_3d_tilt_rise",
+      "status": "passed",
+      "duration_seconds": 3.405384685
+    },
+    {
+      "motion_id": "text_3d_word_cascade",
+      "status": "passed",
+      "duration_seconds": 3.412698596
+    },
+    {
+      "motion_id": "text_3d_yaw_flip_in",
+      "status": "passed",
+      "duration_seconds": 3.267193236
+    },
+    {
+      "motion_id": "text_3d_yaw_sweep",
+      "status": "passed",
+      "duration_seconds": 3.938785603
+    },
+    {
+      "motion_id": "text_depth_in",
+      "status": "passed",
+      "duration_seconds": 3.420325108
+    },
+    {
+      "motion_id": "text_fade_up",
+      "status": "passed",
+      "duration_seconds": 3.072750143
+    },
+    {
+      "motion_id": "text_scale_punch",
+      "status": "passed",
+      "duration_seconds": 3.04981303
+    },
+    {
+      "motion_id": "text_word_rise",
+      "status": "passed",
+      "duration_seconds": 3.152809127
+    },
+    {
+      "motion_id": "text_word_stagger",
+      "status": "passed",
+      "duration_seconds": 3.110185403
+    },
+    {
+      "motion_id": "text_yaw_in",
+      "status": "passed",
+      "duration_seconds": 3.485137802
+    },
+    {
+      "motion_id": "trump_entity_text_01",
+      "status": "passed",
+      "duration_seconds": 3.232274877
+    },
+    {
+      "motion_id": "trump_entity_text_02",
+      "status": "passed",
+      "duration_seconds": 2.989512981
+    },
+    {
+      "motion_id": "trump_entity_text_03",
+      "status": "passed",
+      "duration_seconds": 2.881371102
+    },
+    {
+      "motion_id": "trump_entity_text_04",
+      "status": "passed",
+      "duration_seconds": 2.958423981
+    },
+    {
+      "motion_id": "trump_entity_text_05",
+      "status": "passed",
+      "duration_seconds": 3.241847033
+    },
+    {
+      "motion_id": "trump_entity_text_06",
+      "status": "passed",
+      "duration_seconds": 3.16158029
+    },
+    {
+      "motion_id": "trump_entity_text_07",
+      "status": "passed",
+      "duration_seconds": 3.12436041
+    },
+    {
+      "motion_id": "trump_entity_text_08",
+      "status": "passed",
+      "duration_seconds": 3.211100572
+    },
+    {
+      "motion_id": "trump_entity_text_09",
+      "status": "passed",
+      "duration_seconds": 3.223835329
+    },
+    {
+      "motion_id": "trump_entity_text_10",
+      "status": "passed",
+      "duration_seconds": 3.345498717
+    },
+    {
+      "motion_id": "trump_entity_text_11",
+      "status": "passed",
+      "duration_seconds": 3.577679829
+    },
+    {
+      "motion_id": "trump_entity_text_12",
+      "status": "passed",
+      "duration_seconds": 3.881139858
+    },
+    {
+      "motion_id": "trump_entity_text_13",
+      "status": "passed",
+      "duration_seconds": 3.1621114710000002
+    },
+    {
+      "motion_id": "trump_entity_text_14",
+      "status": "passed",
+      "duration_seconds": 2.898053828
+    },
+    {
+      "motion_id": "trump_entity_text_15",
+      "status": "passed",
+      "duration_seconds": 3.166876798
+    },
+    {
+      "motion_id": "typewriter3d_camera_rise_long",
+      "status": "passed",
+      "duration_seconds": 3.670240971
+    },
+    {
+      "motion_id": "typewriter3d_camera_whip_short",
+      "status": "passed",
+      "duration_seconds": 2.718185559
+    },
+    {
+      "motion_id": "typewriter3d_card_swing_long",
+      "status": "passed",
+      "duration_seconds": 3.32007943
+    },
+    {
+      "motion_id": "typewriter3d_depth_push_long",
+      "status": "passed",
+      "duration_seconds": 3.590823701
+    },
+    {
+      "motion_id": "typewriter3d_dolly_settle_long",
+      "status": "passed",
+      "duration_seconds": 3.584584989
+    },
+    {
+      "motion_id": "typewriter3d_hero_pull_short",
+      "status": "passed",
+      "duration_seconds": 2.86711308
+    },
+    {
+      "motion_id": "typewriter3d_iso_slide_long",
+      "status": "passed",
+      "duration_seconds": 3.36377055
+    },
+    {
+      "motion_id": "typewriter3d_orbit_short",
+      "status": "passed",
+      "duration_seconds": 3.005791165
+    },
+    {
+      "motion_id": "typewriter3d_parallax_split_short",
+      "status": "passed",
+      "duration_seconds": 2.716123632
+    },
+    {
+      "motion_id": "typewriter3d_pitch_lift_short",
+      "status": "passed",
+      "duration_seconds": 2.9231266959999997
+    },
+    {
+      "motion_id": "typewriter3d_roll_settle_short",
+      "status": "passed",
+      "duration_seconds": 3.692878118
+    },
+    {
+      "motion_id": "typewriter3d_spin_in_long",
+      "status": "passed",
+      "duration_seconds": 4.346834565
+    },
+    {
+      "motion_id": "typewriter3d_yaw_flip_short",
+      "status": "passed",
+      "duration_seconds": 3.8280308180000002
+    },
+    {
+      "motion_id": "typewriter3d_z_bounce_short",
+      "status": "passed",
+      "duration_seconds": 3.569969737
+    },
+    {
+      "motion_id": "typewriter_breath_long",
+      "status": "passed",
+      "duration_seconds": 3.707415247
+    },
+    {
+      "motion_id": "typewriter_editorial_line_long",
+      "status": "passed",
+      "duration_seconds": 3.314332484
+    },
+    {
+      "motion_id": "typewriter_glyph_drift_short",
+      "status": "passed",
+      "duration_seconds": 2.7042067149999998
+    },
+    {
+      "motion_id": "typewriter_glyph_square_short",
+      "status": "passed",
+      "duration_seconds": 2.961462474
+    },
+    {
+      "motion_id": "typewriter_glyph_wrap_long",
+      "status": "passed",
+      "duration_seconds": 3.304252618
+    },
+    {
+      "motion_id": "typewriter_impact_push_short",
+      "status": "passed",
+      "duration_seconds": 2.717279046
+    },
+    {
+      "motion_id": "typewriter_rapid_fire_short",
+      "status": "passed",
+      "duration_seconds": 2.637244398
+    },
+    {
+      "motion_id": "typewriter_slow_type_short",
+      "status": "passed",
+      "duration_seconds": 2.947211973
+    },
+    {
+      "motion_id": "typewriter_soft_edge_long",
+      "status": "passed",
+      "duration_seconds": 3.774526088
+    },
+    {
+      "motion_id": "typewriter_soft_glide_short",
+      "status": "passed",
+      "duration_seconds": 2.854191789
+    },
+    {
+      "motion_id": "typewriter_staccato_short",
+      "status": "passed",
+      "duration_seconds": 2.8751849910000002
+    },
+    {
+      "motion_id": "typewriter_terminal_block_long",
+      "status": "passed",
+      "duration_seconds": 3.086549076
+    },
+    {
+      "motion_id": "typewriter_word_burst_short",
+      "status": "passed",
+      "duration_seconds": 2.9344570340000002
+    },
+    {
+      "motion_id": "typewriter_word_lift_short",
+      "status": "passed",
+      "duration_seconds": 2.590933043
+    },
+    {
+      "motion_id": "typewriter_word_step_short",
+      "status": "passed",
+      "duration_seconds": 2.716729462
+    },
+    {
+      "motion_id": "underline_swipe_bold",
+      "status": "passed",
+      "duration_seconds": 3.594109196
+    },
+    {
+      "motion_id": "velocity_inertia_snap",
+      "status": "passed",
+      "duration_seconds": 3.826833576
+    },
+    {
+      "motion_id": "vertical_reel_snap",
+      "status": "passed",
+      "duration_seconds": 3.468123688
+    },
+    {
+      "motion_id": "vertical_rolling_counter",
+      "status": "passed",
+      "duration_seconds": 3.698575808
+    },
+    {
+      "motion_id": "weightless_float_settle",
+      "status": "passed",
+      "duration_seconds": 3.063537353
+    }
+  ]
+}
