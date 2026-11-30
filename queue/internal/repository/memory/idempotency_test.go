@@ -61,8 +61,8 @@ func TestSubmitRejectsReusedIdempotencyKey(t *testing.T) {
 		t.Fatalf("first submit: %v", err)
 	}
 	err := repo.Submit(ctx, model.Job{ID: "job-second", IdempotencyKey: "run-1/chunk-0", RenderPlan: []byte(`{"n":2}`)})
-	if !errors.Is(err, repository.ErrJobExists) {
-		t.Fatalf("reused key: want ErrJobExists, got %v", err)
+	if !errors.Is(err, repository.ErrIdempotencyConflict) {
+		t.Fatalf("reused key: want ErrIdempotencyConflict, got %v", err)
 	}
 	if _, err := repo.Get(ctx, "job-second"); !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("conflicting submit must not be stored, got %v", err)
@@ -89,8 +89,8 @@ func TestSubmitBatchRejectsReusedKeyAtomically(t *testing.T) {
 			FrameRange:     &model.FrameRange{Start: 0, End: 120},
 			IdempotencyKey: "run-2/chunk-0", RenderPlan: []byte(`{"n":3}`)},
 	})
-	if !errors.Is(err, repository.ErrJobExists) {
-		t.Fatalf("batch reusing a stored key: want ErrJobExists, got %v", err)
+	if !errors.Is(err, repository.ErrIdempotencyConflict) {
+		t.Fatalf("batch reusing a stored key: want ErrIdempotencyConflict, got %v", err)
 	}
 	for _, id := range []string{"anchor", "anchor-chunk-0"} {
 		if _, getErr := repo.Get(ctx, id); !errors.Is(getErr, repository.ErrNotFound) {

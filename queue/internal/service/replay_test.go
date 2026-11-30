@@ -42,8 +42,8 @@ func TestDuplicateSubmitSameIDDifferentPayload(t *testing.T) {
 		t.Fatalf("first submit: %v", err)
 	}
 	err := svc.Submit(ctx, replayJob("j1", "", string(planB)))
-	if !errors.Is(err, client.ErrJobExists) {
-		t.Fatalf("duplicate submit with different payload: want ErrJobExists, got %v", err)
+	if !errors.Is(err, client.ErrJobIDConflict) || errors.Is(err, client.ErrJobExists) {
+		t.Fatalf("duplicate submit with different payload: want ErrJobIDConflict only, got %v", err)
 	}
 
 	canonical, getErr := svc.Get(ctx, "j1")

@@ -31,6 +31,9 @@ var ErrNotFound = errors.New("job not found")
 // it.
 var ErrJobExists = client.ErrJobExists
 
+// ErrJobIDConflict means an ID is already bound to a different request.
+var ErrJobIDConflict = client.ErrJobIDConflict
+
 // ErrIdempotencyConflict means a caller reused an idempotency key for a
 // different immutable request. It is distinct from a valid replay and is
 // decided by the repository while resolving the unique-key collision.

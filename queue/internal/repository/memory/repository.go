@@ -341,7 +341,7 @@ func (s *Repository) SubmitIdempotent(_ context.Context, job model.Job) (*model.
 		return s.jobCopyWithArtifactLocked(canonical), false, nil
 	}
 	if _, exists := s.jobs[job.ID]; exists {
-		return nil, false, fmt.Errorf("%w: job %s", repository.ErrJobExists, job.ID)
+		return nil, false, fmt.Errorf("%w: %s", repository.ErrJobIDConflict, job.ID)
 	}
 	now := time.Now()
 	if err := model.ValidateChunk(job); err != nil {
@@ -365,12 +365,12 @@ func (s *Repository) Submit(_ context.Context, job model.Job) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, exists := s.jobs[job.ID]; exists {
-		return fmt.Errorf("%w: job %s", repository.ErrJobExists, job.ID)
+		return fmt.Errorf("%w: %s", repository.ErrJobIDConflict, job.ID)
 	}
 	// Mirror the postgres unique index: a non-empty key identifies ONE
 	// logical job, so reusing it is a conflict even outside SubmitIdempotent.
 	if id, ok := s.idemKeyLocked(job.IdempotencyKey); ok {
-		return fmt.Errorf("%w: idempotency key %q is already used by job %s", repository.ErrJobExists, job.IdempotencyKey, id)
+		return fmt.Errorf("%w: idempotency key %q is already used by job %s", repository.ErrIdempotencyConflict, job.IdempotencyKey, id)
 	}
 	now := time.Now()
 	if err := model.ValidateChunk(job); err != nil {
@@ -392,7 +392,7 @@ func (s *Repository) SubmitBatch(_ context.Context, jobs []model.Job) error {
 	defer s.mu.Unlock()
 	for _, job := range jobs {
 		if _, ok := s.jobs[job.ID]; ok {
-			return fmt.Errorf("%w: job %s", repository.ErrJobExists, job.ID)
+			return fmt.Errorf("%w: %s", repository.ErrJobIDConflict, job.ID)
 		}
 	}
 	// Idempotency keys are checked against the whole store BEFORE the first
@@ -401,7 +401,7 @@ func (s *Repository) SubmitBatch(_ context.Context, jobs []model.Job) error {
 	// on its unique index.
 	for _, job := range jobs {
 		if id, ok := s.idemKeyLocked(job.IdempotencyKey); ok {
-			return fmt.Errorf("%w: idempotency key %q is already used by job %s", repository.ErrJobExists, job.IdempotencyKey, id)
+			return fmt.Errorf("%w: idempotency key %q is already used by job %s", repository.ErrIdempotencyConflict, job.IdempotencyKey, id)
 		}
 	}
 	now := time.Now()

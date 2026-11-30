@@ -37,9 +37,12 @@ var ErrJobExists = errors.New("identical job request already exists")
 // immutable request.
 var ErrIdempotencyConflict = errors.New("idempotency key reused for a different request")
 
-// ErrDuplicateJobID means an operational ID exists but the queue could not
-// prove that the incoming request is its exact replay.
-var ErrDuplicateJobID = errors.New("job ID already exists with an unverified request")
+// ErrJobIDConflict means an operational ID already belongs to a different
+// request. It is never an idempotent replay.
+var ErrJobIDConflict = errors.New("job ID already exists with a different request")
+
+// ErrDuplicateJobID is the compatibility name for ErrJobIDConflict.
+var ErrDuplicateJobID = ErrJobIDConflict
 
 // ErrNotFound is returned by Get when the job does not exist.
 var ErrNotFound = errors.New("job not found")

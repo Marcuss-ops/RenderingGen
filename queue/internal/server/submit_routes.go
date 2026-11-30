@@ -51,7 +51,7 @@ func (s *Server) submitBatch(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := s.svc.SubmitBatchIdempotent(r.Context(), req.Jobs)
 	if err != nil {
-		if errors.Is(err, repository.ErrJobExists) {
+		if errors.Is(err, repository.ErrJobIDConflict) {
 			http.Error(w, "job_id_conflict: "+err.Error(), http.StatusConflict)
 			return
 		}
@@ -101,7 +101,7 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		// Duplicate IDs and mismatched idempotency replays are conflicts. A
 		// transient storage failure must never be reported as 409: producers
 		// could otherwise mistake an outage for a completed replay.
-		if errors.Is(err, repository.ErrJobExists) {
+		if errors.Is(err, repository.ErrJobIDConflict) {
 			http.Error(w, "job_id_conflict: "+err.Error(), http.StatusConflict)
 			return
 		}

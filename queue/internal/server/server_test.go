@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,6 +131,11 @@ func TestSubmitDuplicateIDIsConflict(t *testing.T) {
 	resp := post(t, ts.URL+"/jobs", body)
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("duplicate submit: want 409, got %d", resp.StatusCode)
+	}
+	message, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(message), "identical job request already exists") {
+		t.Fatalf("409 incorrectly describes a conflict as an exact replay: %s", message)
 	}
 }
 

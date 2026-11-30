@@ -267,7 +267,7 @@ func (r *Repository) insertJobRowOnly(ctx context.Context, tx *sql.Tx, job model
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("%w: job %s", repository.ErrJobExists, job.ID)
+		return fmt.Errorf("%w: %s", repository.ErrJobIDConflict, job.ID)
 	}
 	return nil
 }
@@ -282,7 +282,7 @@ var idempotencyKeyIndexes = map[string]struct{}{
 }
 
 // mapJobInsertError maps the idempotency-key unique violation to the same
-// ErrJobExists sentinel the in-memory backend returns, so a duplicate logical
+// ErrIdempotencyConflict sentinel the in-memory backend returns, so a duplicate logical
 // submit is a conflict on every backend instead of a driver-specific failure.
 // ON CONFLICT (id) DO NOTHING already makes a duplicate id explicit; the key
 // conflict is the only other uniqueness rule on this INSERT.
@@ -290,7 +290,7 @@ func mapJobInsertError(err error, jobID string) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		if _, ok := idempotencyKeyIndexes[pgErr.ConstraintName]; ok {
-			return fmt.Errorf("%w: job %s reuses an existing idempotency key", repository.ErrJobExists, jobID)
+			return fmt.Errorf("%w: job %s reuses an existing idempotency key", repository.ErrIdempotencyConflict, jobID)
 		}
 	}
 	return err
@@ -365,11 +365,11 @@ func (r *Repository) SubmitBatchIdempotent(ctx context.Context, jobs []model.Job
 	}
 	if err := r.SubmitBatch(ctx, jobs); err == nil {
 		return true, nil
-	} else if !errors.Is(err, repository.ErrJobExists) && !errors.Is(err, repository.ErrIdempotencyConflict) {
+	} else if !errors.Is(err, repository.ErrJobIDConflict) && !errors.Is(err, repository.ErrIdempotencyConflict) {
 		return false, err
 	} else {
 		submitErr := err
-		if !errors.Is(submitErr, repository.ErrJobExists) && !errors.Is(submitErr, repository.ErrIdempotencyConflict) {
+		if !errors.Is(submitErr, repository.ErrJobIDConflict) && !errors.Is(submitErr, repository.ErrIdempotencyConflict) {
 			return false, submitErr
 		}
 		matches, verifyErr := r.batchRequestMatches(ctx, jobs)
@@ -519,7 +519,7 @@ func (r *Repository) SubmitIdempotent(ctx context.Context, job model.Job) (*mode
 // conflict (ON CONFLICT (id) DO NOTHING) or a PostgreSQL unique violation on an
 // idempotency-key index. Any other error is the caller's answer, not a race.
 func isSubmitConflict(err error) bool {
-	if errors.Is(err, repository.ErrJobExists) {
+	if errors.Is(err, repository.ErrJobIDConflict) || errors.Is(err, repository.ErrIdempotencyConflict) {
 		return true
 	}
 	var pgErr *pgconn.PgError

@@ -16,8 +16,8 @@ import (
 // TestIsSubmitConflictClassification pins which failures SubmitIdempotent is
 // allowed to reinterpret as "another submitter won the key race".
 func TestIsSubmitConflictClassification(t *testing.T) {
-	if !isSubmitConflict(fmt.Errorf("insert: %w", repository.ErrJobExists)) {
-		t.Fatal("ErrJobExists must be retryable as a duplicate-id conflict")
+	if !isSubmitConflict(fmt.Errorf("insert: %w", repository.ErrJobIDConflict)) {
+		t.Fatal("ErrJobIDConflict must be retryable as a duplicate-id conflict")
 	}
 	if !isSubmitConflict(&pgconn.PgError{Code: "23505", ConstraintName: "render_jobs_idempotency_key_unique"}) {
 		t.Fatal("a unique violation on the idempotency index must be retryable")

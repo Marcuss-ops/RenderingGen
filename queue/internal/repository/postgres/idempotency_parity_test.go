@@ -91,8 +91,8 @@ func TestIdempotencyParityBetweenBackends(t *testing.T) {
 					t.Fatalf("seed submit: %v", err)
 				}
 				err := backend.repo.Submit(ctx, model.Job{ID: backend.name + "-key-conflict", IdempotencyKey: key, RenderPlan: []byte(plan)})
-				if !errors.Is(err, repository.ErrJobExists) {
-					t.Fatalf("reused key: want ErrJobExists, got %v", err)
+				if !errors.Is(err, repository.ErrIdempotencyConflict) {
+					t.Fatalf("reused key: want ErrIdempotencyConflict, got %v", err)
 				}
 				if _, getErr := backend.repo.Get(ctx, backend.name+"-key-conflict"); !errors.Is(getErr, repository.ErrNotFound) {
 					t.Fatalf("conflicting submit was stored: %v", getErr)
@@ -116,8 +116,8 @@ func TestIdempotencyParityBetweenBackends(t *testing.T) {
 					{ID: childID, ParentJobID: anchorID, ChunkIndex: 0,
 						FrameRange: &model.FrameRange{Start: 0, End: 120}, IdempotencyKey: key, RenderPlan: []byte(plan)},
 				})
-				if !errors.Is(err, repository.ErrJobExists) {
-					t.Fatalf("batch reusing a stored key: want ErrJobExists, got %v", err)
+				if !errors.Is(err, repository.ErrIdempotencyConflict) {
+					t.Fatalf("batch reusing a stored key: want ErrIdempotencyConflict, got %v", err)
 				}
 				for _, id := range []string{anchorID, childID} {
 					if _, getErr := backend.repo.Get(ctx, id); !errors.Is(getErr, repository.ErrNotFound) {
@@ -153,8 +153,8 @@ func TestIdempotencyParityBetweenBackends(t *testing.T) {
 				_, created, err := idempotentRepository(t, backend.repo).SubmitIdempotent(ctx, model.Job{
 					ID: id, IdempotencyKey: "same-id-b/" + backend.name, RenderPlan: []byte(plan),
 				})
-				if !errors.Is(err, repository.ErrJobExists) {
-					t.Fatalf("same id/different key: want ErrJobExists, got %v", err)
+				if !errors.Is(err, repository.ErrJobIDConflict) {
+					t.Fatalf("same id/different key: want ErrJobIDConflict, got %v", err)
 				}
 				if created {
 					t.Fatal("conflicting identity was reported as created")
