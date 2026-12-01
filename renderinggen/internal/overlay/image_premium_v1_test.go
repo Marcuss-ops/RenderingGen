@@ -128,6 +128,53 @@ func TestImagePremiumV1EveryRecipeLowersToNativeV3(t *testing.T) {
 	}
 }
 
+func TestPremiumShapeComponentsUseCanvasCoordinatesForImageParents(t *testing.T) {
+	for _, id := range []string{
+		"web_rect_focus_expand", "image_card_flip_soft", "image_parallax_frame", "brush_cross_out",
+	} {
+		t.Run(id, func(t *testing.T) {
+			raw := strings.ReplaceAll(string(premiumImagePlan(id, `,"params":{"position_x":0,"position_y":0}`)), `"width":1280,"height":720`, `"width":1920,"height":1080`)
+			result, err := CompileSemantic([]byte(raw))
+			if err != nil {
+				t.Fatalf("compile %s: %v", id, err)
+			}
+			images := make(map[string]Layer)
+			for _, layer := range result.Plan.Layers {
+				if layer.Type == "image" {
+					images[layer.ID] = layer
+				}
+			}
+			checked := 0
+			for _, layer := range result.Plan.Layers {
+				if layer.PremiumParentImageID == "" || layer.PremiumCanvasSize || layer.PremiumAbsolutePosition {
+					continue
+				}
+				if layer.Type != "shape" && layer.Type != "color" {
+					continue
+				}
+				checked++
+				parent, ok := images[layer.PremiumParentImageID]
+				if !ok || len(parent.Position) < 2 || len(layer.Position) < 2 {
+					t.Errorf("component %q or parent image %q has no position", layer.ID, layer.PremiumParentImageID)
+					continue
+				}
+				wantX := float64(result.Plan.Canvas.Width)/2 + parent.Position[0]
+				wantY := float64(result.Plan.Canvas.Height)/2 + parent.Position[1]
+				if len(layer.PremiumPositionOffset) == 2 {
+					wantX += layer.PremiumPositionOffset[0]
+					wantY += layer.PremiumPositionOffset[1]
+				}
+				if layer.Position[0] != wantX || layer.Position[1] != wantY {
+					t.Errorf("component %q position = %v, want canvas-relative position [%v %v]", layer.ID, layer.Position, wantX, wantY)
+				}
+			}
+			if checked == 0 {
+				t.Fatalf("%s produced no positioned shape components", id)
+			}
+		})
+	}
+}
+
 func requiresPremium3D(id string) bool {
 	switch id {
 	case "image_glow_depth_in", "image_soft_yaw_glow", "image_tilt_frame_in", "image_depth_float", "image_parallax_frame", "image_roll_depth_in", "image_card_flip_soft", "image_spotlight_focus", "image_stack_focus":

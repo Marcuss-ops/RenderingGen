@@ -278,12 +278,15 @@ func normalizedPremiumComponents(src *semanticPlan, image Layer, layers []Layer)
 			layer.Size = []float64{float64(src.Width), float64(src.Height)}
 			continue
 		}
+		if layer.PremiumSyncTransform {
+			SyncPremiumComponentTransform(&image, layer)
+		}
 		if len(layer.Position) < 2 {
 			layer.Position = []float64{0, 0}
 		}
 		if !layer.PremiumAbsolutePosition && len(image.Position) >= 2 {
-			layer.Position[0] = image.Position[0]
-			layer.Position[1] = image.Position[1]
+			layer.Position[0] = float64(src.Width)/2 + image.Position[0]
+			layer.Position[1] = float64(src.Height)/2 + image.Position[1]
 			if len(layer.PremiumPositionOffset) == 2 {
 				layer.Position[0] += layer.PremiumPositionOffset[0]
 				layer.Position[1] += layer.PremiumPositionOffset[1]
@@ -303,9 +306,6 @@ func normalizedPremiumComponents(src *semanticPlan, image Layer, layers []Layer)
 			if layer.PremiumShapeKind == "rounded_rect" {
 				layer.Shape.Radius = radius
 			}
-		}
-		if layer.PremiumSyncTransform {
-			SyncPremiumComponentTransform(&image, layer)
 		}
 		if layer.PremiumZOffset != 0 && !layer.PremiumSyncTransform {
 			layer.Enable3D = true

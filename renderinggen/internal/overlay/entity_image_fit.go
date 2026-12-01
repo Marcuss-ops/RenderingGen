@@ -93,20 +93,23 @@ func syncPremiumComponentsToFittedImage(plan *Plan, image *Layer) {
 			component.Position = []float64{0, 0}
 			continue
 		}
+		if component.PremiumSyncTransform {
+			SyncPremiumComponentTransform(image, component)
+		}
 		if len(component.PremiumSizeScale) == 2 {
 			component.Size = []float64{image.Size[0] * component.PremiumSizeScale[0], image.Size[1] * component.PremiumSizeScale[1]}
 		} else if len(component.PremiumParentSize) == 2 {
 			component.Size = append([]float64(nil), component.PremiumParentSize...)
 		}
 		if len(image.Position) >= 2 {
-			component.Position = []float64{image.Position[0], image.Position[1]}
+			component.Position = []float64{
+				float64(plan.Canvas.Width)/2 + image.Position[0],
+				float64(plan.Canvas.Height)/2 + image.Position[1],
+			}
 			if len(component.PremiumPositionOffset) == 2 {
 				component.Position[0] += component.PremiumPositionOffset[0]
 				component.Position[1] += component.PremiumPositionOffset[1]
 			}
-		}
-		if component.PremiumSyncTransform {
-			SyncPremiumComponentTransform(image, component)
 		}
 		if component.PremiumPathKind == "rounded_rect" && component.Shape != nil {
 			radius := image.Radius * component.PremiumRadiusScale
