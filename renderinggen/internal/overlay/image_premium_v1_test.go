@@ -175,6 +175,24 @@ func TestPremiumShapeComponentsUseCanvasCoordinatesForImageParents(t *testing.T)
 	}
 }
 
+func TestFittedPremiumComponentsUseCanvasCoordinates(t *testing.T) {
+	plan := &Plan{
+		Canvas: Canvas{Width: 1920, Height: 1080},
+		Layers: []Layer{
+			{ID: "photo", Type: "image", Position: []float64{0, 0}, Size: []float64{640, 360}},
+			{ID: "frame", Type: "shape", Position: []float64{0, 0}, PremiumParentImageID: "photo", PremiumPositionOffset: []float64{12, -8}},
+			{ID: "absolute", Type: "shape", Position: []float64{44, 55}, PremiumParentImageID: "photo", PremiumAbsolutePosition: true},
+		},
+	}
+	syncPremiumComponentsToFittedImage(plan, &plan.Layers[0])
+	if got := plan.Layers[1].Position; len(got) < 2 || got[0] != 972 || got[1] != 532 {
+		t.Fatalf("fitted frame position = %v, want [972 532]", got)
+	}
+	if got := plan.Layers[2].Position; len(got) < 2 || got[0] != 44 || got[1] != 55 {
+		t.Fatalf("absolute shape position = %v, want authored coordinates [44 55]", got)
+	}
+}
+
 func requiresPremium3D(id string) bool {
 	switch id {
 	case "image_glow_depth_in", "image_soft_yaw_glow", "image_tilt_frame_in", "image_depth_float", "image_parallax_frame", "image_roll_depth_in", "image_card_flip_soft", "image_spotlight_focus", "image_stack_focus":

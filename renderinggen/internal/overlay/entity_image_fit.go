@@ -101,7 +101,7 @@ func syncPremiumComponentsToFittedImage(plan *Plan, image *Layer) {
 		} else if len(component.PremiumParentSize) == 2 {
 			component.Size = append([]float64(nil), component.PremiumParentSize...)
 		}
-		if len(image.Position) >= 2 {
+		if !component.PremiumAbsolutePosition && len(image.Position) >= 2 {
 			component.Position = []float64{
 				float64(plan.Canvas.Width)/2 + image.Position[0],
 				float64(plan.Canvas.Height)/2 + image.Position[1],
