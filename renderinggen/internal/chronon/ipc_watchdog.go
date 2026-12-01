@@ -46,6 +46,10 @@ func (c *IPCClient) requestRenderWithProgress(ctx context.Context, command uint3
 	if stallTimeout <= 0 {
 		stallTimeout = DefaultStallTimeout
 	}
+	preparedMaxWait := c.preparedMaxWait
+	if preparedMaxWait <= 0 {
+		preparedMaxWait = 90 * time.Second
+	}
 	result := make(chan ipcRequestResult, 1)
 	go func() {
 		status, message, err := c.request(ctx, command, payload)
@@ -54,6 +58,7 @@ func (c *IPCClient) requestRenderWithProgress(ctx context.Context, command uint3
 	lastProgress := time.Now()
 	stamps := make([]outputStamp, len(outputs))
 	states := make(map[string]string, len(jobIDs))
+	preparedSince := make(map[string]time.Time, len(jobIDs))
 	framesSeen := make(map[string]int64, len(jobIDs))
 	framesTotal := make(map[string]int64, len(jobIDs))
 	sawStatus := false
@@ -73,6 +78,8 @@ func (c *IPCClient) requestRenderWithProgress(ctx context.Context, command uint3
 		case now := <-ticker.C:
 			progress := outputFilesChanged(outputs, stamps)
 			running = false
+			prepared := false
+			terminal := false
 			for _, jobID := range jobIDs {
 				if strings.TrimSpace(jobID) == "" {
 					continue
@@ -97,12 +104,25 @@ func (c *IPCClient) requestRenderWithProgress(ctx context.Context, command uint3
 					framesSeen[jobID] = snapshot.framesDone
 					progress = true
 				}
-				// prepared is a live admission wait, not a render stall.
-				if snapshot.state == "prepared" || snapshot.state == "completed" || snapshot.state == "failed" {
-					progress = true
-				}
 				if snapshot.state == "running" {
 					running = true
+				}
+				if snapshot.state == "failed" {
+					return 0, "", fmt.Errorf("%w: Chronon job %s entered failed state", ErrIPCStallTimeout, jobID)
+				}
+				if snapshot.state == "completed" {
+					terminal = true
+				}
+				if snapshot.state == "prepared" {
+					prepared = true
+					if _, ok := preparedSince[jobID]; !ok {
+						preparedSince[jobID] = now
+					}
+					if now.Sub(preparedSince[jobID]) >= preparedMaxWait {
+						return 0, "", fmt.Errorf("%w: job(s) %s remained prepared for %s", ErrIPCStallTimeout, jobIDList(jobIDs), preparedMaxWait)
+					}
+				} else {
+					delete(preparedSince, jobID)
 				}
 			}
 			if progress {
@@ -110,12 +130,14 @@ func (c *IPCClient) requestRenderWithProgress(ctx context.Context, command uint3
 				relayIPCProgress(onProgress, jobIDs, framesSeen, framesTotal, now)
 				continue
 			}
-			// With a job id, a prepared admission wait is live and must not be
-			// mistaken for a stall; only a running job is held to the window.
-			// Without a job id (legacy callers) there is no lifecycle signal,
-			// so output growth is the only observable and silence still aborts.
-			if (!sawStatus || running) && now.Sub(lastProgress) >= stallTimeout {
-				return 0, "", fmt.Errorf("%w: job(s) %s made no observable progress for %s", ErrIPCStallTimeout, jobIDList(jobIDs), stallTimeout)
+			// A prepared job has its own hard admission deadline above. Every
+			// repeated prepared snapshot used to reset lastProgress here forever.
+			// Running jobs use the render stall window; unknown/legacy state uses
+			// the same window because there is no stronger liveness signal.
+			if running || terminal || (!sawStatus && !prepared) {
+				if now.Sub(lastProgress) >= stallTimeout {
+					return 0, "", fmt.Errorf("%w: job(s) %s made no observable progress for %s", ErrIPCStallTimeout, jobIDList(jobIDs), stallTimeout)
+				}
 			}
 		}
 	}

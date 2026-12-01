@@ -868,6 +868,49 @@ func TestIPCClient_RenderAbortsOnStall(t *testing.T) {
 	}
 }
 
+func TestIPCClient_RenderAbortsWhenPreparedNeverStarts(t *testing.T) {
+	socketPath, _ := startWatchDaemon(t, "prepared", true)
+	dir := t.TempDir()
+	client := NewIPCClient(socketPath)
+	client.SetStallTimeout(500 * time.Millisecond)
+	client.SetPreparedMaxWait(100 * time.Millisecond)
+
+	started := time.Now()
+	err := client.Render(context.Background(), RenderRequest{
+		JobID:      "job-prepared-stall",
+		PlanPath:   writeStrictNativeTestPlan(t),
+		AssetsRoot: dir,
+		OutputPath: filepath.Join(dir, "result.mp4"),
+	})
+	if !errors.Is(err, ErrIPCStallTimeout) {
+		t.Fatalf("Render error = %v, want ErrIPCStallTimeout", err)
+	}
+	if elapsed := time.Since(started); elapsed > 3*time.Second {
+		t.Fatalf("prepared abort took %v; the configured window is 100ms", elapsed)
+	}
+}
+
+func TestIPCClient_RenderAbortsWhenTerminalStatusNeverReplies(t *testing.T) {
+	socketPath, _ := startWatchDaemon(t, "completed", true)
+	dir := t.TempDir()
+	client := NewIPCClient(socketPath)
+	client.SetStallTimeout(80 * time.Millisecond)
+
+	started := time.Now()
+	err := client.Render(context.Background(), RenderRequest{
+		JobID:      "job-terminal-stall",
+		PlanPath:   writeStrictNativeTestPlan(t),
+		AssetsRoot: dir,
+		OutputPath: filepath.Join(dir, "result.mp4"),
+	})
+	if !errors.Is(err, ErrIPCStallTimeout) {
+		t.Fatalf("Render error = %v, want ErrIPCStallTimeout", err)
+	}
+	if elapsed := time.Since(started); elapsed > 3*time.Second {
+		t.Fatalf("terminal-status abort took %v; the configured window is 80ms", elapsed)
+	}
+}
+
 func TestIPCClientRenderKeepsRunningWhileOutputGrows(t *testing.T) {
 	socketPath, release := startWatchDaemon(t, "running", true)
 	dir := t.TempDir()

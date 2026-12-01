@@ -175,12 +175,15 @@ type IPCClient struct {
 	// frame stream yet, so a new/unchanged partial output is the transport's
 	// liveness signal.
 	stallTimeout time.Duration
+	// preparedMaxWait bounds daemon admission states that do not transition
+	// into running. Repeated "prepared" snapshots are not render progress.
+	preparedMaxWait time.Duration
 }
 
 // NewIPCClient creates a Renderer that talks to a Chronon3d daemon listening
 // at socketPath.
 func NewIPCClient(socketPath string) *IPCClient {
-	return &IPCClient{socketPath: socketPath, stallTimeout: DefaultStallTimeout}
+	return &IPCClient{socketPath: socketPath, stallTimeout: DefaultStallTimeout, preparedMaxWait: 90 * time.Second}
 }
 
 // SetStallTimeout configures the maximum time an IPC render may make no
@@ -188,6 +191,14 @@ func NewIPCClient(socketPath string) *IPCClient {
 func (c *IPCClient) SetStallTimeout(timeout time.Duration) {
 	if timeout > 0 {
 		c.stallTimeout = timeout
+	}
+}
+
+// SetPreparedMaxWait configures the maximum time an IPC job may remain in
+// daemon admission state "prepared" without starting. Zero keeps the default.
+func (c *IPCClient) SetPreparedMaxWait(timeout time.Duration) {
+	if timeout > 0 {
+		c.preparedMaxWait = timeout
 	}
 }
 
