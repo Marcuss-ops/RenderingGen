@@ -8,7 +8,8 @@ import (
 
 const (
 	maxRuntimeGlowSize      = 256.0
-	maxRuntimeGlowIntensity = 4.0
+	maxRuntimeGlowIntensity = 1.0
+	maxRuntimeLetterSpacing = 25.0
 	maxRuntimeStrokeSize    = 64.0
 	maxRuntimeFontSize      = 512.0
 	maxRuntimeShadowSize    = 256.0
@@ -159,6 +160,8 @@ type runtimeTextStyle struct {
 	FontSizePX      *float64
 	Fill            *string
 	GlowSize        *float64
+	GlowIntensity   *float64
+	LetterSpacing   *float64
 	GlowColor       *string
 	StrokeSize      *float64
 	ShadowBlurPX    *float64
@@ -173,7 +176,7 @@ type runtimeTextStyle struct {
 
 func (s runtimeTextStyle) empty() bool {
 	return s.FontPath == "" && s.FontSizePX == nil && s.Fill == nil &&
-		s.GlowSize == nil && s.GlowColor == nil && s.StrokeSize == nil &&
+		s.GlowSize == nil && s.GlowIntensity == nil && s.LetterSpacing == nil && s.GlowColor == nil && s.StrokeSize == nil &&
 		s.ShadowBlurPX == nil && s.ShadowOpacity == nil &&
 		s.ShadowOffsetXPX == nil && s.ShadowOffsetYPX == nil &&
 		s.Background == nil
@@ -228,6 +231,12 @@ func decodeRuntimeTextStyle(params map[string]any) (runtimeTextStyle, error) {
 	}
 	var err error
 	if style.GlowSize, err = runtimeNumberPointer(params, "glow_size", maxRuntimeGlowSize, "pixels"); err != nil {
+		return runtimeTextStyle{}, err
+	}
+	if style.GlowIntensity, err = runtimeNumberPointer(params, "glow_intensity", maxRuntimeGlowIntensity, ""); err != nil {
+		return runtimeTextStyle{}, err
+	}
+	if style.LetterSpacing, err = runtimeSignedNumber(params, "letter_spacing_percent", maxRuntimeLetterSpacing); err != nil {
 		return runtimeTextStyle{}, err
 	}
 	if style.StrokeSize, err = runtimeNumberPointer(params, "stroke_size", maxRuntimeStrokeSize, "pixels"); err != nil {
@@ -392,6 +401,7 @@ func validateRuntimeTextStyleKey(key string, value any, itemID string) error {
 
 var runtimeTextStyleKeys = []string{
 	"font_family", "font_size_px", "fill", "glow_size", "glow_color", "stroke_size",
+	"glow_intensity", "letter_spacing_percent",
 	"shadow_blur_px", "shadow_opacity", "shadow_offset_x_px", "shadow_offset_y_px",
 }
 
@@ -616,6 +626,14 @@ func applyDecodedTextRuntimeOverrides(layer *Layer, style runtimeTextStyle) erro
 		glow := *layer.Style.Glow
 		glow.Color = *style.GlowColor
 		layer.Style.Glow = &glow
+	}
+	if style.GlowIntensity != nil && layer.Style.Glow != nil {
+		glow := *layer.Style.Glow
+		glow.Intensity = *style.GlowIntensity
+		layer.Style.Glow = &glow
+	}
+	if style.LetterSpacing != nil {
+		layer.Style.Tracking = layer.Style.FontSize * *style.LetterSpacing / 100
 	}
 	if style.StrokeSize != nil {
 		strokeSize := *style.StrokeSize

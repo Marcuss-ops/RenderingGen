@@ -22,7 +22,7 @@ func compileRuntimeStylePlan(t *testing.T, params, style string) (Layer, error) 
 
 func TestRuntimeTextStyleOverrides(t *testing.T) {
 	layer, err := compileRuntimeStylePlan(t,
-		`{"font_family":"inter","glow_size":28.5,"stroke_size":5}`, `{}`)
+		`{"font_family":"inter","glow_size":28.5,"glow_intensity":0.65,"letter_spacing_percent":-3,"stroke_size":5}`, `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +31,13 @@ func TestRuntimeTextStyleOverrides(t *testing.T) {
 	}
 	if layer.Style.Glow == nil || layer.Style.Glow.Radius != 28.5 {
 		t.Fatalf("runtime glow override = %+v", layer.Style.Glow)
+	}
+	if layer.Style.Glow.Intensity != 0.65 {
+		t.Fatalf("runtime glow intensity = %v, want .65", layer.Style.Glow.Intensity)
+	}
+	wantTracking := layer.Style.FontSize * -0.03
+	if math.Abs(layer.Style.Tracking-wantTracking) > 0.001 {
+		t.Fatalf("runtime tracking = %v, want -3%% of font size (%v px)", layer.Style.Tracking, wantTracking)
 	}
 	if layer.Style.Stroke == nil || layer.Style.Stroke.Width != 5 {
 		t.Fatalf("runtime stroke override = %+v", layer.Style.Stroke)
@@ -86,6 +93,8 @@ func TestRuntimeStyleOverrideValidation(t *testing.T) {
 		{"unknown-font", `{"font_family":"/tmp/unsafe.ttf"}`, "unsupported"},
 		{"negative-glow", `{"glow_size":-1}`, "glow_size"},
 		{"oversized-glow", `{"glow_size":257}`, "glow_size"},
+		{"glow-intensity-above-one", `{"glow_intensity":1.1}`, "glow_intensity"},
+		{"letter-spacing-out-of-range", `{"letter_spacing_percent":-26}`, "letter_spacing_percent"},
 		{"oversized-stroke", `{"stroke_size":65}`, "stroke_size"},
 		{"wrong-type", `{"stroke_size":"thick"}`, "stroke_size"},
 		{"zero-font-size", `{"font_size_px":0}`, "font_size_px"},
@@ -182,6 +191,8 @@ func TestRuntimeTextStyleOverridesRejectImageLayers(t *testing.T) {
 		{"font_size_px", `84`},
 		{"fill", `"#FFFFFF"`},
 		{"glow_size", `10`},
+		{"glow_intensity", `0.65`},
+		{"letter_spacing_percent", `-3`},
 		{"glow_color", `"#FF3355"`},
 		{"stroke_size", `4`},
 		{"shadow_blur_px", `12`},

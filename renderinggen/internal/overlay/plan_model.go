@@ -507,6 +507,7 @@ const (
 type LayerStyle struct {
 	Font        string       `json:"font,omitempty"`
 	FontSize    float64      `json:"font_size,omitempty"`
+	Tracking    float64      `json:"tracking,omitempty"`
 	Fill        string       `json:"fill,omitempty"`
 	TextAlign   string       `json:"text_align,omitempty"`
 	FitMode     string       `json:"fit_mode,omitempty"`

@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/motion"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/motionmath"
@@ -444,6 +445,13 @@ func fromTextMotionDefinitions(src []motion.TextAnimatorDefinition, duration int
 		// and progressively drop to their baseline as start sweeps past them.
 		if definition.Selector.Stagger > 0 {
 			sweepDuration := lastValidFrame(duration)
+			// Typewriter selectors reveal all glyphs over a deliberate
+			// documentary cadence (~0.58 s at 24 fps), even when the card's
+			// full lifetime is much shorter or longer. Other staggered selectors
+			// continue to use their entire authored entrance.
+			if strings.Contains(strings.ToLower(definition.ID), "typewriter") {
+				sweepDuration = 14
+			}
 			if sweepDuration > MaxStaggerSweepFrames {
 				return nil, fmt.Errorf("selector sweep duration %d exceeds Chronon's %d-frame keyframe limit", sweepDuration, MaxStaggerSweepFrames)
 			}

@@ -2406,6 +2406,16 @@
                 "minimum": 0,
                 "maximum": 256
               },
+              "glow_intensity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "letter_spacing_percent": {
+                "type": "number",
+                "minimum": -25,
+                "maximum": 25
+              },
               "glow_color": {
                 "type": "string",
                 "pattern": "^#[0-9a-fA-F]{6}$",
@@ -2469,6 +2479,16 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 256
+              },
+              "glow_intensity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "letter_spacing_percent": {
+                "type": "number",
+                "minimum": -25,
+                "maximum": 25
               },
               "glow_color": {
                 "type": "string",
