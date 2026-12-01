@@ -61,9 +61,11 @@ func compileDocumentaryPhraseMotion(ri resolvedItem, src *semanticPlan, text Lay
 	targets, matched := documentaryTargets(text.Text, semanticID)
 	// Keep phrase color owned by the selected visual style. In particular, a
 	// highlight motion must never fade the underlying copy to grey: the marker
-	// is the emphasis and the type remains solid black (or the caller's color).
+	// is the emphasis. Black is only the fallback when no caller fill exists.
 	var markers []Layer
-	text.Style.Fill = "#000000"
+	if strings.TrimSpace(text.Style.Fill) == "" {
+		text.Style.Fill = "#000000"
+	}
 	for index, target := range targets {
 		if target.start < 0 || target.end > len(text.Text) || target.start >= target.end {
 			continue
@@ -297,6 +299,16 @@ func documentaryMarker(text Layer, src *semanticPlan, id string, target document
 	if id == "doc_02_multiline_stagger_highlight" || id == "doc_12_quote_line_by_line_reveal" {
 		x = 0
 	}
+	textOriginX, textOriginY := text.Position[0], text.Position[1]
+	if text.ScreenSpace && math.Abs(text.Position[0]) < 1e-6 && math.Abs(text.Position[1]) < 1e-6 {
+		// Screen-space text uses offsets from the canvas center ([0,0] is
+		// centered); shape positions use absolute canvas coordinates. Some
+		// compiled plans already materialize absolute center coordinates, so
+		// only convert the canonical zero-offset case.
+		textOriginX += float64(src.Width) / 2
+		textOriginY += float64(src.Height) / 2
+	}
+	y += textOriginY - text.Position[1]
 	enter := int64(36)
 	if id == "doc_02_multiline_stagger_highlight" || id == "doc_12_quote_line_by_line_reveal" {
 		enter = 20 + int64(index)*18
@@ -309,7 +321,7 @@ func documentaryMarker(text Layer, src *semanticPlan, id string, target document
 		// Screen-space shape positions are absolute canvas top-left corners,
 		// while the text layout is measured in absolute canvas centres. Convert
 		// the marker's centre to a top-left once, at this boundary.
-		Size: []float64{width, markerHeight}, Position: []float64{text.Position[0] + x - width/2, y - markerHeight/2},
+		Size: []float64{width, markerHeight}, Position: []float64{textOriginX + x - width/2, y - markerHeight/2},
 		StartFrame: text.StartFrame, DurationFrames: text.DurationFrames, ScreenSpace: true,
 		Opacity: floatPointer(0.88), Shape: &LayerShape{Type: "rounded_rect", Fill: markerColor, Radius: math.Min(fontSize*0.06, markerHeight/2)},
 		Animation: &LayerAnimation{Tracks: []AnimationTrack{

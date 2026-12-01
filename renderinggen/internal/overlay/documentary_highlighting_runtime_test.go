@@ -80,6 +80,9 @@ func TestDocumentaryPhraseHighlightingLowersSemanticSpans(t *testing.T) {
 					if centerX < 0 || centerX > 1280 || centerY < 0 || centerY > 720 {
 						t.Fatalf("marker %q is outside the canvas: center=(%.1f,%.1f)", layer.ID, centerX, centerY)
 					}
+					if centerX < 350 || centerX > 930 {
+						t.Fatalf("marker %q is not aligned to the centered text: center=(%.1f,%.1f)", layer.ID, centerX, centerY)
+					}
 				}
 			}
 			if id != "doc_07_word_impact_reveal" && markerCount == 0 {
@@ -112,6 +115,43 @@ func TestDocumentaryPhraseHighlightingLowersSemanticSpans(t *testing.T) {
 			t.Fatalf("%q lost semantic spans in Chronon wire plan", id)
 		})
 	}
+}
+
+func TestDocumentaryMarkerConvertsZeroOffsetScreenSpaceToCanvasCenter(t *testing.T) {
+	const phrase = "Fatti e interpretazioni"
+	text := Layer{
+		ID: "phrase", Type: "text", Text: phrase, Position: []float64{0, 0},
+		Size: []float64{800, 180}, ScreenSpace: true, DurationFrames: 120,
+		Style: &LayerStyle{FontSize: 72, Fill: "#FFFFFF"},
+	}
+	target := documentaryTarget{start: 0, end: len("Fatti"), line: 0, value: "Fatti"}
+	markers := documentaryMarker(text, &semanticPlan{Width: 1280, Height: 720}, "doc_14_dual_highlight_sequence", target, 0)
+	if len(markers) != 1 {
+		t.Fatalf("markers=%d, want 1", len(markers))
+	}
+	marker := markers[0]
+	centerX := marker.Position[0] + marker.Size[0]/2
+	centerY := marker.Position[1] + marker.Size[1]/2
+	if centerX < 350 || centerX > 930 || centerY < 250 || centerY > 470 {
+		t.Fatalf("zero-offset screen-space marker is not aligned to centered text: center=(%.1f,%.1f)", centerX, centerY)
+	}
+}
+
+func TestDocumentaryPhraseMotionPreservesCallerFill(t *testing.T) {
+	const raw = `{"schema_version":"renderinggen.overlay-plan.v1","plan_id":"caller-fill","video_id":"v","width":1280,"height":720,"fps_num":24,"fps_den":1,"background":{"kind":"color","color":[0.96,0.95,0.92,1]},"items":[{"id":"phrase","kind":"text_phrase","template_id":"IMPORTANT_PHRASE","preset_id":"phrase_default","motion_id":"doc_14_dual_highlight_sequence","text":"Fatti e interpretazioni devono restare distinti.","start_ms":0,"end_ms":5000,"style":{"fill":"#FFFFFF"}}]}`
+	result, err := CompileSemantic([]byte(raw))
+	if err != nil {
+		t.Fatalf("compile caller fill: %v", err)
+	}
+	for _, layer := range result.Plan.Layers {
+		if layer.ID == "phrase" && layer.Type == "text" {
+			if layer.Style == nil || layer.Style.Fill != "#FFFFFF" {
+				t.Fatalf("documentary motion overwrote caller fill: %+v", layer.Style)
+			}
+			return
+		}
+	}
+	t.Fatal("compiled plan has no phrase text layer")
 }
 
 func TestDocumentaryMixedFontFallbackKeepsThePhraseReadable(t *testing.T) {
