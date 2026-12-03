@@ -154,6 +154,91 @@ func Run(t *testing.T, newRepository Factory) {
 		}
 	})
 
+	t.Run("rendered parent is recoverable and re-claims its durable artifact", func(t *testing.T) {
+		repo := newRepository(t)
+		parent := model.Job{
+			ID: "contract-parent", RenderPlan: []byte(`{}`),
+			PublicationPolicy: model.PublicationObjectStoreAndDrive,
+		}
+		child := model.Job{
+			ID: "contract-parent-chunk-0", ParentJobID: parent.ID, ChunkIndex: 0,
+			FrameRange: &model.FrameRange{Start: 0, End: 10}, RenderPlan: []byte(`{}`),
+		}
+		if err := repo.Submit(ctx, parent); err != nil {
+			t.Fatalf("submit parent: %v", err)
+		}
+		if err := repo.Submit(ctx, child); err != nil {
+			t.Fatalf("submit child: %v", err)
+		}
+		// An assembly anchor is never claimed as ordinary work; only its chunk
+		// is. The finalizer later claims the anchor.
+		claimedChild, _, err := repo.Claim(ctx, "renderer")
+		if err != nil || claimedChild == nil || claimedChild.ID != child.ID {
+			t.Fatalf("claim child: job=%+v err=%v", claimedChild, err)
+		}
+		chunkArtifact := model.Artifact{
+			StorageKey: strings.Repeat("a", 64), ArtifactHash: strings.Repeat("a", 64),
+			SizeBytes: 10, ContentType: "video/mp4", FrameCount: 10, DurationUS: 333_333,
+		}
+		if err := repo.Complete(ctx, child.ID, "renderer", claimedChild.LeaseGeneration, chunkArtifact); err != nil {
+			t.Fatalf("complete child: %v", err)
+		}
+
+		claimedParent, ok, _, err := repo.ClaimFinalization(ctx, parent.ID, "finalizer")
+		if err != nil || !ok {
+			t.Fatalf("claim finalization: claimed=%t err=%v", ok, err)
+		}
+		parentArtifact := model.Artifact{
+			StorageKey: strings.Repeat("b", 64), ArtifactHash: strings.Repeat("b", 64),
+			SizeBytes: 20, ContentType: "video/mp4", FrameCount: 20, DurationUS: 666_667,
+		}
+		if err := repo.Rendered(ctx, parent.ID, "finalizer", claimedParent.LeaseGeneration, parentArtifact, "drive deferred"); err != nil {
+			t.Fatalf("rendered parent: %v", err)
+		}
+		rendered, err := repo.Get(ctx, parent.ID)
+		if err != nil {
+			t.Fatalf("get rendered parent: %v", err)
+		}
+		if rendered.State != model.StateRendered {
+			t.Fatalf("parent state = %q, want rendered", rendered.State)
+		}
+		if rendered.Artifact == nil || rendered.Artifact.StorageKey != parentArtifact.StorageKey {
+			t.Fatalf("rendered parent lost its durable artifact: %+v", rendered.Artifact)
+		}
+
+		ids, err := repo.RecoverableParents(ctx)
+		if err != nil {
+			t.Fatalf("recoverable parents: %v", err)
+		}
+		found := false
+		for _, id := range ids {
+			if id == parent.ID {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("rendered parent %q missing from recoverable set %v", parent.ID, ids)
+		}
+
+		retry, ok, _, err := repo.ClaimFinalization(ctx, parent.ID, "finalizer")
+		if err != nil || !ok {
+			t.Fatalf("re-claim rendered parent: claimed=%t err=%v", ok, err)
+		}
+		if retry.Artifact == nil || retry.Artifact.StorageKey != parentArtifact.StorageKey {
+			t.Fatalf("re-claim did not hydrate the published artifact: %+v", retry.Artifact)
+		}
+		if retry.LeaseGeneration <= claimedParent.LeaseGeneration {
+			t.Fatalf("retry generation = %d, want > %d", retry.LeaseGeneration, claimedParent.LeaseGeneration)
+		}
+		if err := repo.Complete(ctx, parent.ID, "finalizer", retry.LeaseGeneration, parentArtifact); err != nil {
+			t.Fatalf("complete publication retry: %v", err)
+		}
+		done, err := repo.Get(ctx, parent.ID)
+		if err != nil || done.State != model.StateCompleted {
+			t.Fatalf("parent after retry = state %v err %v, want completed", done, err)
+		}
+	})
+
 	t.Run("fail either requeues or permanently fails the job", func(t *testing.T) {
 		repo := newRepository(t)
 		job := model.Job{

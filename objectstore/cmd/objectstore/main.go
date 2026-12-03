@@ -129,10 +129,31 @@ func startRetentionSweeper(ctx context.Context, st *store.Store) {
 		}
 		protection = parsed
 	}
-	log.Printf("object store retention: interval=%s max_age=%s max_bytes=%d protect_age=%s",
-		interval, maxAge, maxBytes, protection)
+	// Pinned content addresses survive every pass. They are the shared assets
+	// a TTL cannot understand: the canonical Inter/Inter-Bold fonts are reused
+	// across jobs, can sit untouched longer than MAX AGE, and their loss fails
+	// every later render that needs them. An invalid address is fatal at
+	// startup, not silently ignored.
+	pinned, err := loadPinnedKeys()
+	if err != nil {
+		log.Fatalf("object store retention: %v", err)
+	}
+	// A TTL/LRU pass may only remove bytes the queue ledger does not own. The
+	// export is the same file the reference-driven GC consumes; without it the
+	// safe answer is "do not delete", so startup fails instead of guessing.
+	referencedPath := strings.TrimSpace(os.Getenv("OBJECTSTORE_REFERENCED"))
+	if referencedPath == "" {
+		log.Fatalf("object store retention: OBJECTSTORE_REFERENCED is required when MAX_AGE or MAX_BYTES is set (export the queue ledger first)")
+	}
+	log.Printf("object store retention: interval=%s max_age=%s max_bytes=%d protect_age=%s pinned=%d referenced=%s",
+		interval, maxAge, maxBytes, protection, len(pinned), referencedPath)
 	sweep := func() {
-		report, err := st.Sweep(store.SweepOptions{MaxAge: maxAge, MaxBytes: maxBytes, ProtectAge: protection})
+		referenced, err := store.LoadReferencedKeys(referencedPath)
+		if err != nil {
+			log.Printf("object store retention skipped: reference set unavailable: %v", err)
+			return
+		}
+		report, err := st.Sweep(store.SweepOptions{MaxAge: maxAge, MaxBytes: maxBytes, ProtectAge: protection, Pinned: pinned, Referenced: referenced})
 		if err != nil {
 			log.Printf("object store retention sweep: %v", err)
 			return
@@ -140,8 +161,8 @@ func startRetentionSweeper(ctx context.Context, st *store.Store) {
 		if report.DeletedAge+report.DeletedCap+report.DeletedStale == 0 {
 			return
 		}
-		log.Printf("object store retention sweep: scanned=%d expired=%d lru=%d staging=%d freed_bytes=%d bytes_after=%d",
-			report.Scanned, report.DeletedAge, report.DeletedCap, report.DeletedStale, report.FreedBytes, report.BytesAfter)
+		log.Printf("object store retention sweep: scanned=%d expired=%d lru=%d staging=%d kept_pinned=%d kept_referenced=%d freed_bytes=%d bytes_after=%d",
+			report.Scanned, report.DeletedAge, report.DeletedCap, report.DeletedStale, report.KeptPinned, report.KeptReferenced, report.FreedBytes, report.BytesAfter)
 	}
 	sweep()
 	go func() {
@@ -156,6 +177,21 @@ func startRetentionSweeper(ctx context.Context, st *store.Store) {
 			}
 		}
 	}()
+}
+
+// loadPinnedKeys combines OBJECTSTORE_PINNED_KEYS (comma/whitespace
+// separated) with OBJECTSTORE_PINNED_FILE (one address per line, so the list
+// can live in the deployment's asset manifest and be reviewed like code).
+func loadPinnedKeys() (map[string]struct{}, error) {
+	raw := strings.TrimSpace(os.Getenv("OBJECTSTORE_PINNED_KEYS"))
+	if path := strings.TrimSpace(os.Getenv("OBJECTSTORE_PINNED_FILE")); path != "" {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read OBJECTSTORE_PINNED_FILE: %w", err)
+		}
+		raw += "\n" + string(content)
+	}
+	return store.ParsePinnedKeys(raw)
 }
 
 func gcMode(del bool) string {

@@ -145,6 +145,29 @@ func TestGooglePublishUsesProviderReportedIntegrity(t *testing.T) {
 	if res.MD5Checksum != abcMD5 {
 		t.Fatalf("MD5Checksum = %q, want %q", res.MD5Checksum, abcMD5)
 	}
+	if !res.IntegrityVerified {
+		t.Fatal("provider-reported size and md5 must mark the upload integrity-verified")
+	}
+}
+
+// TestGooglePublishWithoutProviderChecksumIsUnverified pins the distinction
+// between "upload accepted" and "upload verified". Drive may omit the checksum;
+// the result must then say so, and the processor refuses to record it as a
+// complete identity. Before this contract a local size echo was indistinguishable
+// from provider evidence.
+func TestGooglePublishWithoutProviderChecksumIsUnverified(t *testing.T) {
+	g := driveStub(t, `{"id":"file-6","size":"3"}`)
+	res, err := g.Publish(context.Background(), PublishRequest{
+		Name: "x.mp4", Path: writeABC(t), ContentType: "video/mp4"})
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if res.FileID != "file-6" || res.SizeBytes != 3 {
+		t.Fatalf("result = %+v, want the accepted upload", res)
+	}
+	if res.IntegrityVerified {
+		t.Fatal("an upload without a provider checksum must not be reported as integrity-verified")
+	}
 }
 
 // TestGooglePublishRejectsChecksumMismatch pins that a provider checksum that

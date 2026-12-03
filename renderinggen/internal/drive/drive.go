@@ -65,6 +65,11 @@ type Result struct {
 	// can compare it against the local bytes to prove the upload is complete
 	// and uncorrupted.
 	MD5Checksum string
+	// IntegrityVerified is true only when the provider reported BOTH a size
+	// and an MD5 checksum and each matched the local bytes. A provider that
+	// omits either field leaves this false: the upload was accepted, but its
+	// identity is unproven and a caller must not report it as verified.
+	IntegrityVerified bool
 }
 
 // Publisher uploads a rendered artifact to Google Drive. It is an interface so
@@ -359,19 +364,28 @@ func (g *Google) Publish(ctx context.Context, req PublishRequest) (Result, error
 	// The provider's view of the uploaded object must agree with the bytes we
 	// sent. Both fields are optional in the response (folders/shortcuts have no
 	// size, and some backends omit the checksum); a value that is present but
-	// disagrees is always a hard failure.
+	// disagrees is always a hard failure. A missing value is not silently
+	// treated as agreement: it leaves IntegrityVerified false, so the caller
+	// can distinguish "accepted" from "proven".
 	size := info.Size()
+	sizeVerified := false
 	if res.Size != 0 {
 		if res.Size != info.Size() {
 			return Result{}, fmt.Errorf("drive: uploaded %s is %d bytes, local file is %d", req.Name, res.Size, info.Size())
 		}
 		size = res.Size
+		sizeVerified = true
 	}
-	if res.Md5Checksum != "" && !strings.EqualFold(res.Md5Checksum, localMD5) {
-		return Result{}, fmt.Errorf("drive: uploaded %s md5 %s, local md5 %s", req.Name, res.Md5Checksum, localMD5)
+	md5Verified := false
+	if res.Md5Checksum != "" {
+		if !strings.EqualFold(res.Md5Checksum, localMD5) {
+			return Result{}, fmt.Errorf("drive: uploaded %s md5 %s, local md5 %s", req.Name, res.Md5Checksum, localMD5)
+		}
+		md5Verified = true
 	}
 	return Result{FileID: res.Id, WebViewLink: link, ParentFolder: parent,
-		SizeBytes: size, MD5Checksum: res.Md5Checksum}, nil
+		SizeBytes: size, MD5Checksum: res.Md5Checksum,
+		IntegrityVerified: sizeVerified && md5Verified}, nil
 }
 
 // FileDigests reads path once and returns its SHA-256 (the content address) and
@@ -427,7 +441,10 @@ func (g *Google) findExisting(ctx context.Context, parent, name, md5 string) (Re
 			link = "https://drive.google.com/file/d/" + f.Id + "/view"
 		}
 		return Result{FileID: f.Id, WebViewLink: link, ParentFolder: parent,
-			SizeBytes: f.Size, MD5Checksum: f.Md5Checksum}, true, nil
+			SizeBytes: f.Size, MD5Checksum: f.Md5Checksum,
+			// findExisting only returns a candidate whose MD5 equals the
+			// local digest, so the provider's checksum proved the identity.
+			IntegrityVerified: f.Md5Checksum != ""}, true, nil
 	}
 	return Result{}, false, nil
 }

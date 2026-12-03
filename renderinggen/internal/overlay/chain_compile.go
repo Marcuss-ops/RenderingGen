@@ -88,7 +88,7 @@ func resolveChainSegment(ri resolvedItem, src *semanticPlan, registry *assetRegi
 	if end <= start {
 		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d collapses to no frames", ri.Item.ID, n)
 	}
-	segID := fmt.Sprintf("%s:seg%d", ri.Item.ID, n)
+	segID := chainSegmentID(ri.Item.ID, n)
 	segItem, err := segRIItem(seg, ri.Item, ri.Item.ID, n)
 	if err != nil {
 		return resolvedItem{}, "", err
@@ -180,6 +180,15 @@ func compileHandoffChain(ri resolvedItem, src *semanticPlan, registry *assetRegi
 		if err != nil {
 			return nil, fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
 		}
+		// A typed date/metric attachment folded onto this card rides the
+		// segment's own image and window. The admission stored it under the
+		// segment identity, so the same safe-area lowerer that serves a
+		// standalone card places it here; the entry transition below then
+		// fades the value in together with the card.
+		layers, err = appendEditorialAttachmentLayers(segRI, src, layers)
+		if err != nil {
+			return nil, fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+		}
 		// The camera passes under between segments: stamp the fly-under
 		// dip + fade on every non-first segment's layers so the handoff
 		// reads as one continuous shot. The fade is clamped to the
@@ -258,6 +267,22 @@ func compilePanChain(ri resolvedItem, src *semanticPlan, registry *assetRegistry
 	blind := *src
 	blind.assetSizes = nil
 
+	// A typed date/metric folded onto a segment is pinned to THAT segment: it
+	// rides the segment's strip slot and travel track, and lives for the
+	// segment's own window. The strip is compiled blind and fitted as a whole
+	// after the presentation, so the attachment is placed afterwards, against
+	// the parent's final box instead of the authored one.
+	type panPinnedAttachment struct {
+		ri          resolvedItem
+		parentIndex int
+		firstLayer  int
+		layerCount  int
+		offset      float64
+		start       int64
+		end         int64
+	}
+	var pinnedAttachments []panPinnedAttachment
+
 	out := make([]Layer, 0, len(segments))
 	for n, seg := range segments {
 		segRI, _, err := resolveChainSegment(ri, src, registry, seg, n, true)
@@ -271,7 +296,15 @@ func compilePanChain(ri resolvedItem, src *semanticPlan, registry *assetRegistry
 		if err != nil {
 			return nil, fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
 		}
+		attachmentParent := -1
+		if len(blind.editorialAttachments[segRI.Item.ID]) > 0 {
+			attachmentParent = editorialAttachmentParentIndex(layers)
+			if attachmentParent < 0 {
+				return nil, fmt.Errorf("overlay: chain item %q segment %d: editorial attachments have no sized parent image", ri.Item.ID, n)
+			}
+		}
 		offset := float64(n) * panSpacing * panSpec.layoutSign
+		firstLayer := len(out)
 		for i := range layers {
 			// Images (and their card decorations) live on the strip for the
 			// whole chain; a caption only exists during its own segment, so it
@@ -300,6 +333,15 @@ func compilePanChain(ri resolvedItem, src *semanticPlan, registry *assetRegistry
 			layers[i].TransitionIn = nil
 		}
 		out = append(out, layers...)
+		if attachmentParent >= 0 {
+			parent := out[firstLayer+attachmentParent]
+			pinnedAttachments = append(pinnedAttachments, panPinnedAttachment{
+				ri: segRI, parentIndex: firstLayer + attachmentParent,
+				firstLayer: firstLayer, layerCount: len(layers),
+				offset: offset, start: parent.StartFrame,
+				end: parent.StartFrame + parent.DurationFrames,
+			})
+		}
 	}
 	if src.assetSizes != nil {
 		strip := &Plan{Canvas: Canvas{Width: src.Width, Height: src.Height}, Layers: out}
@@ -307,6 +349,48 @@ func compilePanChain(ri resolvedItem, src *semanticPlan, registry *assetRegistry
 			return nil, fmt.Errorf("overlay: chain item %q camera-pan fit: %w", ri.Item.ID, err)
 		}
 		out = strip.Layers
+	}
+	// Now that the strip has its final geometry, pin each admitted attachment to
+	// its segment. The value is measured against the parent at rest (the pan
+	// presentation already added the strip slot, so it is undone here) and then
+	// presented exactly like the member it belongs to: same slot, same eased
+	// travel track, same residency. That is the whole pinning rule — the date
+	// can never drift off its own card, and it never outlives the segment.
+	for _, pinned := range pinnedAttachments {
+		parent := out[pinned.parentIndex]
+		if len(parent.ChainPanOffset) == 2 {
+			parent.Position = []float64{
+				parent.Position[0] - parent.ChainPanOffset[0],
+				parent.Position[1] - parent.ChainPanOffset[1],
+			}
+			parent.ChainPanOffset = nil
+		}
+		// The copy keeps the attachment append from writing over the next
+		// member's window of the strip slice.
+		segmentLayers := append([]Layer(nil), out[pinned.firstLayer:pinned.firstLayer+pinned.layerCount]...)
+		lowered, err := appendEditorialAttachmentLayersWithParent(pinned.ri, src, segmentLayers, &parent)
+		if err != nil {
+			return nil, fmt.Errorf("overlay: chain item %q segment %q: %w", ri.Item.ID, pinned.ri.Item.ID, err)
+		}
+		for index := pinned.layerCount; index < len(lowered); index++ {
+			layer := lowered[index]
+			start, end := layer.StartFrame, layer.StartFrame+layer.DurationFrames
+			if start < pinned.start {
+				start = pinned.start
+			}
+			if end > pinned.end {
+				end = pinned.end
+			}
+			if end <= start {
+				return nil, fmt.Errorf("overlay: chain item %q attachment %q has no frames inside its segment's strip window", ri.Item.ID, layer.ID)
+			}
+			layer.StartFrame, layer.DurationFrames = start, end-start
+			presentPanImageLayer(&layer, panSpec.axis, pinned.offset, pan, chainFrames)
+			layer.TextAnimators = nil
+			layer.Enable3D = false
+			layer.TransitionIn = nil
+			out = append(out, layer)
+		}
 	}
 	// The strip is one overlapping full-canvas choreography: the processor
 	// must not route it through the native residency gate. Record the

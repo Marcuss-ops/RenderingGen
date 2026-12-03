@@ -1,0 +1,20 @@
+{
+  "photo": [
+    {
+      "attachment_id": "date",
+      "role": "date",
+      "value": "2024",
+      "position": "auto",
+      "duration_us": 2000000
+    },
+    {
+      "attachment_id": "metric",
+      "role": "metric",
+      "value": "70",
+      "unit": "million",
+      "position": "badge",
+      "start_us": 500000,
+      "duration_us": 1000000
+    }
+  ]
+}

@@ -27,12 +27,12 @@ func TestDeclaredPublicationPolicyIsReachableFromTheWire(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if got := ResolvePublicationPolicy(decoded.PublicationPolicy, client.JobTypeRenderSegment); got != PublicationObjectStoreAndDrive {
+	if got := ResolvePublicationPolicy(decoded.PublicationPolicy); got != PublicationObjectStoreAndDrive {
 		t.Fatalf("wire publication policy resolves to %q, want %q", got, PublicationObjectStoreAndDrive)
 	}
 
 	var omitted client.Job
-	if got := ResolvePublicationPolicy(omitted.PublicationPolicy, client.JobTypeRenderSegment); got != PublicationObjectStoreOnly {
+	if got := ResolvePublicationPolicy(omitted.PublicationPolicy); got != PublicationObjectStoreOnly {
 		t.Fatalf("omitted policy resolves to %q, want safe default %q", got, PublicationObjectStoreOnly)
 	}
 }

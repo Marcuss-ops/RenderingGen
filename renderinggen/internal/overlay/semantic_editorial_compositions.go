@@ -244,19 +244,11 @@ func attachEditorialMapCallouts(src *semanticPlan, composition editorialComposit
 		return fmt.Errorf("map callout composition %w", err)
 	}
 	member := composition.Members[0]
-	if strings.TrimSpace(member.MemberID) == "" || member.StartUS < composition.Window.StartUS || member.DurationUS <= 0 ||
-		member.StartUS > maxInt64()-member.DurationUS || member.StartUS+member.DurationUS > composition.Window.StartUS+composition.Window.DurationUS ||
-		len(composition.Background) > 0 || len(composition.Chapter) > 0 || member.Link != nil || member.Persistent || member.Z != 0 || len(member.Pins) == 0 {
-		return fmt.Errorf("map callout member requires bounded identity, no unsupported composition fields, and callout pins")
+	if err := validateMapCalloutMember(composition, member); err != nil {
+		return err
 	}
-	var item *semanticItem
-	for index := range src.Items {
-		if src.Items[index].ID == member.MemberID {
-			item = &src.Items[index]
-			break
-		}
-	}
-	if item == nil || item.Map == nil || item.Kind != string(KindMap) {
+	item, found := semanticMapItem(src.Items, member.MemberID)
+	if !found {
 		return fmt.Errorf("map callout member %q does not identify an existing map item", member.MemberID)
 	}
 	if item.SceneID != composition.SceneID {
@@ -273,83 +265,13 @@ func attachEditorialMapCallouts(src *semanticPlan, composition editorialComposit
 	// comparisons: if the member starts at or after mapStartUS and ends at or
 	// before mapEndUS, then mapEndUS > mapStartUS follows, and the same error
 	// is returned. An explicit `mapEndUS <= mapStartUS` term would restate that.
-	mapStartUS, mapEndUS := itemWindowUS(*item)
+	mapStartUS, mapEndUS := itemWindowUS(item)
 	if member.StartUS < mapStartUS || member.StartUS+member.DurationUS > mapEndUS {
 		return fmt.Errorf("map callout member %q escapes its map item timing", member.MemberID)
 	}
-	pins := make(map[string]SemanticMapPin, len(item.Map.Pins))
-	for _, pin := range item.Map.Pins {
-		pins[pin.ID] = pin
-	}
-	seen := make(map[string]struct{}, len(member.Pins))
-	accepted := make([]editorialMapCallout, 0, len(member.Pins))
-	for _, pin := range member.Pins {
-		if pin.Callout == nil {
-			continue
-		}
-		actual, ok := pins[pin.PinID]
-		if !ok {
-			return fmt.Errorf("map callout references undeclared pin %q", pin.PinID)
-		}
-		if _, duplicate := seen[pin.PinID]; duplicate {
-			return fmt.Errorf("map pin %q has duplicate callouts", pin.PinID)
-		}
-		seen[pin.PinID] = struct{}{}
-		callout := pin.Callout
-		if pin.Latitude != actual.Latitude || pin.Longitude != actual.Longitude {
-			return fmt.Errorf("map callout pin %q coordinates differ from the verified map pin", pin.PinID)
-		}
-		// The callout names the asset; its identity rule is the canonical
-		// one rather than `len(SHA256) == 64` restated here. The media type
-		// stays out of this gate on purpose: the verified parent asset_ref
-		// below is where the compiler knows the type, and requiring the wire
-		// to repeat it would reject plans that are valid today.
-		calloutAsset := editoriallayers.AssetRef{}
-		if callout.Asset != nil {
-			calloutAsset = editoriallayers.AssetRef{AssetID: callout.Asset.AssetID, SHA256: callout.Asset.SHA256, MediaType: callout.Asset.MediaType}
-		}
-		if callout.Kind != "photo" || !editoriallayers.VerifiedAsset(&calloutAsset) ||
-			!mapCalloutConnectorSupported(callout.Connector) || (callout.Placement != "" && callout.Placement != "auto" && callout.Placement != "left" && callout.Placement != "right" && callout.Placement != "above" && callout.Placement != "below") || strings.TrimSpace(callout.Choreography) == "" {
-			return fmt.Errorf("map pin %q has an incomplete or unsupported photo callout", pin.PinID)
-		}
-		if !motionAdmitsTarget(callout.Choreography, TargetImage) {
-			return fmt.Errorf("map pin %q choreography %q does not admit an image callout", pin.PinID, callout.Choreography)
-		}
-		width, height := editorialMapCalloutDefaultWidth, editorialMapCalloutDefaultHeight
-		if callout.Width != 0 || callout.Height != 0 {
-			width, height = callout.Width, callout.Height
-			if width < editorialMapCalloutMinWidth || height < editorialMapCalloutMinHeight ||
-				width > float64(src.Width)/2 || height > float64(src.Height)/2 {
-				return fmt.Errorf("map pin %q callout box %gx%g is outside %gx%g..half canvas", pin.PinID, width, height, editorialMapCalloutMinWidth, editorialMapCalloutMinHeight)
-			}
-		}
-		calloutStartUS, calloutDurationUS := int64(0), int64(0)
-		if callout.StartUS != 0 || callout.DurationUS != 0 {
-			calloutStartUS, calloutDurationUS = callout.StartUS, callout.DurationUS
-			if calloutStartUS < 0 || calloutDurationUS <= 0 || calloutStartUS > maxInt64()-calloutDurationUS {
-				return fmt.Errorf("map pin %q callout window needs start_us >= 0 and duration_us > 0", pin.PinID)
-			}
-			if calloutStartUS < mapStartUS || calloutStartUS+calloutDurationUS > mapEndUS {
-				return fmt.Errorf("map pin %q callout timing escapes its map item window", pin.PinID)
-			}
-		}
-		// The parent's asset_ref is the verified record: it must carry the same
-		// content digest and BE an image, decided by the shared predicate (whose
-		// media-type rule also accepts the bare `image` form) rather than by an
-		// `image/` prefix test that lived only here.
-		verified := false
-		for _, ref := range item.Assets {
-			candidate := editoriallayers.AssetRef{AssetID: ref.ID, SHA256: ref.SHA256, MediaType: ref.MediaType}
-			if ref.ID == callout.Asset.AssetID && strings.EqualFold(ref.SHA256, callout.Asset.SHA256) && editoriallayers.VerifiedImageAsset(&candidate) {
-				verified = true
-				break
-			}
-		}
-		if !verified {
-			return fmt.Errorf("map pin %q callout asset does not match a verified map item asset_ref", pin.PinID)
-		}
-		accepted = append(accepted, editorialMapCallout{PinID: pin.PinID, Asset: *callout.Asset, Placement: callout.Placement, MotionID: callout.Choreography,
-			Width: width, Height: height, StartUS: calloutStartUS, DurationUS: calloutDurationUS})
+	accepted, err := admitMapCallouts(item, member, src.Width, src.Height, mapStartUS, mapEndUS)
+	if err != nil {
+		return err
 	}
 	if len(accepted) == 0 {
 		return fmt.Errorf("map callout composition has no callouts")
@@ -364,66 +286,182 @@ func attachEditorialMapCallouts(src *semanticPlan, composition editorialComposit
 	return nil
 }
 
+// validateMapCalloutMember owns the gate that reads only the wire: the member's
+// identity and timing inside the composition window, the composition fields
+// this lowering cannot preserve, and the presence of callout pins.
+func validateMapCalloutMember(composition editorialCompositionWire, member editorialCompositionMember) error {
+	if strings.TrimSpace(member.MemberID) == "" || member.StartUS < composition.Window.StartUS || member.DurationUS <= 0 ||
+		member.StartUS > maxInt64()-member.DurationUS || member.StartUS+member.DurationUS > composition.Window.StartUS+composition.Window.DurationUS ||
+		len(composition.Background) > 0 || len(composition.Chapter) > 0 || member.Link != nil || member.Persistent || member.Z != 0 || len(member.Pins) == 0 {
+		return fmt.Errorf("map callout member requires bounded identity, no unsupported composition fields, and callout pins")
+	}
+	return nil
+}
+
+// semanticMapItem resolves the member to an existing map item. The member must
+// name a map: a photo callout hangs from the rendered plate, not from an image
+// card that happens to share the id.
+func semanticMapItem(items []semanticItem, id string) (semanticItem, bool) {
+	item, found := semanticItemByID(items, id)
+	if !found || item.Map == nil || item.Kind != string(KindMap) {
+		return semanticItem{}, false
+	}
+	return item, true
+}
+
+// admitMapCallouts admits every pin that declares a callout, in member order.
+func admitMapCallouts(item semanticItem, member editorialCompositionMember, canvasWidth, canvasHeight int, mapStartUS, mapEndUS int64) ([]editorialMapCallout, error) {
+	pins := make(map[string]SemanticMapPin, len(item.Map.Pins))
+	for _, pin := range item.Map.Pins {
+		pins[pin.ID] = pin
+	}
+	seen := make(map[string]struct{}, len(member.Pins))
+	accepted := make([]editorialMapCallout, 0, len(member.Pins))
+	for _, pin := range member.Pins {
+		if pin.Callout == nil {
+			continue
+		}
+		callout, err := admitMapCallout(item, pins, seen, pin, canvasWidth, canvasHeight, mapStartUS, mapEndUS)
+		if err != nil {
+			return nil, err
+		}
+		accepted = append(accepted, callout)
+	}
+	return accepted, nil
+}
+
+// admitMapCallout admits one pin's photo callout: the pin must be the verified
+// one, the photo contract must hold, and the box, window and asset must stay
+// inside what the map item already proves.
+func admitMapCallout(item semanticItem, pins map[string]SemanticMapPin, seen map[string]struct{}, pin editorialMapPinWire, canvasWidth, canvasHeight int, mapStartUS, mapEndUS int64) (editorialMapCallout, error) {
+	actual, ok := pins[pin.PinID]
+	if !ok {
+		return editorialMapCallout{}, fmt.Errorf("map callout references undeclared pin %q", pin.PinID)
+	}
+	if _, duplicate := seen[pin.PinID]; duplicate {
+		return editorialMapCallout{}, fmt.Errorf("map pin %q has duplicate callouts", pin.PinID)
+	}
+	seen[pin.PinID] = struct{}{}
+	callout := pin.Callout
+	if pin.Latitude != actual.Latitude || pin.Longitude != actual.Longitude {
+		return editorialMapCallout{}, fmt.Errorf("map callout pin %q coordinates differ from the verified map pin", pin.PinID)
+	}
+	if err := validateMapCalloutPhoto(pin, *callout); err != nil {
+		return editorialMapCallout{}, err
+	}
+	width, height, err := mapCalloutBox(pin.PinID, *callout, canvasWidth, canvasHeight)
+	if err != nil {
+		return editorialMapCallout{}, err
+	}
+	startUS, durationUS, err := mapCalloutWindowUS(pin.PinID, *callout, mapStartUS, mapEndUS)
+	if err != nil {
+		return editorialMapCallout{}, err
+	}
+	// The parent's asset_ref is the verified record: it must carry the same
+	// content digest and BE an image, decided by the shared predicate (whose
+	// media-type rule also accepts the bare `image` form) rather than by an
+	// `image/` prefix test that lived only here.
+	if !mapDeclaresVerifiedImage(item.Assets, *callout.Asset) {
+		return editorialMapCallout{}, fmt.Errorf("map pin %q callout asset does not match a verified map item asset_ref", pin.PinID)
+	}
+	return editorialMapCallout{PinID: pin.PinID, Asset: *callout.Asset, Placement: callout.Placement, MotionID: callout.Choreography,
+		Width: width, Height: height, StartUS: startUS, DurationUS: durationUS}, nil
+}
+
+// validateMapCalloutPhoto is the photo contract of the callout: a verified
+// asset, a published connector and placement, and a choreography that admits an
+// image.
+func validateMapCalloutPhoto(pin editorialMapPinWire, callout editorialMapCalloutWire) error {
+	// The callout names the asset; its identity rule is the canonical
+	// one rather than `len(SHA256) == 64` restated here. The media type
+	// stays out of this gate on purpose: the verified parent asset_ref
+	// below is where the compiler knows the type, and requiring the wire
+	// to repeat it would reject plans that are valid today.
+	asset := editoriallayers.AssetRef{}
+	if callout.Asset != nil {
+		asset = editoriallayers.AssetRef{AssetID: callout.Asset.AssetID, SHA256: callout.Asset.SHA256, MediaType: callout.Asset.MediaType}
+	}
+	if callout.Kind != "photo" || !editoriallayers.VerifiedAsset(&asset) ||
+		!mapCalloutConnectorSupported(callout.Connector) || !mapCalloutPlacementSupported(callout.Placement) || strings.TrimSpace(callout.Choreography) == "" {
+		return fmt.Errorf("map pin %q has an incomplete or unsupported photo callout", pin.PinID)
+	}
+	if !motionAdmitsTarget(callout.Choreography, TargetImage) {
+		return fmt.Errorf("map pin %q choreography %q does not admit an image callout", pin.PinID, callout.Choreography)
+	}
+	return nil
+}
+
+func mapCalloutPlacementSupported(placement string) bool {
+	switch placement {
+	case "", "auto", "left", "right", "above", "below":
+		return true
+	default:
+		return false
+	}
+}
+
+// mapCalloutBox resolves the authored box or the published default, and keeps
+// an authored box at least the minimum and at most half the canvas.
+func mapCalloutBox(pinID string, callout editorialMapCalloutWire, canvasWidth, canvasHeight int) (float64, float64, error) {
+	width, height := editorialMapCalloutDefaultWidth, editorialMapCalloutDefaultHeight
+	if callout.Width == 0 && callout.Height == 0 {
+		return width, height, nil
+	}
+	width, height = callout.Width, callout.Height
+	if width < editorialMapCalloutMinWidth || height < editorialMapCalloutMinHeight ||
+		width > float64(canvasWidth)/2 || height > float64(canvasHeight)/2 {
+		return 0, 0, fmt.Errorf("map pin %q callout box %gx%g is outside %gx%g..half canvas", pinID, width, height, editorialMapCalloutMinWidth, editorialMapCalloutMinHeight)
+	}
+	return width, height, nil
+}
+
+// mapCalloutWindowUS resolves the callout's own window or keeps zero so the
+// caller inherits the map item window, and keeps an authored window inside it.
+func mapCalloutWindowUS(pinID string, callout editorialMapCalloutWire, mapStartUS, mapEndUS int64) (int64, int64, error) {
+	if callout.StartUS == 0 && callout.DurationUS == 0 {
+		return 0, 0, nil
+	}
+	startUS, durationUS := callout.StartUS, callout.DurationUS
+	if startUS < 0 || durationUS <= 0 || startUS > maxInt64()-durationUS {
+		return 0, 0, fmt.Errorf("map pin %q callout window needs start_us >= 0 and duration_us > 0", pinID)
+	}
+	if startUS < mapStartUS || startUS+durationUS > mapEndUS {
+		return 0, 0, fmt.Errorf("map pin %q callout timing escapes its map item window", pinID)
+	}
+	return startUS, durationUS, nil
+}
+
+// mapDeclaresVerifiedImage reports whether the map item's asset_refs declare
+// the callout's asset with the same digest and a verified image media type.
+func mapDeclaresVerifiedImage(assets []SemanticAssetRef, want editorialAssetWire) bool {
+	for _, ref := range assets {
+		candidate := editoriallayers.AssetRef{AssetID: ref.ID, SHA256: ref.SHA256, MediaType: ref.MediaType}
+		if ref.ID == want.AssetID && strings.EqualFold(ref.SHA256, want.SHA256) && editoriallayers.VerifiedImageAsset(&candidate) {
+			return true
+		}
+	}
+	return false
+}
+
 func attachEditorialEntityData(src *semanticPlan, composition editorialCompositionWire) error {
 	if err := validateEditorialEnvelope(composition); err != nil {
 		return fmt.Errorf("entity attachment composition %w", err)
 	}
 	member := composition.Members[0]
-	if len(composition.Background) > 0 || len(composition.Chapter) > 0 || member.Link != nil || member.Persistent || member.Z != 0 {
-		return fmt.Errorf("entity attachment composition includes a background, chapter, link, persistence, or z-order that this lowering cannot preserve")
+	if err := validateEntityAttachmentMember(composition, member); err != nil {
+		return err
 	}
-	windowEnd := composition.Window.StartUS + composition.Window.DurationUS
-	if strings.TrimSpace(member.MemberID) == "" || strings.TrimSpace(member.EntityID) == "" || member.StartUS < composition.Window.StartUS ||
-		member.DurationUS <= 0 || member.StartUS > maxInt64()-member.DurationUS || member.StartUS+member.DurationUS > windowEnd || len(member.Attachments) == 0 {
-		return fmt.Errorf("entity attachment member requires identity, bounded timing, and at least one attachment")
+	// A member names an item or one segment of a fused chain; both resolve to
+	// the same projected parent so the checks below stay one implementation.
+	parent, found, err := attachmentParentItem(src, member.MemberID)
+	if err != nil {
+		return err
 	}
-	parentIndex := -1
-	for index := range src.Items {
-		if src.Items[index].ID == member.MemberID {
-			parentIndex = index
-			break
-		}
-	}
-	if parentIndex < 0 {
+	if !found {
 		return fmt.Errorf("entity attachment member %q does not identify an existing semantic image item", member.MemberID)
 	}
-	parent := src.Items[parentIndex]
-	if parent.SceneID != "" && parent.SceneID != composition.SceneID {
-		return fmt.Errorf("entity attachment member %q belongs to scene %q, not %q", member.MemberID, parent.SceneID, composition.SceneID)
-	}
-	parentEntityID := strings.TrimSpace(parent.EntityID)
-	if parent.EntityRef != nil {
-		if parentEntityID == "" {
-			parentEntityID = strings.TrimSpace(parent.EntityRef.EntityID)
-		}
-		if parentEntityID == "" {
-			parentEntityID = strings.TrimSpace(parent.EntityRef.CanonicalEntityID)
-		}
-	}
-	// member.EntityID is non-empty by the gate above, so an unresolved parent
-	// identity (parentEntityID == "") can never equal it: the comparison alone
-	// already rejects it with this same error, and a separate emptiness term
-	// would restate the comparison.
-	if parentEntityID != member.EntityID {
-		return fmt.Errorf("entity attachment member %q does not match its parent's verified entity identity", member.MemberID)
-	}
-	if member.MotionID != "" && member.MotionID != parent.MotionID {
-		return fmt.Errorf("entity attachment member %q motion differs from the active parent item", member.MemberID)
-	}
-	if member.Label != "" && member.Label != parent.Text {
-		return fmt.Errorf("entity attachment member %q label differs from the active parent item", member.MemberID)
-	}
-	if member.Asset != nil {
-		matched := false
-		for _, ref := range parent.Assets {
-			if ref.ID == member.Asset.AssetID && (member.Asset.SHA256 == "" || strings.EqualFold(ref.SHA256, member.Asset.SHA256)) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return fmt.Errorf("entity attachment member %q asset does not match the verified parent image", member.MemberID)
-		}
+	if err := validateEntityAttachmentParent(parent, composition.SceneID, member); err != nil {
+		return err
 	}
 	// As in the map gate: the member window is known non-empty and non-
 	// overflowing, so a degenerate parent window is always caught by the
@@ -441,50 +479,186 @@ func attachEditorialEntityData(src *semanticPlan, composition editorialCompositi
 	if _, duplicate := src.editorialAttachments[member.MemberID]; duplicate {
 		return fmt.Errorf("entity %q has more than one attachment composition", member.MemberID)
 	}
+	admitted, err := admitEditorialAttachments(member, parentStartUS, parentEndUS)
+	if err != nil {
+		return err
+	}
+	src.editorialAttachments[member.MemberID] = admitted
+	return nil
+}
+
+// validateEntityAttachmentMember owns the two gates that read only the wire:
+// the composition fields this lowering cannot preserve, and the member's
+// identity and timing envelope inside the composition window.
+func validateEntityAttachmentMember(composition editorialCompositionWire, member editorialCompositionMember) error {
+	if len(composition.Background) > 0 || len(composition.Chapter) > 0 || member.Link != nil || member.Persistent || member.Z != 0 {
+		return fmt.Errorf("entity attachment composition includes a background, chapter, link, persistence, or z-order that this lowering cannot preserve")
+	}
+	windowEnd := composition.Window.StartUS + composition.Window.DurationUS
+	if strings.TrimSpace(member.MemberID) == "" || strings.TrimSpace(member.EntityID) == "" || member.StartUS < composition.Window.StartUS ||
+		member.DurationUS <= 0 || member.StartUS > maxInt64()-member.DurationUS || member.StartUS+member.DurationUS > windowEnd || len(member.Attachments) == 0 {
+		return fmt.Errorf("entity attachment member requires identity, bounded timing, and at least one attachment")
+	}
+	return nil
+}
+
+// validateEntityAttachmentParent checks that the resolved item is the entity the
+// composition names, in the scene it names, with the same motion, label and
+// authoritative image asset.
+func validateEntityAttachmentParent(parent semanticItem, sceneID string, member editorialCompositionMember) error {
+	if parent.SceneID != "" && parent.SceneID != sceneID {
+		return fmt.Errorf("entity attachment member %q belongs to scene %q, not %q", member.MemberID, parent.SceneID, sceneID)
+	}
+	// member.EntityID is non-empty by the member gate above, so an unresolved
+	// parent identity ("") can never equal it: the comparison alone already
+	// rejects it with this same error, and a separate emptiness term would
+	// restate the comparison.
+	if parentEntityIdentity(parent) != member.EntityID {
+		return fmt.Errorf("entity attachment member %q does not match its parent's verified entity identity", member.MemberID)
+	}
+	if member.MotionID != "" && member.MotionID != parent.MotionID {
+		return fmt.Errorf("entity attachment member %q motion differs from the active parent item", member.MemberID)
+	}
+	if member.Label != "" && member.Label != parent.Text {
+		return fmt.Errorf("entity attachment member %q label differs from the active parent item", member.MemberID)
+	}
+	if member.Asset != nil && !parentDeclaresAsset(parent.Assets, *member.Asset) {
+		return fmt.Errorf("entity attachment member %q asset does not match the verified parent image", member.MemberID)
+	}
+	return nil
+}
+
+// parentEntityIdentity is the one resolution of an item's verified entity
+// identity: the item field first, then entity_ref's explicit id, then its
+// canonical id.
+func parentEntityIdentity(item semanticItem) string {
+	identity := strings.TrimSpace(item.EntityID)
+	if ref := item.EntityRef; ref != nil {
+		if identity == "" {
+			identity = strings.TrimSpace(ref.EntityID)
+		}
+		if identity == "" {
+			identity = strings.TrimSpace(ref.CanonicalEntityID)
+		}
+	}
+	return identity
+}
+
+// parentDeclaresAsset reports whether the item's asset_refs declare the named
+// asset. An empty declared digest matches any digest, as on the wire.
+func parentDeclaresAsset(assets []SemanticAssetRef, want editorialAssetWire) bool {
+	for _, ref := range assets {
+		if ref.ID == want.AssetID && (want.SHA256 == "" || strings.EqualFold(ref.SHA256, want.SHA256)) {
+			return true
+		}
+	}
+	return false
+}
+
+// semanticItemByID finds the compiled item a composition member names. Plan item
+// ids are unique by construction, so the first match is the item.
+func semanticItemByID(items []semanticItem, id string) (semanticItem, bool) {
+	for index := range items {
+		if items[index].ID == id {
+			return items[index], true
+		}
+	}
+	return semanticItem{}, false
+}
+
+// admitEditorialAttachments validates every declared attachment and fills the
+// window each one inherits from the member. It never mutates the wire: the
+// admitted copies are what the plan stores.
+func admitEditorialAttachments(member editorialCompositionMember, parentStartUS, parentEndUS int64) ([]editorialAttachmentWire, error) {
 	seen := make(map[string]struct{}, len(member.Attachments))
 	admitted := append([]editorialAttachmentWire(nil), member.Attachments...)
 	for index, attachment := range member.Attachments {
-		id := strings.TrimSpace(attachment.AttachmentID)
-		if id == "" {
-			id = fmt.Sprintf("%s_attachment_%d", member.MemberID, index+1)
+		id, err := editorialAttachmentID(member.MemberID, index, attachment, seen)
+		if err != nil {
+			return nil, err
 		}
-		if _, duplicate := seen[id]; duplicate || strings.TrimSpace(attachment.Value) == "" {
-			return fmt.Errorf("attachment %q is duplicated or has no value", id)
+		if err := validateEditorialAttachment(id, attachment); err != nil {
+			return nil, err
 		}
-		seen[id] = struct{}{}
-		switch attachment.Role {
-		case "date":
-		case "metric":
-			if strings.TrimSpace(attachment.Unit) == "" {
-				return fmt.Errorf("metric attachment %q requires a unit", id)
-			}
-		case "caption":
-			return fmt.Errorf("attachment %q role caption is not supported by the final text lowering", id)
-		default:
-			return fmt.Errorf("attachment %q has unsupported role %q", id, attachment.Role)
-		}
-		if attachment.Position != "" && attachment.Position != "auto" && attachment.Position != "above" &&
-			attachment.Position != "below" && attachment.Position != "left" && attachment.Position != "right" && attachment.Position != "badge" {
-			return fmt.Errorf("attachment %q has unsupported position %q", id, attachment.Position)
-		}
-		if attachment.MotionID != "" && !motionAdmitsTarget(attachment.MotionID, attachment.Role) {
-			return fmt.Errorf("attachment %q motion %q does not admit target %q", id, attachment.MotionID, attachment.Role)
-		}
-		startUS, durationUS := member.StartUS, member.DurationUS
-		if attachment.StartUS != 0 || attachment.DurationUS != 0 {
-			startUS, durationUS = attachment.StartUS, attachment.DurationUS
-			if startUS < 0 || durationUS <= 0 || startUS > maxInt64()-durationUS {
-				return fmt.Errorf("attachment %q window needs start_us >= 0 and duration_us > 0", id)
-			}
-			if startUS < parentStartUS || startUS+durationUS > parentEndUS {
-				return fmt.Errorf("attachment %q timing escapes its parent image timing", id)
-			}
+		startUS, durationUS, err := editorialAttachmentWindowUS(id, member, attachment, parentStartUS, parentEndUS)
+		if err != nil {
+			return nil, err
 		}
 		admitted[index].StartUS = startUS
 		admitted[index].DurationUS = durationUS
 	}
-	src.editorialAttachments[member.MemberID] = admitted
+	return admitted, nil
+}
+
+// editorialAttachmentID derives the attachment's identity (the authored id or
+// the stable member-derived default) and rejects a duplicate or a value-less
+// attachment.
+func editorialAttachmentID(memberID string, index int, attachment editorialAttachmentWire, seen map[string]struct{}) (string, error) {
+	id := strings.TrimSpace(attachment.AttachmentID)
+	if id == "" {
+		id = fmt.Sprintf("%s_attachment_%d", memberID, index+1)
+	}
+	if _, duplicate := seen[id]; duplicate || strings.TrimSpace(attachment.Value) == "" {
+		return "", fmt.Errorf("attachment %q is duplicated or has no value", id)
+	}
+	seen[id] = struct{}{}
+	return id, nil
+}
+
+// validateEditorialAttachment rejects a role, position or motion the text
+// lowering cannot honour.
+func validateEditorialAttachment(id string, attachment editorialAttachmentWire) error {
+	if err := validateEditorialAttachmentRole(id, attachment); err != nil {
+		return err
+	}
+	if !editorialAttachmentPositionSupported(attachment.Position) {
+		return fmt.Errorf("attachment %q has unsupported position %q", id, attachment.Position)
+	}
+	if attachment.MotionID != "" && !motionAdmitsTarget(attachment.MotionID, attachment.Role) {
+		return fmt.Errorf("attachment %q motion %q does not admit target %q", id, attachment.MotionID, attachment.Role)
+	}
 	return nil
+}
+
+func validateEditorialAttachmentRole(id string, attachment editorialAttachmentWire) error {
+	switch attachment.Role {
+	case "date":
+		return nil
+	case "metric":
+		if strings.TrimSpace(attachment.Unit) == "" {
+			return fmt.Errorf("metric attachment %q requires a unit", id)
+		}
+		return nil
+	case "caption":
+		return fmt.Errorf("attachment %q role caption is not supported by the final text lowering", id)
+	default:
+		return fmt.Errorf("attachment %q has unsupported role %q", id, attachment.Role)
+	}
+}
+
+func editorialAttachmentPositionSupported(position string) bool {
+	switch position {
+	case "", "auto", "above", "below", "left", "right", "badge":
+		return true
+	default:
+		return false
+	}
+}
+
+// editorialAttachmentWindowUS resolves the attachment's own window or inherits
+// the member window, and keeps an authored window inside the parent image.
+func editorialAttachmentWindowUS(id string, member editorialCompositionMember, attachment editorialAttachmentWire, parentStartUS, parentEndUS int64) (int64, int64, error) {
+	if attachment.StartUS == 0 && attachment.DurationUS == 0 {
+		return member.StartUS, member.DurationUS, nil
+	}
+	startUS, durationUS := attachment.StartUS, attachment.DurationUS
+	if startUS < 0 || durationUS <= 0 || startUS > maxInt64()-durationUS {
+		return 0, 0, fmt.Errorf("attachment %q window needs start_us >= 0 and duration_us > 0", id)
+	}
+	if startUS < parentStartUS || startUS+durationUS > parentEndUS {
+		return 0, 0, fmt.Errorf("attachment %q timing escapes its parent image timing", id)
+	}
+	return startUS, durationUS, nil
 }
 
 func validateEditorialSummary(composition editorialCompositionWire) error {

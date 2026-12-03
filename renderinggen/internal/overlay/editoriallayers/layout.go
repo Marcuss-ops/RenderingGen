@@ -87,10 +87,23 @@ func (p *Plan) ResolveAttachmentPlacements(context LayoutContext) ([]PhysicalPla
 
 func chooseAttachmentPosition(requested string, parent Rect, size Size, safe Rect, occupied []Rect, gap float64) (string, Rect, bool) {
 	positions := []string{requested}
-	if requested == "" || requested == "auto" {
-		positions = []string{"below", "above", "right", "left"}
+	auto := requested == "" || requested == "auto"
+	if auto {
+		// Sides first: a date under (or beside) its card is the editorial
+		// look. A card that owns most of the canvas height — the canonical
+		// square entity portrait at 1080p — leaves no safe side slot, and a
+		// badge on the card itself is the last resort: the published placement
+		// vocabulary already includes `badge` for exactly that corner.
+		positions = []string{"below", "above", "right", "left", "badge"}
 	}
 	for _, position := range positions {
+		if auto && position == "badge" && parent.Width >= safe.Width && parent.Height >= safe.Height {
+			// A full-bleed parent owns the safe area by design; stamping a badge
+			// on it would cover the frame the composition deliberately gave the
+			// image, so the automatic placement still fails closed there. An
+			// explicitly requested badge keeps its historical behaviour.
+			continue
+		}
 		candidate, ok := attachmentRect(position, parent, size, gap)
 		if !ok || !containsRect(safe, candidate) || overlapsAny(candidate, occupied) {
 			continue

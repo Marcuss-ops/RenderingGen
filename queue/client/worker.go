@@ -429,7 +429,10 @@ func (c *Client) Capabilities(ctx context.Context) ([]string, error) {
 	return getJSON[[]string](ctx, c, "/capabilities", "capabilities")
 }
 
-// Retry resets a failed job back to pending state so it can be re-claimed.
+// Retry resets a failed job back to pending state so it can be re-claimed. It
+// is idempotent for a job that is already pending, rendered, running or
+// finalizing: the queue answers 204 and the caller reuses the existing render.
+// A terminal job (completed/cancelled) is a conflict.
 func (c *Client) Retry(ctx context.Context, id string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/jobs/"+url.PathEscape(id)+"/retry", nil)
 	if err != nil {

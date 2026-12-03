@@ -61,16 +61,18 @@ func ParsePublicationPolicy(declared string) (PublicationPolicy, bool) {
 
 // ResolvePublicationPolicy is the SINGLE canonical resolver. A job's declared
 // policy (the requested publication policy, carried by the submitter) wins;
-// an undeclared queue render job defaults to object-store-only, because the
-// queue contract is "render a segment", not "deliver a segment". Changing
-// who delivers for a job type means changing this one function — never a
-// scattered `if job.JobType == ...` in the pools.
-func ResolvePublicationPolicy(declared, jobType string) PublicationPolicy {
+// an undeclared job defaults to object-store-only, because the queue contract
+// is "render a segment", not "deliver a segment". Every publication decision —
+// segment and assembled parent — calls this function; none may infer intent
+// from a configured capability.
+//
+// There is deliberately no job-type case table: no job type currently changes
+// the default, and a speculative parameter invited callers to treat technology
+// (which type this is) as intent (who delivers). Add one only when a real job
+// type must differ, with the job-type contract and its test.
+func ResolvePublicationPolicy(declared string) PublicationPolicy {
 	if policy, ok := ParsePublicationPolicy(declared); ok {
 		return policy
 	}
-	// The table currently defaults every queue render type to store-only
-	// (jobType is the resolver's second input so a future render-and-deliver
-	// job type is added here as its own case, in this one function).
 	return PublicationObjectStoreOnly
 }

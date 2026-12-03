@@ -1,0 +1,32 @@
+{
+  "map": [
+    {
+      "PinID": "target",
+      "Asset": {
+        "asset_id": "pin-photo",
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "media_type": "image/jpeg"
+      },
+      "Placement": "auto",
+      "MotionID": "image_focus_reveal",
+      "Width": 220,
+      "Height": 140,
+      "StartUS": 0,
+      "DurationUS": 0
+    },
+    {
+      "PinID": "second",
+      "Asset": {
+        "asset_id": "pin-photo",
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "media_type": "image/jpeg"
+      },
+      "Placement": "left",
+      "MotionID": "image_focus_reveal",
+      "Width": 300,
+      "Height": 180,
+      "StartUS": 1000000,
+      "DurationUS": 1000000
+    }
+  ]
+}

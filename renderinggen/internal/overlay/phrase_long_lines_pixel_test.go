@@ -163,15 +163,6 @@ func frameRGBAt(t *testing.T, path string, frame, w, h int) []byte {
 // rather than from an absolute colour: on a dark background the preset's glow
 // and drop shadow are far enough from the background to count as ink under a
 // fixed threshold, and they bridge every gap between lines into one band.
-func inkLineBands(rgb []byte, w, h int) (int, string) {
-	lum := make([]int, w*h)
-	for i := 0; i < w*h; i++ {
-		j := i * 3
-		lum[i] = (int(rgb[j]) + int(rgb[j+1]) + int(rgb[j+2])) / 3
-	}
-	return inkLineBandsFromLuma(lum, w, h)
-}
-
 func inkLineBandsRGBA(rgba []byte, w, h int) (int, string) {
 	lum := make([]int, w*h)
 	for i := 0; i < w*h; i++ {

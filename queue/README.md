@@ -115,6 +115,18 @@ history — its later `complete`/`fail` reports are rejected because the job is
 no longer running. Cancellation never increments `attempts`: every claim that
 would have invoked Chronon already happened before the cancel.
 
+#### `POST /jobs/{id}/retry`
+
+Request body is ignored. Response `204 No Content`. Retry is **idempotent for
+a job that is already scheduled or in flight**: `pending`, `rendered`,
+`running` and `finalizing` are successful no-ops, so a producer re-running a
+video whose render is still queued waits for or reuses that render instead of
+failing with `cannot retry non-failed job`. A `failed` job is reset to
+`pending` and its progress is cleared. A terminal job returns `409 Conflict`:
+`completed` already has an artifact and `cancelled` is final. An unknown job
+returns `404`. A retry never increments `attempts`, never steals a lease and
+never enqueues a duplicate FIFO entry.
+
 #### `GET /jobs/{id}`
 
 Response `200 OK` — the full job, including `state`, `attempts`, timestamps and
@@ -363,6 +375,13 @@ validates the same facts; it is currently **certified but unwired** (no
 production caller) because overlays are composited inside the single Chronon
 render pass (`clip-render-plan.v1` → `PlanOverlaySegment`), so it must not be
 described as the production assembly path.
+
+Publication of the assembled parent obeys the same `publication_policy` as
+every other job: omitted (or `object_store_only`) means the submitter owns
+Drive delivery, and `object_store_and_drive` asks the worker to upload it. A
+parent whose required upload or completion report fails is re-claimable in
+`rendered` state with its durable artifact, so the retry publishes only — it
+never re-reads the child inputs or re-assembles the family.
 
 ### Worker
 

@@ -459,7 +459,7 @@ func (s *Repository) RecoverableParents(_ context.Context) ([]string, error) {
 	ids := make([]string, 0)
 	for id, children := range s.children {
 		job := s.jobs[id]
-		if len(children) > 0 && job != nil && (job.State == model.StatePending || job.State == model.StateFinalizing) {
+		if len(children) > 0 && job != nil && (job.State == model.StatePending || job.State == model.StateFinalizing || job.State == model.StateRendered) {
 			ids = append(ids, id)
 		}
 	}
@@ -633,7 +633,7 @@ func (s *Repository) ClaimFinalization(_ context.Context, parentJobID, workerID 
 	if job.State == model.StateFinalizing {
 		return nil, false, 0, nil
 	}
-	if job.State != model.StatePending && job.State != model.StateRunning {
+	if job.State != model.StatePending && job.State != model.StateRunning && job.State != model.StateRendered {
 		return nil, false, 0, fmt.Errorf("parent job %s is in state %q", parentJobID, job.State)
 	}
 	job.State = model.StateFinalizing
@@ -749,7 +749,12 @@ func (s *Repository) Renew(_ context.Context, id, workerID string, generation in
 	return nil
 }
 
-// Retry resets a failed job back to pending state for re-execution.
+// Retry makes a job that is already scheduled or in flight idempotent: a
+// producer re-running the same video reuses the existing render instead of
+// failing with "cannot retry non-failed job". A failed job is reset to
+// pending; a pending/rendered/running/finalizing job is a successful no-op
+// (the work is already queued or leased). Only a terminal job is rejected:
+// completed already has an artifact, and cancelled is final.
 func (s *Repository) Retry(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -758,17 +763,27 @@ func (s *Repository) Retry(_ context.Context, id string) error {
 	if !exists {
 		return fmt.Errorf("job %s: %w", id, repository.ErrNotFound)
 	}
-	if job.State != model.StateFailed {
-		return fmt.Errorf("job %s is in state %q, cannot retry non-failed job", id, job.State)
+	switch job.State {
+	case model.StateFailed:
+		job.State = model.StatePending
+		job.Worker = ""
+		job.FailReason = ""
+		job.QueuedAt = time.Now()
+		job.LeaseUntil = time.Time{}
+		job.Progress = nil
+		s.appendOrderLocked(id)
+		return nil
+	case model.StatePending, model.StateRendered, model.StateRunning, model.StateFinalizing:
+		// Already scheduled or in flight: reuse it. Do not reset progress,
+		// attempts or the lease, and do not enqueue a duplicate FIFO entry.
+		return nil
+	case model.StateCompleted:
+		return fmt.Errorf("job %s is in state %q, cannot retry completed job: its artifact already exists", id, job.State)
+	case model.StateCancelled:
+		return fmt.Errorf("job %s is in state %q, cannot retry cancelled job: cancellation is terminal", id, job.State)
+	default:
+		return fmt.Errorf("job %s is in state %q, cannot retry", id, job.State)
 	}
-	job.State = model.StatePending
-	job.Worker = ""
-	job.FailReason = ""
-	job.QueuedAt = time.Now()
-	job.LeaseUntil = time.Time{}
-	job.Progress = nil
-	s.appendOrderLocked(id)
-	return nil
 }
 
 // Cancel moves a job that has not reached a terminal state to cancelled.

@@ -61,6 +61,24 @@ func TestResolveAttachmentBadgeMayOverlayParentWithinSafeArea(t *testing.T) {
 	}
 }
 
+// A canonical square entity portrait on 1080p leaves no safe side slot for the
+// measured date box. `auto` badges it on the card instead of failing the whole
+// render; a full-bleed parent still fails closed (see the next test).
+func TestResolveAttachmentAutoBadgesACardWithoutSideSlot(t *testing.T) {
+	placements, err := attachmentPlan("auto").ResolveAttachmentPlacements(LayoutContext{
+		CanvasWidth: 1920, CanvasHeight: 1080, SafeInset: 64.8, Gap: 27,
+		LayerBounds: map[string]Rect{"entity": {X: 550, Y: 130, Width: 820, Height: 820}},
+		LayerSizes:  map[string]Size{"entity#date": {Width: 537.6, Height: 65.1}},
+	})
+	if err != nil {
+		t.Fatalf("a card with canvas margins must still host its date: %v", err)
+	}
+	want := Rect{X: 805.4, Y: 157, Width: 537.6, Height: 65.1}
+	if len(placements) != 1 || placements[0].Position != "badge" || placements[0].Bounds != want {
+		t.Fatalf("placement = %+v, want the badge %+v on the card", placements, want)
+	}
+}
+
 func TestResolveAttachmentPlacementFailsClosedWhenNoSafeSlotFits(t *testing.T) {
 	_, err := attachmentPlan("auto").ResolveAttachmentPlacements(LayoutContext{
 		CanvasWidth: 320, CanvasHeight: 180, SafeInset: 24, Gap: 16,

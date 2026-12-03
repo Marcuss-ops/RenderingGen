@@ -90,6 +90,9 @@ func TestPublishReusesAnIdenticalExistingFile(t *testing.T) {
 	if res.MD5Checksum != abcMD5 || res.SizeBytes != 3 {
 		t.Fatalf("result integrity = md5 %q size %d, want the existing file's", res.MD5Checksum, res.SizeBytes)
 	}
+	if !res.IntegrityVerified {
+		t.Fatal("an existing file matched by provider md5 must be integrity-verified")
+	}
 }
 
 // TestPublishUploadsWhenTheSameNameHoldsDifferentBytes pins the other side: a

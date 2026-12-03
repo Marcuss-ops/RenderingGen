@@ -18,6 +18,25 @@ content address says *what the bytes are*, never *that they were certified for
 a job*: two jobs with identical bytes share an address, but only the job with a
 ledger row owns the result.
 
+### What the queue completion gate proves — and what it does not
+
+The queue cannot read object storage, so `Complete`/`Rendered` validate the
+reference **formally**:
+
+- `artifact_hash` is a canonical lowercase SHA-256;
+- `storage_key` *is* that address (the store is content-addressed);
+- the raw-timing sidecar key and hash name the same address;
+- a video output carries a positive `frame_count` and `duration_us`.
+
+This rejects a reference no consumer could resolve. It does **not** prove the
+bytes exist or match the hash — that proof belongs to the worker holding the
+lease, which computes the hash, uploads the bytes, and verifies what it can
+(store address verification, and for Drive the provider-reported size + MD5).
+The queue is the authoritative **ledger of that claim**, not a second byte
+verifier. The boundary is intentional; `TestParentFinalizerStoresPublishesAndCompletes`
+and the repository conformance suite exercise the worker-to-ledger shape end to
+end.
+
 ### Order inside `storeArtifact`
 
 1. `resolveStoreIdentity` — staged digest, receipt identity, or a direct hash;
@@ -58,9 +77,15 @@ owns. Collection is reference-driven:
    clip would collect a sidecar the row still points at.
 
    ```sh
+   cd queue
    DATABASE_URL='postgres://…/renderinggen?sslmode=disable' \
      go run ./cmd/artifact-keys -out /var/tmp/referenced-keys.txt
    ```
+
+   The command lives in the `queue` module, not `renderinggen`; the export
+   must be refreshed at least once per protection window (see the
+   freshness gap in
+   [`RG-AUD-10`](../tickets/render-audit-2026-12-03/10-EXPORT-RIFERIMENTI-SCHEDULATO.md)).
 
 2. **Dry run the store.** The default is a dry run; the report names every
    unreferenced object and the reason.
@@ -102,12 +127,27 @@ shipped default; raise it if render retries can take longer.
 - `-gc` never serves traffic; run it from a maintenance job, not on the live
   process.
 
+### Automatic TTL/LRU sweeps
+
+The objectstore process can run an opt-in age/LRU sweep
+(`OBJECTSTORE_MAX_AGE`, `OBJECTSTORE_MAX_BYTES`). It is **reference-gated**, not
+a pure TTL: `OBJECTSTORE_REFERENCED` must name the same ledger export used by
+`-gc`, and a sweep without it is refused (`ErrEmptyReferenceSet`). Every pass
+reloads the file; an address in it is never deleted, whatever its age or the
+volume pressure. If the file is unavailable, the pass is skipped and logged.
+`OBJECTSTORE_PINNED_KEYS` / `OBJECTSTORE_PINNED_FILE` protect shared assets
+that outlive a single job (the canonical fonts are the measured case). Neither
+age nor recency is ownership: a TTL alone is not a safety guarantee.
+
 ### Suggested cadence
 
 Run the export + dry run daily and keep the log; delete weekly after review.
 The orphan count and byte count in the `gc scan:` line are the observable
 metric — a jump means publications are failing between "verified" and
 "ledgered", which is worth investigating before it becomes a disk alert.
+Refresh `OBJECTSTORE_REFERENCED` at least once per `-min-age` / `ProtectAge`
+window; a stale export can only protect fewer objects, so it must be younger
+than the protection window to be safe.
 
 ## Manual recovery
 

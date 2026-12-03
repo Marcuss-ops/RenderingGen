@@ -535,7 +535,7 @@ func (r *Repository) RecoverableParents(ctx context.Context) ([]string, error) {
 	ctx, cancel := r.opContext(ctx)
 	defer cancel()
 	rows, err := r.db.QueryContext(ctx, `SELECT parent.id FROM render_jobs AS parent
-		WHERE parent.state IN `+stateIn(model.StatePending, model.StateFinalizing)+`
+		WHERE parent.state IN `+stateIn(model.StatePending, model.StateFinalizing, model.StateRendered)+`
 		AND EXISTS (SELECT 1 FROM render_jobs child WHERE child.parent_job_id = parent.id)
 		ORDER BY parent.queued_at ASC`)
 	if err != nil {

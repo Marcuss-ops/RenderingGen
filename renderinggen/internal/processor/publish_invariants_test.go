@@ -5,12 +5,14 @@ package processor
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/artifactdb"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/drive"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/metricnames"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/storage"
 )
@@ -64,17 +66,15 @@ func TestPublishSkipsDriveForQueueJobs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
-	for _, jobType := range []string{queue.JobTypeRenderSegment, queue.JobTypeOverlayRender, queue.JobTypeOverlayPrepare} {
-		published, err := proc.Publish(context.Background(), validJob().ID, jobType, string(PublicationObjectStoreOnly), artifact)
-		if err != nil {
-			t.Fatalf("publish (%s): %v", jobType, err)
-		}
-		if published.DriveFileID != "" || published.DriveLink != "" {
-			t.Fatalf("queue job %s must not reach Drive: %+v", jobType, published)
-		}
-		if published.Metrics["publication_drive_skipped_by_policy"] != 1 {
-			t.Fatalf("queue job %s must record the policy skip: %v", jobType, published.Metrics)
-		}
+	published, err := proc.Publish(context.Background(), validJob().ID, string(PublicationObjectStoreOnly), artifact)
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if published.DriveFileID != "" || published.DriveLink != "" {
+		t.Fatalf("store-only job must not reach Drive: %+v", published)
+	}
+	if published.Metrics["publication_drive_skipped_by_policy"] != 1 {
+		t.Fatalf("store-only job must record the policy skip: %v", published.Metrics)
 	}
 	if rec, _ := ledger.Get(validJob().ID); rec.DriveUploadUS != 0 {
 		t.Fatalf("queue job publish must not touch the drive ledger: %+v", rec)
@@ -266,5 +266,47 @@ func TestPublishSHAChainInvariant(t *testing.T) {
 	}
 	if got := storage.Hash(written); got != localSHA {
 		t.Fatalf("drive file sha = %s, want %s", got, localSHA)
+	}
+}
+
+// failingDriveUpdater is a diagnostic mirror whose Record succeeds but whose
+// drive-metric update fails: the pathological case that used to turn a
+// completed Drive upload into a failed job.
+type failingDriveUpdater struct{ *artifactdb.MemoryRecorder }
+
+func (failingDriveUpdater) UpdateDrive(context.Context, string, int64) error {
+	return errors.New("diagnostic mirror unavailable")
+}
+
+// TestPublishSucceedsWhenDiagnosticDriveMirrorFails pins the error-semantics
+// contract: the worker-local ledger is a non-authoritative mirror, so its
+// drive-metric write failure must not invalidate an upload the provider already
+// accepted. The failure is carried on the artifact as mirror_failure=1, the
+// same vocabulary recordArtifact uses for its own mirror failures.
+func TestPublishSucceedsWhenDiagnosticDriveMirrorFails(t *testing.T) {
+	proc, store, renderer := newProcessorWith(t, Options{
+		ArtifactRecorder: failingDriveUpdater{artifactdb.NewMemory()},
+		Publisher:        drive.NewMock(t.TempDir(), 0),
+	})
+	if err := store.Put(context.Background(), videoHash, []byte("video-bytes")); err != nil {
+		t.Fatalf("put asset: %v", err)
+	}
+	renderer.write = func(path string) error {
+		return os.WriteFile(path, []byte("output-bytes"), 0o644)
+	}
+
+	artifact, err := proc.Render(context.Background(), validJob())
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	published, err := proc.publishToDrive(context.Background(), validJob().ID, artifact)
+	if err != nil {
+		t.Fatalf("a diagnostic mirror failure must not fail a completed publication: %v", err)
+	}
+	if published.DriveFileID == "" || published.DriveLink == "" {
+		t.Fatalf("publication identity was dropped: %+v", published)
+	}
+	if published.Metrics[metricnames.MirrorFailure] != 1 {
+		t.Fatalf("mirror_failure = %v, want 1 (artifact %+v)", published.Metrics[metricnames.MirrorFailure], published)
 	}
 }

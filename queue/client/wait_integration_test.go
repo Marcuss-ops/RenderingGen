@@ -7,6 +7,7 @@ package client_test
 import (
 	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,8 +49,9 @@ func TestWaitTerminalEndToEndWithRealQueue(t *testing.T) {
 	// Park the server-side long poll, then complete the job.
 	time.Sleep(150 * time.Millisecond)
 	start := time.Now()
+	hex := strings.Repeat("a", 64)
 	if err := svc.Complete(context.Background(), "job-1", "w1", 1, model.Artifact{
-		StorageKey: "abc", ArtifactHash: "abc", SizeBytes: 1, ContentType: "video/mp4", FrameCount: 1, DurationUS: 1,
+		StorageKey: hex, ArtifactHash: hex, SizeBytes: 1, ContentType: "video/mp4", FrameCount: 1, DurationUS: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}

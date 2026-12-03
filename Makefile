@@ -202,6 +202,26 @@ verify: test-gofmt test-module-standalone deadcode
 	exit $$fail
 	@$(MAKE) test-unit
 
+# quality-report — reproducible complexity/duplication measurements.
+#
+# This is a REPORT, not a gate: the repository still carries functions above
+# the review thresholds (see docs/tickets/render-audit-2026-12-03/MEASUREMENTS.md).
+# Turning those into a hard threshold today would fail on day one; the existing
+# CI gates (vet, deadcode, race tests, architecture conformance) are the
+# anti-regression floor. Use this target to measure a change and to ratchet the
+# worst offenders down deliberately. Versions are pinned for reproducibility.
+QUALITY_GOCYCLO_VERSION ?= v0.6.0
+QUALITY_GOCognit_VERSION ?= v1.2.0
+QUALITY_DUPL_VERSION ?= v1.1.0
+
+quality-report:
+	@echo "=== production functions: cyclomatic complexity > 10 (top 25) ==="
+	@cd renderinggen && go run github.com/fzipp/gocyclo/cmd/gocyclo@$(QUALITY_GOCYCLO_VERSION) -over 10 . 2>/dev/null | grep -v '_test.go' | sort -rn | head -25 || true
+	@echo "=== production functions: cognitive complexity > 15 (top 25) ==="
+	@cd renderinggen && go run github.com/uudashr/gocognit/cmd/gocognit@$(QUALITY_GOCognit_VERSION) -over 15 . 2>/dev/null | grep -v '_test.go' | sort -rn | head -25 || true
+	@echo "=== structural clones >= 120 tokens ==="
+	@cd renderinggen && go run github.com/mibk/dupl@$(QUALITY_DUPL_VERSION) -t 120 . || true
+
 test-certification:
 	cd renderinggen && go test -tags certification -count=1 ./internal/overlay/
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/chronon"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/drive"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/media"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/metricnames"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/storage"
 )
@@ -22,10 +25,16 @@ import (
 type finalizerQueue struct {
 	children  []*queue.Job
 	claimed   bool
+	claims    int
 	completed *queue.Artifact
 	// claimResult, when set, is the claimed parent job returned by the claim
 	// (carrying the anchor's RenderPlan — the audio-aware assembly input).
 	claimResult *queue.Job
+	// rendered is the durable artifact a failed publication leaves for the
+	// publication-only retry; the second claim returns it on the parent job.
+	rendered        *queue.Artifact
+	renderedReason  string
+	permanentFailed string
 	// events records the protocol order — every child-family read and the
 	// claim — so a test can assert how many reads the completion path costs and
 	// that the claim sits between them.
@@ -38,18 +47,36 @@ func (q *finalizerQueue) Children(context.Context, string) ([]*queue.Job, error)
 }
 func (q *finalizerQueue) ClaimFinalization(context.Context, string) (*queue.Job, bool, error) {
 	q.events = append(q.events, "claim")
-	if q.claimed {
+	q.claims++
+	if q.claims == 1 {
+		q.claimed = true
+		if q.claimResult != nil {
+			return q.claimResult, true, nil
+		}
+		return &queue.Job{ID: "parent", Lease: time.Hour}, true, nil
+	}
+	if q.rendered == nil {
 		return nil, false, nil
 	}
-	q.claimed = true
+	job := &queue.Job{ID: "parent", Lease: time.Hour, Artifact: q.rendered}
 	if q.claimResult != nil {
-		return q.claimResult, true, nil
+		job.PublicationPolicy = q.claimResult.PublicationPolicy
+		job.JobType = q.claimResult.JobType
 	}
-	return &queue.Job{ID: "parent", Lease: time.Hour}, true, nil
+	return job, true, nil
 }
 func (q *finalizerQueue) Renew(context.Context, string, int64) error { return nil }
 func (q *finalizerQueue) Complete(_ context.Context, _ string, _ int64, artifact queue.Artifact) error {
 	q.completed = &artifact
+	return nil
+}
+func (q *finalizerQueue) Rendered(_ context.Context, _ string, _ int64, reason string, artifact queue.Artifact) error {
+	q.rendered = &artifact
+	q.renderedReason = reason
+	return nil
+}
+func (q *finalizerQueue) FailPermanently(_ context.Context, _ string, _ int64, reason string) error {
+	q.permanentFailed = reason
 	return nil
 }
 
@@ -82,6 +109,57 @@ func (finalizerAssembler) Assemble(_ context.Context, req chronon.AssembleReques
 	return nil
 }
 
+// TestParentFinalizerRefusesToFinalizeWithoutStore pins the fail-closed
+// persistence contract: a finalizer with no object store cannot publish the
+// assembled parent, so it must refuse before claiming the family. Returning
+// artifact metadata without uploading the bytes would complete a parent no
+// consumer can fetch.
+func TestParentFinalizerRefusesToFinalizeWithoutStore(t *testing.T) {
+	children := []*queue.Job{
+		{ID: "c0", ChunkIndex: 0, FrameRange: &queue.FrameRange{Start: 0, End: 10}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-a")},
+		{ID: "c1", ChunkIndex: 1, FrameRange: &queue.FrameRange{Start: 10, End: 20}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-b")},
+	}
+	q := &finalizerQueue{children: children}
+	f := NewParentFinalizer(q, nil, finalizerAssembler{}, nil, "worker", t.TempDir())
+	finalized, artifact, err := f.Finalize(context.Background(), "parent", 0, 20)
+	if err == nil || finalized {
+		t.Fatalf("finalized=%t artifact=%+v err=%v, want a refusal without a store", finalized, artifact, err)
+	}
+	if q.claimed {
+		t.Fatal("the parent must not be claimed when the finalizer cannot persist it")
+	}
+}
+
+// stubParentProbe supplies certified facts for the synthetic "A"+"B" files the
+// finalizer tests assemble; production uses media.ProbeFile.
+func stubParentProbe(f *ParentFinalizer) {
+	f.probeFile = func(context.Context, string) (media.ProbeResult, error) {
+		return media.ProbeResult{
+			Container: "mp4", DurationUS: 666_667, Width: 1920, Height: 1080,
+			FPSNum: 30, FPSDen: 1, FrameCount: 20, HasVideo: true, VideoStreams: 1,
+			VideoCodec: "h264", CodecProfile: "high", PixelFormat: "yuv420p",
+			FirstFrameKeyframe: true, ClosedGOP: true,
+		}, nil
+	}
+}
+
+// TestParentFinalizerRefusesUncertifiedParent pins the fail-closed probe: an
+// assembled parent whose structural facts cannot be certified must not complete.
+func TestParentFinalizerRefusesUncertifiedParent(t *testing.T) {
+	q, store, _, _ := audioAwareFamily(t, false)
+	f := NewParentFinalizer(q, store, finalizerAssembler{}, nil, "worker", t.TempDir())
+	f.probeFile = func(context.Context, string) (media.ProbeResult, error) {
+		return media.ProbeResult{}, errors.New("ffprobe unavailable")
+	}
+	finalized, _, err := f.Finalize(context.Background(), "parent", 0, 20)
+	if err == nil || finalized {
+		t.Fatalf("finalized=%t err=%v, want a refusal when the parent cannot be certified", finalized, err)
+	}
+	if q.completed != nil {
+		t.Fatalf("an uncertified parent was completed: %+v", q.completed)
+	}
+}
+
 func TestParentFinalizerStoresPublishesAndCompletes(t *testing.T) {
 	ctx := context.Background()
 	store := storage.New(storage.NewMemory(), storage.Options{L2Dir: t.TempDir()})
@@ -95,9 +173,12 @@ func TestParentFinalizerStoresPublishesAndCompletes(t *testing.T) {
 		{ID: "c0", ChunkIndex: 0, FrameRange: &queue.FrameRange{Start: 0, End: 10}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-a")},
 		{ID: "c1", ChunkIndex: 1, FrameRange: &queue.FrameRange{Start: 10, End: 20}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-b")},
 	}
-	q := &finalizerQueue{children: children}
+	q := &finalizerQueue{children: children, claimResult: &queue.Job{
+		ID: "parent", Lease: time.Hour, PublicationPolicy: string(PublicationObjectStoreAndDrive),
+	}}
 	driveDir := t.TempDir()
 	f := NewParentFinalizer(q, store, finalizerAssembler{}, drive.NewMock(driveDir, 0), "worker", t.TempDir())
+	stubParentProbe(f)
 	finalized, artifact, err := f.Finalize(ctx, "parent", 0, 20)
 	if err != nil {
 		t.Fatal(err)
@@ -108,8 +189,180 @@ func TestParentFinalizerStoresPublishesAndCompletes(t *testing.T) {
 	if artifact.StorageKey == "" || artifact.DriveFileID == "" || artifact.SizeBytes != 2 {
 		t.Fatalf("artifact=%+v", artifact)
 	}
+	// The queue's completion gate requires positive video facts; the parent
+	// must carry the same certified probe a rendered segment does.
+	if artifact.FrameCount != 20 || artifact.DurationUS <= 0 || artifact.Width != 1920 || artifact.Height != 1080 {
+		t.Fatalf("parent lacks certified video facts: %+v", artifact)
+	}
 	if _, err := os.Stat(filepath.Join(driveDir, artifact.ArtifactHash)); err != nil {
 		t.Fatalf("published output missing: %v", err)
+	}
+}
+
+// TestParentFinalizerHonorsStoreOnlyPolicy pins the single publication
+// authority: a parent whose job declares the default store-only policy is not
+// uploaded even when the worker holds a Drive publisher. The configured
+// capability is technology, not intent.
+func TestParentFinalizerHonorsStoreOnlyPolicy(t *testing.T) {
+	ctx := context.Background()
+	store := storage.New(storage.NewMemory(), storage.Options{L2Dir: t.TempDir()})
+	for _, key := range []string{"chunk-a", "chunk-b"} {
+		if err := store.Put(ctx, key, []byte(key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	children := []*queue.Job{
+		{ID: "c0", ChunkIndex: 0, FrameRange: &queue.FrameRange{Start: 0, End: 10}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-a")},
+		{ID: "c1", ChunkIndex: 1, FrameRange: &queue.FrameRange{Start: 10, End: 20}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-b")},
+	}
+	q := &finalizerQueue{children: children, claimResult: &queue.Job{ID: "parent", Lease: time.Hour}}
+	driveDir := t.TempDir()
+	f := NewParentFinalizer(q, store, finalizerAssembler{}, drive.NewMock(driveDir, 0), "worker", t.TempDir())
+	stubParentProbe(f)
+	finalized, artifact, err := f.Finalize(ctx, "parent", 0, 20)
+	if err != nil || !finalized {
+		t.Fatalf("finalized=%t err=%v", finalized, err)
+	}
+	if artifact.DriveFileID != "" || artifact.DriveLink != "" {
+		t.Fatalf("store-only parent reached Drive: %+v", artifact)
+	}
+	if artifact.Metrics[metricnames.PublicationDriveSkippedPolicy] != 1 {
+		t.Fatalf("store-only skip not recorded: %v", artifact.Metrics)
+	}
+	entries, err := os.ReadDir(driveDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("store-only parent uploaded %d Drive entries", len(entries))
+	}
+}
+
+// TestParentFinalizerFailsPermanentlyWhenDriveIsRequiredButAbsent pins the
+// other half of the policy: explicit Drive intent without the capability is a
+// configuration failure, never a silent store-only completion.
+func TestParentFinalizerFailsPermanentlyWhenDriveIsRequiredButAbsent(t *testing.T) {
+	ctx := context.Background()
+	store := storage.New(storage.NewMemory(), storage.Options{L2Dir: t.TempDir()})
+	for _, key := range []string{"chunk-a", "chunk-b"} {
+		if err := store.Put(ctx, key, []byte(key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	children := []*queue.Job{
+		{ID: "c0", ChunkIndex: 0, FrameRange: &queue.FrameRange{Start: 0, End: 10}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-a")},
+		{ID: "c1", ChunkIndex: 1, FrameRange: &queue.FrameRange{Start: 10, End: 20}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-b")},
+	}
+	q := &finalizerQueue{children: children, claimResult: &queue.Job{
+		ID: "parent", Lease: time.Hour, PublicationPolicy: string(PublicationObjectStoreAndDrive),
+	}}
+	f := NewParentFinalizer(q, store, finalizerAssembler{}, nil, "worker", t.TempDir())
+	stubParentProbe(f)
+	finalized, _, err := f.Finalize(ctx, "parent", 0, 20)
+	if finalized || !errors.Is(err, ErrDrivePublicationPermanent) {
+		t.Fatalf("finalized=%t err=%v, want ErrDrivePublicationPermanent", finalized, err)
+	}
+	if q.completed != nil {
+		t.Fatalf("parent completed without its required publisher: %+v", q.completed)
+	}
+	if q.permanentFailed == "" {
+		t.Fatal("a permanent configuration failure must terminalize the parent, not leave it retrying forever")
+	}
+	if q.rendered != nil {
+		t.Fatal("a permanent failure must not become a publication-only retry")
+	}
+}
+
+// TestParentFinalizerPublicationFailureRetriesOnlyPublication pins the retry
+// split: a failed Drive upload leaves the assembled parent RENDERED with its
+// durable artifact, and the next claim publishes that artifact without reading
+// child inputs or re-running the assembler.
+func TestParentFinalizerPublicationFailureRetriesOnlyPublication(t *testing.T) {
+	ctx := context.Background()
+	store := storage.New(storage.NewMemory(), storage.Options{L2Dir: t.TempDir()})
+	for _, key := range []string{"chunk-a", "chunk-b"} {
+		if err := store.Put(ctx, key, []byte(key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	children := []*queue.Job{
+		{ID: "c0", ChunkIndex: 0, FrameRange: &queue.FrameRange{Start: 0, End: 10}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-a")},
+		{ID: "c1", ChunkIndex: 1, FrameRange: &queue.FrameRange{Start: 10, End: 20}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-b")},
+	}
+	q := &finalizerQueue{children: children, claimResult: &queue.Job{
+		ID: "parent", Lease: time.Hour, PublicationPolicy: string(PublicationObjectStoreAndDrive),
+	}}
+	rec := &recordingAssembler{}
+	f := NewParentFinalizer(q, store, rec, drive.NewMock(t.TempDir(), 1), "worker", t.TempDir())
+	stubParentProbe(f)
+
+	finalized, artifact, err := f.Finalize(ctx, "parent", 0, 20)
+	if err == nil || finalized {
+		t.Fatalf("first publication must fail: finalized=%t err=%v", finalized, err)
+	}
+	if q.completed != nil {
+		t.Fatalf("parent completed despite a failed required upload: %+v", q.completed)
+	}
+	if q.rendered == nil || q.rendered.StorageKey != artifact.StorageKey {
+		t.Fatalf("durable artifact was not recorded for retry: rendered=%+v artifact=%+v", q.rendered, artifact)
+	}
+	if q.rendered.FrameCount != 20 || q.rendered.DurationUS <= 0 {
+		t.Fatalf("retry artifact lacks the certified video facts: %+v", q.rendered)
+	}
+	if len(rec.got) != 1 {
+		t.Fatalf("assembler calls after first attempt = %d, want 1", len(rec.got))
+	}
+
+	finalized, artifact, err = f.Finalize(ctx, "parent", 0, 20)
+	if err != nil || !finalized {
+		t.Fatalf("publication retry: finalized=%t err=%v", finalized, err)
+	}
+	if q.completed == nil || q.completed.DriveFileID == "" || q.completed.DriveLink == "" {
+		t.Fatalf("retry did not complete the published parent: %+v", q.completed)
+	}
+	if len(rec.got) != 1 {
+		t.Fatalf("assembler re-ran on the publication retry (calls=%d)", len(rec.got))
+	}
+}
+
+// panicPublisher proves a path never reaches Drive.
+type panicPublisher struct{}
+
+func (panicPublisher) Publish(context.Context, drive.PublishRequest) (drive.Result, error) {
+	panic("publisher must not be called for an already-published artifact")
+}
+
+// TestParentFinalizerSkipsUploadForAnAlreadyPublishedArtifact pins the other
+// half of idempotency: if the upload succeeded but the completion report was
+// lost, the durable artifact already carries its Drive identity and the retry
+// must re-report completion without uploading a second copy.
+func TestParentFinalizerSkipsUploadForAnAlreadyPublishedArtifact(t *testing.T) {
+	ctx := context.Background()
+	store := storage.New(storage.NewMemory(), storage.Options{L2Dir: t.TempDir()})
+	children := []*queue.Job{
+		{ID: "c0", ChunkIndex: 0, FrameRange: &queue.FrameRange{Start: 0, End: 10}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-a")},
+		{ID: "c1", ChunkIndex: 1, FrameRange: &queue.FrameRange{Start: 10, End: 20}, State: queue.StateCompleted, Artifact: copySafeChunkArtifact("chunk-b")},
+	}
+	published := queue.Artifact{
+		Kind: "parent", StorageKey: strings.Repeat("a", 64), ArtifactHash: strings.Repeat("a", 64),
+		ContentType: "video/mp4", SizeBytes: 2, FrameCount: 20, DurationUS: 666_667,
+		DriveFileID: "already-published", DriveLink: "https://drive.example.com/file/d/already-published",
+	}
+	q := &finalizerQueue{children: children, claimResult: &queue.Job{
+		ID: "parent", Lease: time.Hour, PublicationPolicy: string(PublicationObjectStoreAndDrive), Artifact: &published,
+	}}
+	rec := &recordingAssembler{}
+	f := NewParentFinalizer(q, store, rec, panicPublisher{}, "worker", t.TempDir())
+
+	finalized, artifact, err := f.Finalize(ctx, "parent", 0, 20)
+	if err != nil || !finalized {
+		t.Fatalf("finalized=%t err=%v", finalized, err)
+	}
+	if artifact.DriveFileID != published.DriveFileID || q.completed == nil || q.completed.DriveFileID != published.DriveFileID {
+		t.Fatalf("published identity was not reused: artifact=%+v completed=%+v", artifact, q.completed)
+	}
+	if len(rec.got) != 0 {
+		t.Fatalf("assembler ran for an already-published artifact (calls=%d)", len(rec.got))
 	}
 }
 
@@ -141,6 +394,7 @@ func TestParentFinalizerPublishesThroughTheStagedLane(t *testing.T) {
 	}
 	q := &finalizerQueue{children: children}
 	f := NewParentFinalizer(q, store, finalizerAssembler{}, nil, "worker", t.TempDir())
+	stubParentProbe(f)
 
 	finalized, artifact, err := f.Finalize(ctx, "parent-staged", 0, 20)
 	if err != nil {
@@ -173,6 +427,7 @@ func TestFinalizeFromChildrenDerivesRangeAndReadsOnceBeforeTheClaim(t *testing.T
 	}
 	q := &finalizerQueue{children: children}
 	f := NewParentFinalizer(q, store, finalizerAssembler{}, nil, "worker", t.TempDir())
+	stubParentProbe(f)
 
 	finalized, _, err := f.FinalizeFromChildren(ctx, "parent")
 	if err != nil {
@@ -293,6 +548,7 @@ func TestParentFinalizerMuxesSourceAudioOnce(t *testing.T) {
 	q, store, sourceBytes, _ := audioAwareFamily(t, true)
 	rec := &recordingAssembler{}
 	f := NewParentFinalizer(q, store, rec, nil, "worker", t.TempDir())
+	stubParentProbe(f)
 	finalized, _, err := f.Finalize(context.Background(), "parent", 0, 20)
 	if err != nil {
 		t.Fatal(err)
@@ -325,6 +581,7 @@ func TestParentFinalizerSilentAnchorStaysFragmented(t *testing.T) {
 	q, store, _, _ := audioAwareFamily(t, false)
 	rec := &recordingAssembler{}
 	f := NewParentFinalizer(q, store, rec, nil, "worker", t.TempDir())
+	stubParentProbe(f)
 	finalized, _, err := f.Finalize(context.Background(), "parent", 0, 20)
 	if err != nil {
 		t.Fatal(err)

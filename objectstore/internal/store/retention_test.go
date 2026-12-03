@@ -2,11 +2,20 @@ package store
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+// unrelatedReferences is a valid, non-empty reference set that does not name
+// any object a test creates. Eviction requires a reference set; tests that are
+// not about ledger protection use this to satisfy the gate.
+func unrelatedReferences() map[string]struct{} {
+	return map[string]struct{}{strings.Repeat("f", 64): {}}
+}
 
 func putRetentionObject(t *testing.T, s *Store, payload string, modTime time.Time) string {
 	t.Helper()
@@ -42,7 +51,7 @@ func TestSweepRemovesExpiredAndKeepsTouchedObjects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report, err := s.Sweep(SweepOptions{MaxAge: 24 * time.Hour, Now: now})
+	report, err := s.Sweep(SweepOptions{MaxAge: 24 * time.Hour, Referenced: unrelatedReferences(), Now: now})
 	if err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
@@ -67,7 +76,7 @@ func TestSweepLRUCapRemovesOldestAndProtectsYoungObjects(t *testing.T) {
 	old2 := putRetentionObject(t, s, string(bytes.Repeat([]byte("b"), 400)), now.Add(-4*time.Hour))
 	protected := putRetentionObject(t, s, string(bytes.Repeat([]byte("c"), 400)), now.Add(-10*time.Minute))
 
-	report, err := s.Sweep(SweepOptions{MaxBytes: 600, ProtectAge: time.Hour, Now: now})
+	report, err := s.Sweep(SweepOptions{MaxBytes: 600, ProtectAge: time.Hour, Referenced: unrelatedReferences(), Now: now})
 	if err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
@@ -81,6 +90,173 @@ func TestSweepLRUCapRemovesOldestAndProtectsYoungObjects(t *testing.T) {
 	_, _, err2 := s.Open(old2)
 	if err1 == nil || err2 == nil {
 		t.Fatalf("the oldest objects must be evicted first (old1 err=%v, old2 err=%v)", err1, err2)
+	}
+}
+
+// TestSweepKeepsPinnedExpiredObject pins the font-protection contract: an
+// object in the Pinned set survives MAX AGE even after sitting untouched for
+// longer than the window (shared assets are reused across jobs), while an
+// unpinned object of the same age is removed.
+func TestSweepKeepsPinnedExpiredObject(t *testing.T) {
+	s := New(t.TempDir())
+	now := time.Now()
+	pinned := putRetentionObject(t, s, "canonical-font", now.Add(-30*time.Hour))
+	expired := putRetentionObject(t, s, "one-shot-artifact", now.Add(-30*time.Hour))
+
+	report, err := s.Sweep(SweepOptions{
+		MaxAge:     24 * time.Hour,
+		Pinned:     map[string]struct{}{pinned: {}},
+		Referenced: unrelatedReferences(),
+		Now:        now,
+	})
+	if err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	if report.DeletedAge != 1 || report.KeptPinned != 1 {
+		t.Fatalf("report = %+v, want one expired and one pinned object", report)
+	}
+	if _, _, err := s.Open(pinned); err != nil {
+		t.Fatalf("the pinned font must survive the TTL: %v", err)
+	}
+	if _, _, err := s.Open(expired); err == nil {
+		t.Fatal("the unpinned expired object must be gone")
+	}
+}
+
+// TestSweepLRUCapNeverEvictsPinnedObject keeps the cap honest: pinned bytes
+// count toward the volume, so the oldest unpinned objects are evicted around
+// the pinned asset, never the pinned asset itself.
+func TestSweepLRUCapNeverEvictsPinnedObject(t *testing.T) {
+	s := New(t.TempDir())
+	now := time.Now()
+	pinned := putRetentionObject(t, s, string(bytes.Repeat([]byte("p"), 400)), now.Add(-6*time.Hour))
+	old1 := putRetentionObject(t, s, string(bytes.Repeat([]byte("a"), 400)), now.Add(-5*time.Hour))
+	old2 := putRetentionObject(t, s, string(bytes.Repeat([]byte("b"), 400)), now.Add(-4*time.Hour))
+
+	report, err := s.Sweep(SweepOptions{
+		MaxBytes:   500,
+		ProtectAge: time.Hour,
+		Pinned:     map[string]struct{}{pinned: {}},
+		Referenced: unrelatedReferences(),
+		Now:        now,
+	})
+	if err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	if report.KeptPinned != 1 || report.DeletedCap != 2 {
+		t.Fatalf("report = %+v, want one pinned kept and the two unpinned evicted", report)
+	}
+	if _, _, err := s.Open(pinned); err != nil {
+		t.Fatalf("the pinned font must survive the LRU cap: %v", err)
+	}
+	if report.BytesAfter != 400 {
+		t.Fatalf("BytesAfter = %d, want pinned bytes only (400)", report.BytesAfter)
+	}
+	_, _, err1 := s.Open(old1)
+	_, _, err2 := s.Open(old2)
+	if err1 == nil || err2 == nil {
+		t.Fatalf("the oldest unpinned objects must be evicted (old1 err=%v, old2 err=%v)", err1, err2)
+	}
+}
+
+func TestParsePinnedKeys(t *testing.T) {
+	first := strings.Repeat("a", 64)
+	second := strings.Repeat("b", 64)
+	pinned, err := ParsePinnedKeys(" " + first + ",\n" + second + "\n")
+	if err != nil {
+		t.Fatalf("ParsePinnedKeys: %v", err)
+	}
+	if len(pinned) != 2 {
+		t.Fatalf("parsed %d keys, want 2", len(pinned))
+	}
+	if _, err := ParsePinnedKeys("not-a-content-address"); err == nil || !strings.Contains(err.Error(), "invalid pinned content address") {
+		t.Fatalf("malformed key error = %v, want a typed rejection", err)
+	}
+	if _, err := ParsePinnedKeys(strings.ToUpper(first)); err == nil {
+		t.Fatal("uppercase hex must be rejected, not normalised")
+	}
+}
+
+// TestSweepRefusesWithoutReferenceSet is the fail-closed contract: an age or
+// size bound with no ledger export cannot know which objects are owned, so the
+// sweep refuses instead of treating age as ownership.
+func TestSweepRefusesWithoutReferenceSet(t *testing.T) {
+	s := New(t.TempDir())
+	now := time.Now()
+	key := putRetentionObject(t, s, "cannot-be-proven-garbage", now.Add(-30*time.Hour))
+
+	report, err := s.Sweep(SweepOptions{MaxAge: 24 * time.Hour, Now: now})
+	if !errors.Is(err, ErrEmptyReferenceSet) {
+		t.Fatalf("Sweep error = %v, want ErrEmptyReferenceSet", err)
+	}
+	if report.DeletedAge+report.DeletedCap != 0 {
+		t.Fatalf("refused sweep deleted objects: %+v", report)
+	}
+	if _, _, err := s.Open(key); err != nil {
+		t.Fatalf("an object must survive a refused sweep: %v", err)
+	}
+}
+
+// TestSweepKeepsReferencedExpiredObject pins the lifecycle guarantee: a ledger
+// address is never removed by age, even when an unreferenced object of the same
+// age is.
+func TestSweepKeepsReferencedExpiredObject(t *testing.T) {
+	s := New(t.TempDir())
+	now := time.Now()
+	referenced := putRetentionObject(t, s, "ledger-owned-output", now.Add(-30*time.Hour))
+	expired := putRetentionObject(t, s, "unreferenced-orphan", now.Add(-30*time.Hour))
+
+	report, err := s.Sweep(SweepOptions{
+		MaxAge:     24 * time.Hour,
+		Referenced: map[string]struct{}{referenced: {}},
+		Now:        now,
+	})
+	if err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	if report.DeletedAge != 1 || report.KeptReferenced != 1 {
+		t.Fatalf("report = %+v, want one expired and one referenced object", report)
+	}
+	if _, _, err := s.Open(referenced); err != nil {
+		t.Fatalf("the ledger-referenced object must survive the TTL: %v", err)
+	}
+	if _, _, err := s.Open(expired); err == nil {
+		t.Fatal("the unreferenced expired object must be gone")
+	}
+}
+
+// TestSweepLRUCapKeepsReferencedObject pins the cap half: referenced bytes
+// count toward the volume, so the oldest unreferenced objects are evicted
+// around them, never the referenced object itself.
+func TestSweepLRUCapKeepsReferencedObject(t *testing.T) {
+	s := New(t.TempDir())
+	now := time.Now()
+	referenced := putRetentionObject(t, s, string(bytes.Repeat([]byte("r"), 400)), now.Add(-6*time.Hour))
+	old1 := putRetentionObject(t, s, string(bytes.Repeat([]byte("a"), 400)), now.Add(-5*time.Hour))
+	old2 := putRetentionObject(t, s, string(bytes.Repeat([]byte("b"), 400)), now.Add(-4*time.Hour))
+
+	report, err := s.Sweep(SweepOptions{
+		MaxBytes:   500,
+		ProtectAge: time.Hour,
+		Referenced: map[string]struct{}{referenced: {}},
+		Now:        now,
+	})
+	if err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	if report.KeptReferenced != 1 || report.DeletedCap != 2 {
+		t.Fatalf("report = %+v, want one referenced kept and the two unreferenced evicted", report)
+	}
+	if report.BytesAfter != 400 {
+		t.Fatalf("BytesAfter = %d, want referenced bytes only (400)", report.BytesAfter)
+	}
+	if _, _, err := s.Open(referenced); err != nil {
+		t.Fatalf("the ledger-referenced object must survive the LRU cap: %v", err)
+	}
+	_, _, err1 := s.Open(old1)
+	_, _, err2 := s.Open(old2)
+	if err1 == nil || err2 == nil {
+		t.Fatalf("the oldest unreferenced objects must be evicted (old1 err=%v, old2 err=%v)", err1, err2)
 	}
 }
 

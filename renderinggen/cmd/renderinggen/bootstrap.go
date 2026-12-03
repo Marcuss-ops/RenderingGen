@@ -317,8 +317,8 @@ func buildWorkerPipeline(ctx context.Context, cfg *config.Config, renderers rend
 	// Canonical publication authority: queue-served render segments resolve
 	// to object-store-only (the submitter owns Drive delivery), so a Drive
 	// capability here is never a silent second upload of master-routed clips.
-	log.Printf("publication: queue render jobs resolve to %s (drive capability=%t); parent assembly and declared jobs keep the configured publisher",
-		processor.ResolvePublicationPolicy("", queue.JobTypeRenderSegment), cfg.Drive.Enabled)
+	log.Printf("publication: undeclared jobs resolve to %s (drive capability=%t); a job must declare %s to make this worker its publisher",
+		processor.ResolvePublicationPolicy(""), cfg.Drive.Enabled, processor.PublicationObjectStoreAndDrive)
 
 	var parentFinalizer *processor.ParentFinalizer
 	if renderers.assembler != nil {

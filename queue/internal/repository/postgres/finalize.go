@@ -24,14 +24,16 @@ var claimFinalizationSQL = `
 		SET state = ` + stateLiteral(model.StateFinalizing) + `, lease_generation = lease_generation + 1,
 		    current_worker_id = $2, started_at = now(),
 		    lease_until = now() + make_interval(secs => $3)
-		WHERE parent.id = $1 AND parent.state IN ` + stateIn(model.StatePending, model.StateRunning) + `
+		WHERE parent.id = $1 AND parent.state IN ` + stateIn(model.StatePending, model.StateRunning, model.StateRendered) + `
 		  AND EXISTS (
 		      SELECT 1 FROM render_jobs AS child
 		      WHERE child.parent_job_id = parent.id)`
 
 // ClaimFinalization atomically claims a parent row for one finalizer. Only a
 // job with chunk children is a valid target; a plain running job is rejected
-// without changing its state, owner or lease.
+// without changing its state, owner or lease. A RENDERED parent is a valid
+// target too: its artifact is durable and external publication failed, so the
+// re-claim resumes at publication instead of re-assembling the family.
 func (r *Repository) ClaimFinalization(ctx context.Context, parentJobID, workerID string) (*model.Job, bool, time.Duration, error) {
 	if parentJobID == "" || workerID == "" {
 		return nil, false, 0, fmt.Errorf("parent job id and worker id are required")
@@ -141,7 +143,9 @@ func persistArtifactTx(ctx context.Context, tx *sql.Tx, jobID, attempt string, a
 // Rendered marks a running job as rendered: its artifact is durably stored in
 // the object store but external publication (Google Drive) failed. The job is
 // kept out of `completed` and becomes claimable again for a publication-only
-// retry, so a flaky upload never wastes a GPU re-render.
+// retry, so a flaky upload never wastes a GPU re-render. A FINALIZING parent is
+// the same shape: its assembled artifact is durable, so it records the
+// publication failure instead of forcing another assembly.
 func (r *Repository) Rendered(ctx context.Context, id, workerID string, generation int64, artifact model.Artifact, reason string) error {
 	return r.rendered(ctx, model.Ownership{JobID: id, WorkerID: workerID, Generation: generation}, artifact, reason)
 }
@@ -154,7 +158,7 @@ func (r *Repository) rendered(ctx context.Context, own model.Ownership, artifact
 			UPDATE render_jobs
 			SET state = ` + stateLiteral(model.StateRendered) + `, error_message = $2, queued_at = now(),
 			    current_worker_id = NULL, lease_until = NULL
-			WHERE id = $1 AND state = ` + stateLiteral(model.StateRunning) + ` AND current_worker_id = $3`
+			WHERE id = $1 AND state IN ` + stateIn(model.StateRunning, model.StateFinalizing) + ` AND current_worker_id = $3`
 		args := []any{own.JobID, reason, own.WorkerID, own.Generation}
 		query += ` AND lease_generation = $4`
 		res, err := tx.ExecContext(ctx, query, args...)

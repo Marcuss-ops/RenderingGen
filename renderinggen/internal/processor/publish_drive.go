@@ -1,7 +1,8 @@
 // publish_drive.go owns the single publisher seam of the worker: policy
 // resolution decides whether a queue-served job is store-only or must reach
-// Google Drive, and publishToDrive enforces the SHA-256 chain invariant
-// (local_sha == objectstore_sha == db_sha == drive_sha) on upload.
+// Google Drive, and publishToDrive enforces the identity chain the worker can
+// prove — local_sha == objectstore_sha == db_sha for its own bytes, plus the
+// provider-reported size and MD5 for the uploaded object.
 package processor
 
 import (
@@ -41,8 +42,8 @@ var ErrDrivePublicationPermanent = fmt.Errorf("%w: permanent configuration error
 // absent) a store-only artifact is returned unchanged. A requested Drive
 // delivery without a configured capability is a permanent configuration
 // failure; transient errors from an available uploader remain retryable.
-func (p *Processor) Publish(ctx context.Context, jobID, jobType, declaredPolicy string, artifact queue.Artifact) (queue.Artifact, error) {
-	policy := ResolvePublicationPolicy(declaredPolicy, jobType)
+func (p *Processor) Publish(ctx context.Context, jobID, declaredPolicy string, artifact queue.Artifact) (queue.Artifact, error) {
+	policy := ResolvePublicationPolicy(declaredPolicy)
 	if artifact.Metrics == nil {
 		artifact.Metrics = map[string]float64{}
 	}
@@ -84,22 +85,28 @@ type drivePublication struct {
 // segment artifact (publishToDrive) and the assembled parent
 // (ParentFinalizer.Finalize). It resolves the verified persistent L2 path — so
 // publication never fetches the object twice nor stages a temporary copy — and
-// enforces the SHA-256 chain invariant (plan section "Drive"):
+// enforces the identity chain the worker can actually prove:
 //
-//	local_sha == objectstore_sha == db_sha == drive_sha
+//	local_sha == objectstore_sha == db_sha
 //
 // The bytes re-read from the object store must hash to the artifact hash the
 // worker computed at render time and recorded in the ledger (store_sha ==
 // db_sha) BEFORE they are uploaded (LocalPath verifies a content-addressed
-// key); the provider must then report that same size (drive_sha == db_sha). Any
-// mismatch fails the publication, never a re-render.
+// key). Google Drive does not expose a SHA-256 digest; it reports the uploaded
+// object's size and MD5. The provider must therefore report BOTH and they must
+// match the local bytes. "Accepted" is not "verified": an upload whose
+// provider response omits either fact fails the publication, rather than being
+// recorded as a complete artifact identity nobody can check.
 //
 // The parent path used to call drive.Publisher.Publish directly, so the parent
 // artifact was the one publication in the worker with NO identity check
 // (audit P0-3).
 func publishAndVerify(ctx context.Context, store *storage.Client, publisher drive.Publisher, name string, artifact queue.Artifact) (drivePublication, error) {
-	if store == nil || publisher == nil {
-		return drivePublication{}, nil
+	if store == nil {
+		return drivePublication{}, fmt.Errorf("processor: object store is required for verified Drive publication of %s", name)
+	}
+	if publisher == nil {
+		return drivePublication{}, fmt.Errorf("%w: no Drive publisher for %s", ErrDrivePublicationPermanent, name)
 	}
 	path, size, err := store.LocalPath(ctx, artifact.StorageKey)
 	if err != nil {
@@ -121,6 +128,9 @@ func publishAndVerify(ctx context.Context, store *storage.Client, publisher driv
 	}
 	if res.FileID == "" || res.SizeBytes != size {
 		return drivePublication{}, fmt.Errorf("processor: drive publication identity mismatch (file_id=%q size=%d expected_size=%d)", res.FileID, res.SizeBytes, size)
+	}
+	if !res.IntegrityVerified {
+		return drivePublication{}, fmt.Errorf("processor: drive publication of %s is accepted but not integrity-verified (provider reported no matching size and md5)", name)
 	}
 	return drivePublication{
 		FileID: res.FileID, WebViewLink: res.WebViewLink,
@@ -157,9 +167,14 @@ func (p *Processor) publishToDrive(ctx context.Context, jobID string, artifact q
 	artifact.DriveLink = published.WebViewLink
 	// The ledger row already exists (written by Render); a publication retry
 	// only updates the drive metric — it never touches the artifact identity.
+	// The worker-local ledger is a diagnostic mirror, never the authority: a
+	// mirror write failure must not turn an upload that already succeeded into
+	// a failed publication. It is reported on the artifact (mirror_failure) so
+	// the divergence stays observable, exactly like recordArtifact.
 	if updater, ok := p.recorder.(artifactdb.DriveUpdater); ok {
 		if err := updater.UpdateDrive(ctx, jobID, int64(driveUS)); err != nil {
-			return artifact, fmt.Errorf("processor: artifact ledger drive %s: %w", jobID, err)
+			workerlog.ByJobID(jobID).Warnf("artifact diagnostic mirror drive update unavailable: %v", err)
+			artifact.Metrics[metricnames.MirrorFailure] = 1
 		}
 	}
 	return artifact, nil

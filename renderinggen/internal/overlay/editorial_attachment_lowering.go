@@ -12,6 +12,15 @@ import (
 // attachment planner supplies measured boxes to the shared safe-area resolver;
 // the returned bounds are then written into the Chronon text layer itself.
 func appendEditorialAttachmentLayers(ri resolvedItem, src *semanticPlan, layers []Layer) ([]Layer, error) {
+	return appendEditorialAttachmentLayersWithParent(ri, src, layers, nil)
+}
+
+// appendEditorialAttachmentLayersWithParent is the one attachment lowering.
+// parent is the box the value hangs from; nil means "the first sized image
+// layer of layers". A caller whose parent geometry is only final after a later
+// pass (the camera-pan strip is fitted as a whole) passes that box explicitly,
+// so the safe-area placement always measures the box the render will show.
+func appendEditorialAttachmentLayersWithParent(ri resolvedItem, src *semanticPlan, layers []Layer, parentOverride *Layer) ([]Layer, error) {
 	attachments := src.editorialAttachments[ri.Item.ID]
 	if len(attachments) == 0 {
 		return layers, nil
@@ -19,17 +28,16 @@ func appendEditorialAttachmentLayers(ri resolvedItem, src *semanticPlan, layers 
 	if !isImageKind(ri.Kind) && !isEntityKind(ri.Kind) && !isGroupKind(ri.Kind) {
 		return nil, fmt.Errorf("overlay: editorial attachments on %q require an image item", ri.Item.ID)
 	}
-	imageIndex := -1
-	for index := range layers {
-		if layers[index].Type == "image" && len(layers[index].Size) >= 2 && layers[index].Size[0] > 0 && layers[index].Size[1] > 0 {
-			imageIndex = index
-			break
+	parent := Layer{}
+	if parentOverride != nil {
+		parent = *parentOverride
+	} else {
+		index := editorialAttachmentParentIndex(layers)
+		if index < 0 {
+			return nil, fmt.Errorf("overlay: editorial attachments on %q have no sized parent image", ri.Item.ID)
 		}
+		parent = layers[index]
 	}
-	if imageIndex < 0 {
-		return nil, fmt.Errorf("overlay: editorial attachments on %q have no sized parent image", ri.Item.ID)
-	}
-	parent := layers[imageIndex]
 	parentBounds := EntityCardImageBoundsFromCenter(src.Width, src.Height, parent.Position, parent.Size[0], parent.Size[1])
 	if parentBounds.Width <= 0 || parentBounds.Height <= 0 {
 		return nil, fmt.Errorf("overlay: editorial attachment parent %q has invalid final bounds", parent.ID)
@@ -131,6 +139,17 @@ func appendEditorialAttachmentLayers(ri resolvedItem, src *semanticPlan, layers 
 		layers = append(layers, layer)
 	}
 	return layers, nil
+}
+
+// editorialAttachmentParentIndex finds the image an attachment hangs from: the
+// first image layer whose box is already resolved.
+func editorialAttachmentParentIndex(layers []Layer) int {
+	for index := range layers {
+		if layers[index].Type == "image" && len(layers[index].Size) >= 2 && layers[index].Size[0] > 0 && layers[index].Size[1] > 0 {
+			return index
+		}
+	}
+	return -1
 }
 
 func editorialAttachmentFontSize(width, height int) float64 {

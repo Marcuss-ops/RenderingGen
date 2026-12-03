@@ -104,11 +104,11 @@ func lockRunningJobAttempts(ctx context.Context, tx *sql.Tx, id, workerID string
 	err := tx.QueryRowContext(ctx, `
 		SELECT attempt_count, max_attempts
 		FROM render_jobs
-		WHERE id = $1 AND state = `+stateLiteral(model.StateRunning)+` AND current_worker_id = $2
+		WHERE id = $1 AND state IN `+stateIn(model.StateRunning, model.StateFinalizing)+` AND current_worker_id = $2
 		  AND lease_generation = $3
 		FOR UPDATE`, id, workerID, generation).Scan(&attempts, &maxAttempts)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, 0, fmt.Errorf("job %s is not running or not owned by %s", id, workerID)
+		return 0, 0, fmt.Errorf("job %s is not running or finalizing, or not owned by %s", id, workerID)
 	}
 	return attempts, maxAttempts, err
 }
@@ -171,7 +171,6 @@ func (r *Repository) Renew(ctx context.Context, id, workerID string, generation 
 	})
 }
 
-// Retry resets a failed job back to pending state for re-execution.
 // withJobState runs fn inside one bounded transaction after locking the job
 // row, and hands fn the pre-transition state. Retry and Cancel share the
 // context, the transaction and the not-found mapping; only their state rules
@@ -188,26 +187,37 @@ func (r *Repository) withJobState(ctx context.Context, id string, fn func(contex
 	})
 }
 
+// Retry makes a job that is already scheduled or in flight idempotent: a
+// producer re-running the same video reuses the existing render instead of
+// failing with "cannot retry non-failed job". A failed job is reset to
+// pending; pending/rendered/running/finalizing are successful no-ops (the work
+// is already queued or leased). Only a terminal job is rejected: completed
+// already has an artifact and cancelled is final.
 func (r *Repository) Retry(ctx context.Context, id string) error {
 	return r.withJobState(ctx, id, func(ctx context.Context, tx *sql.Tx, state string) error {
-		if state != string(model.StateFailed) {
-			return fmt.Errorf("job %s is in state %q, cannot retry non-failed job", id, state)
+		switch model.State(state) {
+		case model.StateFailed:
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE render_jobs
+				SET state = `+stateLiteral(model.StatePending)+`, error_message = NULL, queued_at = now(),
+				    current_worker_id = NULL, lease_until = NULL,
+				    progress_frames_done = 0, progress_total_frames = 0,
+				    progress_last_frame_at = NULL, progress_worker = ''
+				WHERE id = $1`, id); err != nil {
+				return err
+			}
+			return recordEvent(ctx, tx, eventJobRequeued, id, "", "", map[string]any{"action": "retry"})
+		case model.StatePending, model.StateRendered, model.StateRunning, model.StateFinalizing:
+			// Already scheduled or in flight: reuse it, never reset progress,
+			// attempts or the lease, and never enqueue a duplicate.
+			return nil
+		case model.StateCompleted:
+			return fmt.Errorf("job %s is in state %q, cannot retry completed job: its artifact already exists", id, state)
+		case model.StateCancelled:
+			return fmt.Errorf("job %s is in state %q, cannot retry cancelled job: cancellation is terminal", id, state)
+		default:
+			return fmt.Errorf("job %s is in state %q, cannot retry", id, state)
 		}
-
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE render_jobs
-			SET state = `+stateLiteral(model.StatePending)+`, error_message = NULL, queued_at = now(),
-			    current_worker_id = NULL, lease_until = NULL,
-			    progress_frames_done = 0, progress_total_frames = 0,
-			    progress_last_frame_at = NULL, progress_worker = ''
-			WHERE id = $1`, id); err != nil {
-			return err
-		}
-
-		if err := recordEvent(ctx, tx, eventJobRequeued, id, "", "", map[string]any{"action": "retry"}); err != nil {
-			return err
-		}
-		return nil
 	})
 }
 

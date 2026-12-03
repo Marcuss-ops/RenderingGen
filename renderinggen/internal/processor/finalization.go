@@ -2,6 +2,7 @@ package processor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/chronon"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/drive"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/media"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/metricnames"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/storage"
@@ -22,6 +25,8 @@ type ParentQueue interface {
 	ClaimFinalization(context.Context, string) (*queue.Job, bool, error)
 	Children(context.Context, string) ([]*queue.Job, error)
 	Complete(context.Context, string, int64, queue.Artifact) error
+	Rendered(context.Context, string, int64, string, queue.Artifact) error
+	FailPermanently(context.Context, string, int64, string) error
 	Renew(context.Context, string, int64) error
 }
 
@@ -32,10 +37,14 @@ type ParentFinalizer struct {
 	publisher drive.Publisher
 	workerID  string
 	outputDir string
+	// probeFile certifies the assembled parent's structural facts. It is a
+	// field so tests can substitute a probe without ffprobe; production uses
+	// media.ProbeFile, the same prober that certifies a rendered segment.
+	probeFile func(context.Context, string) (media.ProbeResult, error)
 }
 
 func NewParentFinalizer(q ParentQueue, store *storage.Client, assembler chronon.Assembler, publisher drive.Publisher, workerID, outputDir string) *ParentFinalizer {
-	return &ParentFinalizer{queue: q, store: store, assembler: assembler, publisher: publisher, workerID: workerID, outputDir: outputDir}
+	return &ParentFinalizer{queue: q, store: store, assembler: assembler, publisher: publisher, workerID: workerID, outputDir: outputDir, probeFile: media.ProbeFile}
 }
 
 // Finalize attempts one parent finalization for a caller that already knows the
@@ -109,6 +118,12 @@ func childFrameRange(children []*queue.Job) (int64, int64, bool) {
 // finalize runs the finalization protocol against an already-read pre-claim
 // child family, so the caller never pays for the same read twice.
 func (f *ParentFinalizer) finalize(ctx context.Context, parentID string, start, end int64, children []*queue.Job) (bool, queue.Artifact, error) {
+	// Fail before the claim, not after assembly: a finalizer without an object
+	// store cannot persist the parent, and claiming the family would only make
+	// a configuration error look like a lease/retry problem.
+	if f.store == nil {
+		return false, queue.Artifact{}, fmt.Errorf("parent finalizer: object store is required to assemble a chunk family")
+	}
 	claimedJob, claimed, children, err := f.claimParentFinalization(ctx, parentID, start, end, children)
 	if err != nil || !claimed {
 		return false, queue.Artifact{}, err
@@ -117,6 +132,13 @@ func (f *ParentFinalizer) finalize(ctx context.Context, parentID string, start, 
 	defer stopLease()
 	if err := f.prepareParentOutput(); err != nil {
 		return false, queue.Artifact{}, err
+	}
+	// A re-claimed parent whose artifact is already durable must never be
+	// assembled again: the bytes survived the failed publication/complete
+	// report, so resume at delivery. This is the parent counterpart of the
+	// segment publication-only retry.
+	if artifact, ok := durableParentArtifact(claimedJob); ok {
+		return f.finalizeExisting(workCtx, parentID, claimedJob, artifact)
 	}
 	inputs, err := f.parentInputPaths(workCtx, children)
 	if err != nil {
@@ -137,17 +159,80 @@ func (f *ParentFinalizer) finalize(ctx context.Context, parentID string, start, 
 	if err := f.assembler.Assemble(workCtx, assembleReq); err != nil {
 		return false, queue.Artifact{}, err
 	}
-	artifact, err := f.persistAndPublishParent(workCtx, parentID, output)
+	artifact, err := f.persistAndPublishParent(workCtx, parentID, claimedJob, output)
 	if err != nil {
-		return false, queue.Artifact{}, err
+		// Keep the persisted artifact attached to the error: the bytes are
+		// durable, and the caller needs them to record a publication-only retry
+		// instead of paying for another assembly.
+		f.recordParentRetry(workCtx, parentID, claimedJob, artifact, err)
+		return false, artifact, err
 	}
 	if err := workCtx.Err(); err != nil {
-		return false, queue.Artifact{}, err
+		return false, artifact, err
 	}
 	if err := f.queue.Complete(workCtx, parentID, claimedJob.LeaseGeneration, artifact); err != nil {
-		return false, queue.Artifact{}, err
+		// The publish may have succeeded; keep the Drive identity on the
+		// rendered artifact so the retry only re-reports completion.
+		f.recordParentRetry(workCtx, parentID, claimedJob, artifact, err)
+		return false, artifact, err
 	}
 	return true, artifact, nil
+}
+
+// durableParentArtifact returns the artifact a re-claimed parent already owns.
+// A non-empty storage key is the single durability predicate, shared with the
+// segment report path (hasDurableArtifact).
+func durableParentArtifact(job *queue.Job) (queue.Artifact, bool) {
+	if job == nil || job.Artifact == nil || job.Artifact.StorageKey == "" {
+		return queue.Artifact{}, false
+	}
+	return *job.Artifact, true
+}
+
+// finalizeExisting completes a re-claimed parent from its durable artifact. It
+// republishes only when the previous attempt did not already produce a Drive
+// identity, then reports completion. No child input is read and no assembly is
+// run.
+func (f *ParentFinalizer) finalizeExisting(ctx context.Context, parentID string, claimedJob *queue.Job, artifact queue.Artifact) (bool, queue.Artifact, error) {
+	if artifact.DriveFileID == "" {
+		published, err := f.publishParent(ctx, parentID, claimedJob, artifact)
+		if err != nil {
+			f.recordParentRetry(ctx, parentID, claimedJob, artifact, err)
+			return false, artifact, err
+		}
+		artifact = published
+	}
+	if err := ctx.Err(); err != nil {
+		return false, artifact, err
+	}
+	if err := f.queue.Complete(ctx, parentID, claimedJob.LeaseGeneration, artifact); err != nil {
+		f.recordParentRetry(ctx, parentID, claimedJob, artifact, err)
+		return false, artifact, err
+	}
+	return true, artifact, nil
+}
+
+// recordParentRetry records how a parent survives a failed publication or
+// terminal report. A durable artifact becomes RENDERED (publication-only
+// retry); a permanent configuration error becomes terminal; a failure with no
+// durable bytes never happened, so the lease is left to expire. A failure of
+// the report itself is logged, never allowed to mask the original cause.
+func (f *ParentFinalizer) recordParentRetry(ctx context.Context, parentID string, claimedJob *queue.Job, artifact queue.Artifact, cause error) {
+	if claimedJob == nil {
+		return
+	}
+	if errors.Is(cause, ErrDrivePublicationPermanent) {
+		if err := f.queue.FailPermanently(ctx, parentID, claimedJob.LeaseGeneration, cause.Error()); err != nil {
+			log.Printf("parent %s: record permanent failure: %v", parentID, err)
+		}
+		return
+	}
+	if artifact.StorageKey == "" {
+		return
+	}
+	if err := f.queue.Rendered(ctx, parentID, claimedJob.LeaseGeneration, cause.Error(), artifact); err != nil {
+		log.Printf("parent %s: record publication-only retry: %v", parentID, err)
+	}
 }
 
 // claimParentFinalization validates the pre-claim family, acquires the atomic
@@ -261,21 +346,78 @@ func (f *ParentFinalizer) parentAssembleRequest(ctx context.Context, parentID, o
 	return assembleReq, nil
 }
 
-// persistAndPublishParent stores the assembled artifact and publishes it
-// through the same verified path as a segment artifact.
-func (f *ParentFinalizer) persistAndPublishParent(ctx context.Context, parentID, output string) (queue.Artifact, error) {
+// persistAndPublishParent stores the assembled artifact, certifies its video
+// facts and publishes it through the same verified path as a segment artifact.
+//
+// The probe is mandatory: the queue's completion gate rejects a video artifact
+// with no frame count or duration, and a parent without structural facts would
+// either be recorded as unusable output or rejected after the assembly work was
+// already paid for. Probing here makes the parent carry the same certified
+// facts as a rendered segment.
+func (f *ParentFinalizer) persistAndPublishParent(ctx context.Context, parentID string, claimedJob *queue.Job, output string) (queue.Artifact, error) {
 	artifact, err := persistParentArtifact(ctx, f.store, parentID, output)
 	if err != nil {
 		return queue.Artifact{}, err
 	}
-	if f.publisher != nil {
-		published, err := publishAndVerify(ctx, f.store, f.publisher, parentID+".mp4", artifact)
-		if err != nil {
-			return queue.Artifact{}, err
-		}
-		artifact.DriveFileID, artifact.DriveLink = published.FileID, published.WebViewLink
+	if f.probeFile == nil {
+		return queue.Artifact{}, fmt.Errorf("parent finalizer: media probe is required to certify the assembled parent")
 	}
+	facts, err := f.probeFile(ctx, output)
+	if err != nil {
+		return queue.Artifact{}, fmt.Errorf("parent finalizer: probe assembled parent: %w", err)
+	}
+	applyParentProbeFacts(&artifact, facts)
+	return f.publishParent(ctx, parentID, claimedJob, artifact)
+}
+
+// publishParent applies the SAME canonical policy as a rendered segment. The
+// configured publisher is a capability, never intent: a store-only parent stays
+// store-only even when this worker holds Drive credentials, and a parent that
+// explicitly asks for Drive without the capability fails permanently instead of
+// being silently skipped.
+func (f *ParentFinalizer) publishParent(ctx context.Context, parentID string, claimedJob *queue.Job, artifact queue.Artifact) (queue.Artifact, error) {
+	if artifact.Metrics == nil {
+		artifact.Metrics = map[string]float64{}
+	}
+	policy := PublicationObjectStoreOnly
+	if claimedJob != nil {
+		policy = ResolvePublicationPolicy(claimedJob.PublicationPolicy)
+	}
+	if policy != PublicationObjectStoreAndDrive {
+		artifact.Metrics[metricnames.PublicationDriveSkippedPolicy] = 1
+		return artifact, nil
+	}
+	if f.publisher == nil {
+		artifact.Metrics[metricnames.PublicationDriveSkippedCapability] = 1
+		return artifact, ErrDrivePublicationPermanent
+	}
+	published, err := publishAndVerify(ctx, f.store, f.publisher, parentID+".mp4", artifact)
+	if err != nil {
+		return artifact, err
+	}
+	artifact.DriveFileID, artifact.DriveLink = published.FileID, published.WebViewLink
 	return artifact, nil
+}
+
+// applyParentProbeFacts projects the probe onto the artifact. These are the
+// same certified facts newStoredArtifact records for a rendered segment, so a
+// consumer inspects the parent and the segment identically.
+func applyParentProbeFacts(artifact *queue.Artifact, probe media.ProbeResult) {
+	if artifact == nil {
+		return
+	}
+	artifact.Container = probe.Container
+	artifact.PixelFormat = probe.PixelFormat
+	artifact.AudioStreams = probe.AudioStreams
+	artifact.Codec = probe.VideoCodec
+	artifact.CodecProfile = probe.CodecProfile
+	artifact.Width, artifact.Height = probe.Width, probe.Height
+	artifact.FPSNum, artifact.FPSDen = probe.FPSNum, probe.FPSDen
+	artifact.FrameCount = probe.FrameCount
+	artifact.DurationUS = probe.DurationUS
+	artifact.FirstFrameKeyframe = probe.FirstFrameKeyframe
+	artifact.ClosedGOP = probe.ClosedGOP
+	artifact.OutputFacts = outputFactsFromProbe(&probe)
 }
 
 // anchorAudio is the family anchor's single source-audio mux request, derived

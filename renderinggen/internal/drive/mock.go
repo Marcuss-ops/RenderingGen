@@ -2,6 +2,8 @@ package drive
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -93,7 +95,9 @@ func (m *Mock) Publish(_ context.Context, req PublishRequest) (Result, error) {
 		}
 	}
 
+	sum := md5.Sum(data)
 	id := fmt.Sprintf("mock-%04d", m.seq)
 	return Result{FileID: id, WebViewLink: "https://drive.example.com/file/d/" + id,
-		ParentFolder: req.ParentFolder, SizeBytes: int64(len(data))}, nil
+		ParentFolder: req.ParentFolder, SizeBytes: int64(len(data)),
+		MD5Checksum: hex.EncodeToString(sum[:]), IntegrityVerified: true}, nil
 }

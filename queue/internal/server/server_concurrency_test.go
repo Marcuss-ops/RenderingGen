@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +10,14 @@ import (
 	"sync"
 	"testing"
 )
+
+// artifactHashFor gives each concurrent job a distinct canonical content
+// address: the completion gate now requires storage_key == sha256, so a shared
+// placeholder would be rejected (and would not look like a real publication).
+func artifactHashFor(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
+}
 
 // claimOnce POSTs a claim to the queue for worker and returns the response
 // status and (when a job was claimed) its ID. It does not use the shared post
@@ -166,7 +176,7 @@ func TestServerConcurrentClaimAndComplete(t *testing.T) {
 				}
 
 				resp, err := http.Post(ts.URL+"/jobs/"+id+"/complete", "application/json",
-					strings.NewReader(fmt.Sprintf(`{"worker":%q,"lease_generation":%d,"data":{"storage_key":"sha-%s","artifact_hash":"sha-%s","size_bytes":1,"content_type":"video/mp4","frame_count":1,"duration_us":1}}`, worker, generation, id, id)))
+					strings.NewReader(fmt.Sprintf(`{"worker":%q,"lease_generation":%d,"data":{"storage_key":"%s","artifact_hash":"%s","size_bytes":1,"content_type":"video/mp4","frame_count":1,"duration_us":1}}`, worker, generation, artifactHashFor(id), artifactHashFor(id))))
 				if err != nil {
 					t.Errorf("complete(%s): %v", worker, err)
 					return

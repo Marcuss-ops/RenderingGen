@@ -7,20 +7,23 @@
 // nothing reads it weeks later. Without a sweeper the volume only grew
 // (measured 24,37 GB on 2026-12-02) because no code path ever removed anything.
 //
-// Two independent bounds, both safe by construction:
+// Two independent bounds, both gated by the ledger's reference set:
 //
-//   - MAX AGE removes anything untouched for longer than the window. GET/HEAD
-//     refresh an object's modification time, so a genuinely reused object
-//     (for example a source clip shared by several language runs) stays warm
-//     while a one-shot artifact ages out.
+//   - MAX AGE removes unreferenced objects untouched for longer than the
+//     window. GET/HEAD refresh an object's modification time, so a genuinely
+//     reused object (for example a source clip shared by several language
+//     runs) stays warm while a one-shot artifact ages out.
 //   - MAX BYTES is the safety cap: when the volume still exceeds it, the
-//     oldest objects are removed first, down to 80% of the cap. Objects younger
-//     than the protection window are never evicted by the cap, because a job
-//     in flight may still be downloading them.
+//     oldest UNREFERENCED objects are removed first, down to 80% of the cap.
+//     Objects younger than the protection window are never evicted by the cap,
+//     because a job in flight may still be downloading them.
 //
-// Eviction is always safe for consumers: a cache miss is a HEAD miss and the
-// producer re-publishes, so an evicted object is regenerable state, never
-// corruption.
+// The reference set is mandatory for either bound. The store is a CAS and
+// cannot know which addresses the queue ledger still owns; age and recency are
+// not ownership. A sweep without references is refused (ErrEmptyReferenceSet),
+// and an address in the set is never deleted, whatever its age or the volume
+// pressure. Staging files are the only exception: they are interrupted writes,
+// never addressable objects.
 package store
 
 import (
@@ -50,6 +53,19 @@ type SweepOptions struct {
 	// ProtectAge shields recently written/downloaded objects from the LRU cap.
 	// Zero means one hour.
 	ProtectAge time.Duration
+	// Pinned is the set of content addresses no retention pass may delete.
+	// It protects shared assets that outlive a single job — the canonical
+	// Inter/Inter-Bold fonts are the measured case: they are reused by many
+	// renders, can sit untouched longer than MaxAge, and losing them fails
+	// every later job that needs them. Keys must be canonical content
+	// addresses; ParsePinnedKeys validates the operator input.
+	Pinned map[string]struct{}
+	// Referenced is the set of content addresses the queue ledger still owns
+	// (the same export the reference-driven GC consumes). It is required when
+	// MaxAge or MaxBytes is set: deleting by age without it is exactly the
+	// referential-integrity failure this gate exists to prevent. An address in
+	// this set is never evicted, whatever its age or the volume pressure.
+	Referenced map[string]struct{}
 	// Now is the reference clock; zero means time.Now().
 	Now time.Time
 }
@@ -60,8 +76,31 @@ type SweepReport struct {
 	DeletedAge   int
 	DeletedCap   int
 	DeletedStale int
-	FreedBytes   int64
-	BytesAfter   int64
+	// KeptPinned counts objects the age/LRU bounds wanted to remove but the
+	// Pinned set protected. It makes a pinned set that is shielding real
+	// garbage visible instead of silent.
+	KeptPinned int
+	// KeptReferenced counts objects protected by the queue ledger's reference
+	// set. A large number is normal: those bytes are owned output, not garbage.
+	KeptReferenced int
+	FreedBytes     int64
+	BytesAfter     int64
+}
+
+// ParsePinnedKeys parses a comma/whitespace/newline separated list of content
+// addresses. An invalid key is an error, never silently ignored: a typo in a
+// pinned font address would otherwise only surface after the TTL removed it.
+func ParsePinnedKeys(raw string) (map[string]struct{}, error) {
+	pinned := make(map[string]struct{})
+	for _, field := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n' || r == '\r' || r == '\t' || r == ' '
+	}) {
+		if !CanonicalContentAddress(field) {
+			return nil, fmt.Errorf("invalid pinned content address %q: want 64 lowercase hex characters", field)
+		}
+		pinned[field] = struct{}{}
+	}
+	return pinned, nil
 }
 
 // Delete removes one object by content address. It is idempotent: deleting an
@@ -106,6 +145,9 @@ func (s *Store) Sweep(opts SweepOptions) (SweepReport, error) {
 	if s == nil || s.dir == "" {
 		return report, nil
 	}
+	if (opts.MaxAge > 0 || opts.MaxBytes > 0) && len(opts.Referenced) == 0 {
+		return report, ErrEmptyReferenceSet
+	}
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -126,6 +168,8 @@ func (s *Store) Sweep(opts SweepOptions) (SweepReport, error) {
 		modTime time.Time
 	}
 	var candidates []candidate
+	var referencedBytes int64
+	var pinnedBytes int64
 
 	root := filepath.Join(s.dir, "objects")
 	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -152,6 +196,21 @@ func (s *Store) Sweep(opts SweepOptions) (SweepReport, error) {
 			return nil
 		}
 		report.Scanned++
+		if _, ok := opts.Pinned[name]; ok {
+			// Pinned objects are never age- or LRU-evicted. Their bytes still
+			// count toward the volume, so the cap keeps evicting unpinned
+			// objects around them instead of pretending they do not exist.
+			report.KeptPinned++
+			pinnedBytes += info.Size()
+			return nil
+		}
+		if _, ok := opts.Referenced[name]; ok {
+			// Ledger-owned output is not garbage, however old it is. This is
+			// the lifecycle guarantee a TTL alone cannot provide.
+			report.KeptReferenced++
+			referencedBytes += info.Size()
+			return nil
+		}
 		if opts.MaxAge > 0 && info.ModTime().Before(ageCutoff) {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("sweep expired object %s: %w", path, err)
@@ -167,7 +226,7 @@ func (s *Store) Sweep(opts SweepOptions) (SweepReport, error) {
 		return report, walkErr
 	}
 
-	var total int64
+	total := pinnedBytes + referencedBytes
 	for _, c := range candidates {
 		total += c.size
 	}
