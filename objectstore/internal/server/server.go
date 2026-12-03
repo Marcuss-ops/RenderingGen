@@ -6,6 +6,7 @@
 //	GET  /objects/{key}        -> 200 body | 400 malformed content address | 404
 //	HEAD /objects/{key}        -> 200 | 400 malformed content address | 404
 //	GET  /objects/{key}/verify -> 200 (verified) | 400 | 404 | 409 (stored bytes contradict the address)
+//	DELETE /objects/{key}      -> 204 (idempotent) | 400 malformed address; PRIVATE bearer token only
 //	PUT    /objects/staging/{session}          -> 201 {session, sha256, size_bytes} (streaming pending write)
 //	POST   /objects/staging/{session}/finalize -> 201 {ok, key} | 400 | 404 | 422
 //	DELETE /objects/staging/{session}          -> 204 (idempotent abort)
@@ -84,6 +85,11 @@ func (s *Server) Handler() http.Handler {
 	// answer from the directory entry alone) so the expensive check is always
 	// an explicit request, never a surprise on the hot read path.
 	mux.HandleFunc("GET /objects/{key}/verify", s.verify)
+	// DELETE is the post-job release for one-shot artifacts (the final audio
+	// master). It is deliberately NOT reachable through a signed public URL:
+	// publicReadMiddleware only accepts a signature for GET, so only a caller
+	// holding OBJECTSTORE_TOKEN can remove an object.
+	mux.HandleFunc("DELETE /objects/{key}", s.deleteObject)
 	// Staging: the streaming pending-write flow for producers whose bytes are
 	// final while they are appended (fragmented MP4 overlay artifacts). The
 	// visible tree keeps the exact same content-addressing invariant; staging
@@ -162,11 +168,13 @@ func (s *Server) openObject(w http.ResponseWriter, r *http.Request, key string) 
 }
 
 func (s *Server) head(w http.ResponseWriter, r *http.Request) {
-	reader, size, _, ok := s.openObject(w, r, r.PathValue("key"))
+	key := r.PathValue("key")
+	reader, size, _, ok := s.openObject(w, r, key)
 	if !ok {
 		return
 	}
 	reader.Close()
+	touchIgnoringError(s, key)
 	if size >= 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	}
@@ -218,8 +226,36 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer reader.Close()
+	// A successful read is the only proof an object is still in use. Refresh its
+	// modification time (throttled) so the TTL/LRU sweeper keeps reused objects
+	// warm and ages out the ones downloaded once. Best-effort by design: a
+	// failed chtimes must never fail a download.
+	touchIgnoringError(s, key)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	http.ServeContent(w, r, key, modTime, reader)
+}
+
+func touchIgnoringError(s *Server, key string) {
+	if err := s.store.Touch(key); err != nil && !errors.Is(err, store.ErrNotFound) {
+		log.Printf("objectstore: touch %s: %v", key, err)
+	}
+}
+
+// deleteObject removes one object. It is idempotent (204 for an absent object)
+// because the caller's intent is "this address must not exist anymore", and a
+// retried post-job release must not fail on its own first success.
+func (s *Server) deleteObject(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	if err := s.store.Delete(key); err != nil {
+		switch {
+		case errors.Is(err, store.ErrInvalidContentAddress):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		default:
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // health answers two questions in one request, because a probe that asks

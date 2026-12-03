@@ -58,6 +58,106 @@ func publicReadMiddleware(token, signingSecret string, next http.Handler) http.H
 	})
 }
 
+// parseByteSize accepts a plain byte count or a KiB/MiB/GiB/TiB suffix (KB/MB/GB/TB
+// accepted as powers of 1024, matching how the operator sizes a volume).
+func parseByteSize(raw string) (int64, error) {
+	upper := strings.ToUpper(strings.TrimSpace(raw))
+	if upper == "" {
+		return 0, nil
+	}
+	units := []struct {
+		suffix string
+		factor int64
+	}{
+		{"TIB", 1 << 40}, {"TB", 1 << 40},
+		{"GIB", 1 << 30}, {"GB", 1 << 30},
+		{"MIB", 1 << 20}, {"MB", 1 << 20},
+		{"KIB", 1 << 10}, {"KB", 1 << 10},
+		{"B", 1},
+	}
+	factor := int64(1)
+	for _, unit := range units {
+		if strings.HasSuffix(upper, unit.suffix) {
+			factor = unit.factor
+			upper = strings.TrimSpace(strings.TrimSuffix(upper, unit.suffix))
+			break
+		}
+	}
+	value, err := strconv.ParseFloat(upper, 64)
+	if err != nil || value < 0 {
+		return 0, fmt.Errorf("invalid byte size %q", raw)
+	}
+	return int64(value * float64(factor)), nil
+}
+
+// startRetentionSweeper runs the automatic TTL + LRU cap pass. It is opt-in:
+// with neither OBJECTSTORE_MAX_AGE nor OBJECTSTORE_MAX_BYTES configured the
+// store keeps its historical keep-forever behaviour, so a developer volume is
+// never emptied by an unnoticed default.
+func startRetentionSweeper(ctx context.Context, st *store.Store) {
+	maxAgeRaw := strings.TrimSpace(os.Getenv("OBJECTSTORE_MAX_AGE"))
+	maxBytesRaw := strings.TrimSpace(os.Getenv("OBJECTSTORE_MAX_BYTES"))
+	if maxAgeRaw == "" && maxBytesRaw == "" {
+		log.Printf("object store retention: disabled (set OBJECTSTORE_MAX_AGE and/or OBJECTSTORE_MAX_BYTES)")
+		return
+	}
+	interval := 15 * time.Minute
+	if raw := strings.TrimSpace(os.Getenv("OBJECTSTORE_SWEEP_INTERVAL")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("OBJECTSTORE_SWEEP_INTERVAL must be a positive duration, got %q", raw)
+		}
+		interval = parsed
+	}
+	var maxAge time.Duration
+	if maxAgeRaw != "" {
+		parsed, err := time.ParseDuration(maxAgeRaw)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("OBJECTSTORE_MAX_AGE must be a positive duration, got %q", maxAgeRaw)
+		}
+		maxAge = parsed
+	}
+	maxBytes, err := parseByteSize(maxBytesRaw)
+	if err != nil {
+		log.Fatalf("OBJECTSTORE_MAX_BYTES: %v", err)
+	}
+	protection := time.Hour
+	if raw := strings.TrimSpace(os.Getenv("OBJECTSTORE_SWEEP_PROTECT_AGE")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil || parsed < 0 {
+			log.Fatalf("OBJECTSTORE_SWEEP_PROTECT_AGE must be a duration, got %q", raw)
+		}
+		protection = parsed
+	}
+	log.Printf("object store retention: interval=%s max_age=%s max_bytes=%d protect_age=%s",
+		interval, maxAge, maxBytes, protection)
+	sweep := func() {
+		report, err := st.Sweep(store.SweepOptions{MaxAge: maxAge, MaxBytes: maxBytes, ProtectAge: protection})
+		if err != nil {
+			log.Printf("object store retention sweep: %v", err)
+			return
+		}
+		if report.DeletedAge+report.DeletedCap+report.DeletedStale == 0 {
+			return
+		}
+		log.Printf("object store retention sweep: scanned=%d expired=%d lru=%d staging=%d freed_bytes=%d bytes_after=%d",
+			report.Scanned, report.DeletedAge, report.DeletedCap, report.DeletedStale, report.FreedBytes, report.BytesAfter)
+	}
+	sweep()
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				sweep()
+			}
+		}
+	}()
+}
+
 func gcMode(del bool) string {
 	if del {
 		return "delete"
@@ -233,6 +333,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	startRetentionSweeper(ctx, st)
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- server.ListenAndServe()

@@ -53,6 +53,15 @@ type Backend interface {
 	// ErrInvalidContentAddress for a malformed key.
 	Get(key string) (io.ReadSeekCloser, int64, time.Time, error)
 
+	// Delete removes one object by content address. It is idempotent: deleting
+	// an absent object succeeds. The HTTP surface exposes it only behind the
+	// private bearer token, never through a signed public URL.
+	Delete(key string) error
+
+	// Touch marks the object as recently used so retention keeps it. It is
+	// best-effort and must never fail a read.
+	Touch(key string) error
+
 	// Verify recomputes the SHA-256 of the bytes stored at key and reports the
 	// facts actually measured, so a violation is diagnosable without a second
 	// read.

@@ -205,7 +205,11 @@ func TestStoreExposesNoUnverifiedWritePath(t *testing.T) {
 	}
 	sort.Strings(methods)
 
-	want := []string{"Capabilities", "CollectGarbage", "Get", "Open", "Put", "PutReader", "Scan", "StagingAbort", "StagingFinalize", "StagingWrite", "Verify"}
+	// Delete/Touch/Sweep are classified here: none installs bytes, so none can
+	// bypass the verified-write contract. Delete and Sweep only REMOVE objects
+	// (never create an address that disagrees with its bytes); Touch refreshes
+	// a modification time for retention.
+	want := []string{"Capabilities", "CollectGarbage", "Delete", "Get", "Open", "Put", "PutReader", "Scan", "StagingAbort", "StagingFinalize", "StagingWrite", "Sweep", "Touch", "Verify"}
 	if !reflect.DeepEqual(methods, want) {
 		t.Fatalf("exported *store.Store methods = %v, want %v; a NEW method must be classified as read-only, or verify the content address if it installs bytes", methods, want)
 	}
