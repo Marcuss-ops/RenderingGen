@@ -37,6 +37,7 @@ func isPermanentFailure(err error) bool {
 		return false
 	}
 	return errors.Is(err, ErrDrivePublicationPermanent) ||
+		errors.Is(err, ErrCanonicalProfileRejected) ||
 		errors.Is(err, ErrAssetContentMismatch) ||
 		errors.Is(err, storage.ErrContentAddressRejected) ||
 		errors.Is(err, storage.ErrContentAddressMismatch)

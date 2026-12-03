@@ -6,6 +6,7 @@ package processor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +16,12 @@ import (
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/hashio"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/media"
 )
+
+// ErrCanonicalProfileRejected marks deterministic rejection of bytes emitted
+// for a declared canonical profile. Retrying the unchanged render under the
+// same Chronon job ID cannot repair a profile violation and can mask this
+// diagnostic with Chronon's duplicate-completed-job response.
+var ErrCanonicalProfileRejected = errors.New("processor: canonical output rejected by profile")
 
 // canonicalOutputFFmpegArgs is the exact canonical encoder recipe. The avcC
 // identity depends on every one of these settings, not just profile/level:
@@ -212,7 +219,7 @@ func encodeCanonicalOutput(ctx context.Context, path string, profile media.Outpu
 		// drifted constant, a changed recipe and a different ffmpeg build all
 		// read as `SPS/PPS fingerprint`. The identity costs one `-version` on
 		// a fatal path and turns the next occurrence into a diagnosis.
-		return false, fmt.Errorf("canonical output rejected by %s (encoder %s): %w", profile.ID, media.ToolchainIdentity(ctx), err)
+		return false, fmt.Errorf("%w: %s (encoder %s): %w", ErrCanonicalProfileRejected, profile.ID, media.ToolchainIdentity(ctx), err)
 	}
 
 	hashStart := time.Now()
