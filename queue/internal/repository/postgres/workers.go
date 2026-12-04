@@ -63,6 +63,14 @@ func (r *Repository) Register(ctx context.Context, worker model.Worker) error {
 	if err != nil {
 		return fmt.Errorf("register worker %s: %w", worker.ID, err)
 	}
+	// Best-effort registry hygiene: a worker that has not heartbeated for a
+	// week is a historical test/decommissioned identity, not capacity. Without
+	// this prune the registry accumulates dead rows forever and /workers/health
+	// reports a growing `offline` count next to one live worker (16 total, 15
+	// offline on 2026-12-04). The FK cascades the worker's heartbeat ledger.
+	if _, pruneErr := r.db.ExecContext(ctx, `DELETE FROM rendering_workers WHERE last_heartbeat_at IS NOT NULL AND last_heartbeat_at < now() - interval '7 days'`); pruneErr != nil {
+		log.Printf("WARN postgres: rendering worker prune failed: %v", pruneErr)
+	}
 	return nil
 }
 

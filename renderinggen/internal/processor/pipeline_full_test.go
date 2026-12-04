@@ -209,23 +209,16 @@ func TestProcessPreservesRawTimingSidecarReference(t *testing.T) {
 		t.Fatalf("preserved timing bytes = %q, want the raw sidecar verbatim", storedTiming)
 	}
 
-	// The compact companion is fetchable next to the raw address and carries
-	// every section except the unbounded per-frame array.
+	// The compact companion is NOT published: a derived document named after
+	// the raw address has no content address of its own, and the strict object
+	// store rejects it. Pinning the absence keeps a future rewrite from
+	// reintroducing the guaranteed `invalid content address` warning.
 	summaryKey := wantTimingHash + ".summary.json"
-	summary, err := store.Get(context.Background(), summaryKey)
-	if err != nil {
-		t.Fatalf("get preserved timing summary: %v", err)
+	if _, err := store.Get(context.Background(), summaryKey); err == nil {
+		t.Fatal("derived timing summary must not be published under a non-content address")
 	}
-	if strings.Contains(string(summary), "frame_times_ms") {
-		t.Fatalf("timing summary must omit the per-frame array: %s", summary)
-	}
-	if !strings.Contains(string(summary), `"schema":"chronon3d.frame-timing.v3"`) ||
-		!strings.Contains(string(summary), `"exclusive_wall_timeline"`) {
-		t.Fatalf("timing summary lost the bounded sections: %s", summary)
-	}
-	if artifact.Metrics[metricnames.ChrononTimingSummaryPreserved] != 1 ||
-		artifact.Metrics[metricnames.ChrononTimingSummaryBytes] != float64(len(summary)) {
-		t.Fatalf("timing summary metrics missing: %+v", artifact.Metrics)
+	if artifact.Metrics[metricnames.ChrononTimingSummaryPreserved] != 0 {
+		t.Fatalf("timing summary preserved metric must stay unset: %+v", artifact.Metrics)
 	}
 
 	// The worker-local ledger mirrors the reference.
