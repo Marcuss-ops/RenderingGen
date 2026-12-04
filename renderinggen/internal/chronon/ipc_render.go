@@ -172,6 +172,17 @@ func (c *IPCClient) Render(ctx context.Context, req RenderRequest) error {
 		return err
 	}
 	if status != ipcStatusOk {
+		// A daemon that refuses an identical plan because it ALREADY rendered
+		// it is answering with a success fact wrapped in a BadRequest envelope.
+		// Failing here made the caller burn a whole retry on an artifact that
+		// is on disk and certified (2026-12-03: "RENDER_JOB duplicate
+		// completed job_id ... reuse the artifact" aborted a completed render).
+		// Reuse the artifact, and only when its bytes actually exist: an empty
+		// or missing output must stay a failure.
+		if isDuplicateCompletedRenderReply(status, message) && existingRenderArtifact(req.OutputPath) {
+			log.Printf("[chronon ipc WARN] render %s was already completed by the daemon; reusing %s", req.JobID, req.OutputPath)
+			return nil
+		}
 		return ipcReplyError("render", status, message)
 	}
 
@@ -219,6 +230,29 @@ type BatchRenderResult struct {
 // with an error status, because the per-job outcomes are the actionable part.
 // The error then names the failed indices. Transport, validation and body-shape
 // failures return no results.
+// duplicateCompletedRenderMarker is the daemon's refusal text when an identical
+// plan already produced the requested artifact. The daemon does not stream the
+// artifact back, so the marker plus the on-disk output is the whole reuse
+// contract.
+const duplicateCompletedRenderMarker = "duplicate completed job_id"
+
+// isDuplicateCompletedRenderReply reports whether a non-ok reply means "this
+// render already exists" rather than "this render failed".
+func isDuplicateCompletedRenderReply(status uint32, message string) bool {
+	return status == ipcStatusBadRequest &&
+		strings.Contains(strings.ToLower(message), duplicateCompletedRenderMarker)
+}
+
+// existingRenderArtifact is the fail-closed half of the reuse decision: only a
+// present, non-empty file may stand in for the daemon's render.
+func existingRenderArtifact(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.Size() > 0
+}
+
 func (c *IPCClient) RenderBatch(ctx context.Context, requests []RenderRequest) ([]BatchRenderResult, error) {
 	if len(requests) == 0 {
 		return nil, fmt.Errorf("ipc render batch: at least one request is required")
@@ -278,6 +312,13 @@ func (c *IPCClient) RenderBatch(ctx context.Context, requests []RenderRequest) (
 			Index: entry.Index, Status: entry.Status, Message: entry.Message,
 		})
 		if entry.Status != "ok" {
+			// Same reuse contract as the single-job path: a duplicate-completed
+			// entry whose artifact exists is a success, not a batch failure.
+			if entry.Index >= 0 && entry.Index < len(requests) &&
+				strings.Contains(strings.ToLower(entry.Message), duplicateCompletedRenderMarker) &&
+				existingRenderArtifact(requests[entry.Index].OutputPath) {
+				continue
+			}
 			failures = append(failures, fmt.Sprintf("#%d: %s", entry.Index, entry.Message))
 		}
 	}
