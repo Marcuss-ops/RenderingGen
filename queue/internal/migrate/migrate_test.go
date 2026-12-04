@@ -66,6 +66,7 @@ func TestMigrationsOrdered(t *testing.T) {
 		"032_render_job_execution_policy.sql",
 		"033_render_events_retention.sql",
 		"034_artifact_verification.sql",
+		"035_render_job_claim_order_index.sql",
 	}
 	if len(names) != len(want) {
 		t.Fatalf("want %d migrations, got %d: %v", len(want), len(names), names)

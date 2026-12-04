@@ -82,9 +82,11 @@ owns. Collection is reference-driven:
      go run ./cmd/artifact-keys -out /var/tmp/referenced-keys.txt
    ```
 
-   The command lives in the `queue` module, not `renderinggen`; the export
-   must be refreshed at least once per protection window (see the
-   freshness gap in
+   The command lives in the `queue` module, not `renderinggen`. It writes
+   atomically (temporary file + `rename`) and keeps the previous generation as
+   `referenced-keys.txt.prev`; a failed export leaves the current set untouched.
+   [`infra/systemd/renderinggen-artifact-keys.timer`](../../infra/systemd/renderinggen-artifact-keys.timer)
+   refreshes it every 30m, inside the default 1h protection window (ticket
    [`RG-AUD-10`](../tickets/render-audit-2026-12-03/10-EXPORT-RIFERIMENTI-SCHEDULATO.md)).
 
 2. **Dry run the store.** The default is a dry run; the report names every
@@ -113,11 +115,24 @@ owns. Collection is reference-driven:
 is a snapshot, and a worker may have installed the bytes after it. 24h is the
 shipped default; raise it if render retries can take longer.
 
+`-gc` refuses a stale export as well: `-referenced-max-age` (default `-min-age`)
+makes an older file a fatal error before any deletion, because a ledger row
+written after the snapshot owns an object this set cannot protect. The `gc scan:`
+line logs `referenced-age=` next to it, so the report always names the freshness
+of the set it was computed from. `-min-age 0` requires an explicit
+`-referenced-max-age`: with no age window a stale export is indistinguishable
+from a fresh one.
+
 ### Safety rules
 
 - An address in the reference file is **never** deleted, whatever its age.
 - The store refuses to run with an empty reference set: an empty export is a
   misconfiguration, not a policy to delete everything.
+- The store refuses to run with a **stale** reference set: an old snapshot is
+  not a set of references. Check `stat -c %y <export>` (or the
+  `referenced_export_age_seconds` log field) before any `-gc -delete` or
+  age/LRU sweep; refresh with `queue/cmd/artifact-keys` if it is older than the
+  protection window.
 - A non-canonical ledger key is reported and skipped by the export; it cannot
   address an object.
 - A non-canonical filename or a misplaced shard directory is collected like an
@@ -139,6 +154,14 @@ volume pressure. If the file is unavailable, the pass is skipped and logged.
 that outlive a single job (the canonical fonts are the measured case). Neither
 age nor recency is ownership: a TTL alone is not a safety guarantee.
 
+The export itself must be fresh. `OBJECTSTORE_REFERENCED_MAX_AGE` (default: the
+tighter of `OBJECTSTORE_MAX_AGE` and `OBJECTSTORE_SWEEP_PROTECT_AGE`, 1h shipped)
+makes a pass whose export is older log `referenced_export_age_seconds` and
+**refuse**, deleting nothing. The age is logged at startup and on every pass,
+including skipped and refused ones; install
+`infra/systemd/renderinggen-artifact-keys.timer` (30m) to keep it inside the
+window.
+
 ### Suggested cadence
 
 Run the export + dry run daily and keep the log; delete weekly after review.
@@ -147,7 +170,10 @@ metric — a jump means publications are failing between "verified" and
 "ledgered", which is worth investigating before it becomes a disk alert.
 Refresh `OBJECTSTORE_REFERENCED` at least once per `-min-age` / `ProtectAge`
 window; a stale export can only protect fewer objects, so it must be younger
-than the protection window to be safe.
+than the protection window to be safe. The shipped
+`renderinggen-artifact-keys.timer` runs every 30m; both the sweeper and `-gc`
+refuse an export older than their window instead of deleting on it, so a stopped
+timer degrades to "no collection", never to data loss.
 
 ## Manual recovery
 

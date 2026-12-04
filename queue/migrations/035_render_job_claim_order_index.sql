@@ -1,0 +1,35 @@
+-- render_jobs claim ordering: the claim is `ORDER BY queued_at ASC LIMIT 1`,
+-- but no index could supply that global order. The planner therefore sorted
+-- the whole claimable backlog on every claim. Measured 2026-12-03 (RG-AUD-03,
+-- queue/scripts/claimbench) with the exact production predicate:
+--
+--   10k rows    26-28 ms   Sort -> Hash Join -> Bitmap Heap Scan
+--   100k rows   307 ms     Sort -> Hash Join -> Bitmap Heap Scan
+--   1M rows     2304 ms    Sort -> Hash Join -> Bitmap Heap Scan
+--
+-- With this index the plan is Limit -> LockRows -> Nested Loop ->
+-- Index Scan using render_jobs_claim_order_idx and stays ~0.2 ms at every
+-- cardinality (0.25 / 0.34 / 0.24 ms measured at 10k / 100k / 1M).
+--
+-- The index is PARTIAL on the two claimable states because:
+--   * `state IN ('pending','rendered')` is query TEXT, not a bind parameter,
+--     so the planner can imply the predicate for every worker, including the
+--     GPU-proving one whose execution-policy branch differs at plan time;
+--   * a terminal job drops out of the index, so it tracks the live backlog
+--     instead of all history.
+--
+-- The pre-existing render_jobs_claim_due_idx (state, not_before, queued_at)
+-- cannot serve this ORDER BY: state leads the index and the claim accepts two
+-- states, so it cannot produce one globally ordered stream.
+--
+-- Rollback (outside the migration transaction, so it does not block writes):
+--   DROP INDEX CONCURRENTLY IF EXISTS render_jobs_claim_order_idx;
+--
+-- The forward direction uses a plain CREATE INDEX because the migration runner
+-- wraps each file in a transaction and CONCURRENTLY cannot run inside one. The
+-- measured build time on the 1M-row synthetic backlog was under two seconds;
+-- operators applying this to a large live table should schedule it in a quiet
+-- window or pre-create the index concurrently and then record the migration.
+CREATE INDEX IF NOT EXISTS render_jobs_claim_order_idx
+    ON render_jobs (queued_at)
+    WHERE state IN ('pending', 'rendered');

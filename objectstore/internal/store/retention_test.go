@@ -197,6 +197,102 @@ func TestSweepRefusesWithoutReferenceSet(t *testing.T) {
 	}
 }
 
+// TestSweepRefusesStaleReferenceSet is the freshness gate: an export older than
+// the allowed window is not a set of references. Rows written after the export
+// name addresses it cannot protect, so the pass deletes nothing at all.
+func TestSweepRefusesStaleReferenceSet(t *testing.T) {
+	s := New(t.TempDir())
+	now := time.Now()
+	key := putRetentionObject(t, s, "owned-by-a-row-written-after-the-export", now.Add(-30*time.Hour))
+
+	report, err := s.Sweep(SweepOptions{
+		MaxAge:            24 * time.Hour,
+		Referenced:        unrelatedReferences(),
+		ReferencedModTime: now.Add(-2 * time.Hour),
+		MaxReferenceAge:   time.Hour,
+		Now:               now,
+	})
+	if !errors.Is(err, ErrStaleReferenceSet) {
+		t.Fatalf("Sweep error = %v, want ErrStaleReferenceSet", err)
+	}
+	if report.DeletedAge+report.DeletedCap != 0 {
+		t.Fatalf("refused sweep deleted objects: %+v", report)
+	}
+	if _, _, err := s.Open(key); err != nil {
+		t.Fatalf("an object must survive a stale-export sweep: %v", err)
+	}
+}
+
+// TestSweepRefusesUnknownReferenceAge keeps the gate fail-closed: a caller that
+// cannot say when the export was produced cannot prove the set is current.
+func TestSweepRefusesUnknownReferenceAge(t *testing.T) {
+	s := New(t.TempDir())
+	now := time.Now()
+	key := putRetentionObject(t, s, "cannot-prove-freshness", now.Add(-30*time.Hour))
+
+	if _, err := s.Sweep(SweepOptions{
+		MaxAge:          24 * time.Hour,
+		Referenced:      unrelatedReferences(),
+		MaxReferenceAge: time.Hour,
+		Now:             now,
+	}); !errors.Is(err, ErrStaleReferenceSet) {
+		t.Fatalf("Sweep error = %v, want ErrStaleReferenceSet", err)
+	}
+	if _, _, err := s.Open(key); err != nil {
+		t.Fatalf("an object must survive a refused sweep: %v", err)
+	}
+}
+
+// TestCollectGarbageRefusesStaleReferenceSet applies the same contract to the
+// one-shot collector: -delete on a stale export would remove objects whose
+// ledger rows were written after the snapshot.
+func TestCollectGarbageRefusesStaleReferenceSet(t *testing.T) {
+	s := New(t.TempDir())
+	now := time.Now()
+	key := putRetentionObject(t, s, "only-looks-like-an-orphan", now.Add(-48*time.Hour))
+
+	report, err := s.CollectGarbage(GCOptions{
+		Referenced:        unrelatedReferences(),
+		Delete:            true,
+		ReferencedModTime: now.Add(-48 * time.Hour),
+		MaxReferenceAge:   24 * time.Hour,
+		Now:               now,
+	})
+	if !errors.Is(err, ErrStaleReferenceSet) {
+		t.Fatalf("CollectGarbage error = %v, want ErrStaleReferenceSet", err)
+	}
+	if report.Deleted != 0 {
+		t.Fatalf("stale collection deleted %d objects", report.Deleted)
+	}
+	if _, _, err := s.Open(key); err != nil {
+		t.Fatalf("an object must survive a stale-export collection: %v", err)
+	}
+}
+
+// TestReferenceAgeReportsExportAge pins the observable freshness value: the
+// service logs it and an operator checks it before -gc -delete.
+func TestReferenceAgeReportsExportAge(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "referenced-keys.txt")
+	if err := os.WriteFile(path, []byte(strings.Repeat("a", 64)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := os.Chtimes(path, now.Add(-90*time.Minute), now.Add(-90*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	age, err := ReferenceAge(path, now)
+	if err != nil {
+		t.Fatalf("ReferenceAge: %v", err)
+	}
+	if age < 89*time.Minute || age > 91*time.Minute {
+		t.Fatalf("age = %s, want about 90m", age)
+	}
+	if _, err := ReferenceAge(filepath.Join(dir, "missing.txt"), now); err == nil {
+		t.Fatal("a missing export must not report an age")
+	}
+}
+
 // TestSweepKeepsReferencedExpiredObject pins the lifecycle guarantee: a ledger
 // address is never removed by age, even when an unreferenced object of the same
 // age is.

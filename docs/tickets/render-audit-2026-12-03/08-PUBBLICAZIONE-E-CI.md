@@ -64,11 +64,29 @@ renderebbe la review impossibile. La CI è l'unico posto dove i gate
 - [ ] SHA del commit pubblicato annotato in `00-AUDIT-RESPONSE.md` e in questo
       ticket, con link alla run.
 
+## Esito gate locali (2026-12-03)
+
+Tutti eseguiti sullo stesso working tree, exit 0:
+
+```text
+make verify          → gofmt, module standalone, deadcode (clean, nessuna
+                        allowlist usata), go vet e unit test sui tre moduli: OK
+make conformance     → conformance: clean (3 targets, 0 baselined)
+make quality-report  → OK; restano i 3 gruppi `dupl` di RG-AUD-09 e le
+                        complessità già misurate in MEASUREMENTS.md
+git diff --check     → nessun whitespace error
+```
+
+Il deadcode ora è pulito senza allowlist: l'item del registro è chiuso sul
+working tree. Nessun gate locale è rosso; quello che manca è solo la
+pubblicazione (commit/push) e la run CI sul commit pubblicato.
+
 ## Verifica
 
 ```sh
 make verify
 make conformance
+make quality-report
 git diff --check
 # dopo il push:
 gh run list --workflow build.yaml --limit 5

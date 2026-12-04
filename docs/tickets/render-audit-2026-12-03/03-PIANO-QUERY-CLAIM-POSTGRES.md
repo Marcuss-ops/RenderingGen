@@ -1,6 +1,6 @@
 # RG-AUD-03 — Piano della query di claim su backlog di forma produttiva
 
-- **Stato:** OPEN
+- **Stato:** DONE (matrice sintetica; cardinalità di produzione non misurata)
 - **Priorità:** P2
 - **Repo:** RenderingGen
 - **Origine:** audit 2026-12-03, punto 14 (parziale)
@@ -40,27 +40,65 @@ può escludere che il claim degradi linearmente con la coda.
 
 ## Criteri di accettazione
 
-- [ ] Generatore di dataset versionato (`scripts/` o `testdata/`) con mix
+- [x] Generatore di dataset versionato (`scripts/` o `testdata/`) con mix
       parametrizzato: percentuale di `not_before` futuri, `gpu_only`, padri,
       figli, `rendered`, dispersione di `queued_at`. I rapporti usati sono
       giustificati con dati di produzione o dichiarati come assunzione.
-- [ ] Matrice `EXPLAIN (ANALYZE, BUFFERS)` per **10k / 100k / 1M** righe (o la
+      → `queue/scripts/claimbench/main.go`; mix dichiarato nell'header e
+      verificato nella tabella «Dataset shape» del report.
+- [x] Matrice `EXPLAIN (ANALYZE, BUFFERS)` per **10k / 100k / 1M** righe (o la
       cardinalità massima ottenibile), con tabella: tempo, nodo principale,
       righe lette, buffer.
-- [ ] Almeno **due alternative misurate** oltre alla query attuale:
+      → `docs/evidence/render-audit-20261203/claim-matrix.md`.
+- [x] Almeno **due alternative misurate** oltre alla query attuale:
       1. indice parziale ordinato per il caso comune
          (`... WHERE not_before IS NULL AND state IN (...)`) oppure
          `(state, queued_at) WHERE not_before IS NULL`;
       2. `UNION ALL` dei rami «due subito» e «non ancora due», ciascuno con il
          proprio `LIMIT`.
       Per ogni alternativa: piano, tempo, e motivo di accettazione/rifiuto.
-- [ ] Se un indice vince: migrazione con nota di rollback e misura del costo in
+      → sei alternative misurate (due indici parziali sul ramo due-ora, indice
+      scheduled, indice pieno `(queued_at)`, indice claimable, `UNION ALL`).
+- [x] Se un indice vince: migrazione con nota di rollback e misura del costo in
       scrittura (insert/update del claim, bloat); se nessuna vince: nessuna
       migrazione e il ticket registra il perché con i numeri.
-- [ ] Verifica dell'anti-join sui figli a cardinalità alta:
+      → migrazione `035_render_job_claim_order_index.sql`; build 0,73 s e
+      8,8 MB su 1M righe; nessuna regressione di insert/update oltre la
+      varianza.
+- [x] Verifica dell'anti-join sui figli a cardinalità alta:
       `idx_render_jobs_parent_chunk` resta sufficiente o serve altro?
-- [ ] Evidenza (SQL esatto, script, output) in
+      → sufficiente: il piano con l'indice è un Nested Loop che usa
+      `idx_render_jobs_parent_chunk` per il probe dei figli, ~0,2 ms a 1M.
+- [x] Evidenza (SQL esatto, script, output) in
       `docs/evidence/render-audit-20261203/`.
+      → `claim-matrix.md` + `claim-decision.md`.
+
+## Esito (2026-12-03)
+
+| righe | baseline | indice ordine | piano con indice |
+|---:|---:|---:|---|
+| 10.000 | 11,72 ms | 0,16 ms | `Limit -> LockRows -> Nested Loop -> Index Scan` |
+| 100.000 | 203,25 ms | 0,15 ms | idem |
+| 1.000.000 | 4060,38 ms | 0,23 ms | idem |
+
+Una esecuzione per scenario: la baseline varia con lo stato della cache
+(2,3–4,1 s a 1M in run successivi), l'indice resta sotto il millisecondo.
+
+Vince un indice **parziale** `(queued_at) WHERE state IN ('pending','rendered')`:
+serve la `ORDER BY` globale senza cambiare il predicato, e le righe terminali
+escono dall'indice. Il predicato è testo della query, quindi il planner lo
+implica anche per il worker che prova la GPU (`$4=true`).
+
+Alternative rifiutate: `(queued_at)` pieno (stesse prestazioni, indice più
+grande); `(state, queued_at) WHERE not_before IS NULL` (non usato, 185 ms a
+100k); `UNION ALL` dei due rami (1257 ms a 1M, sola selezione, e non può portare
+`FOR UPDATE`); parziale su `execution_policy` (non implicato con `$4=true`).
+
+**Limite dichiarato:** la cardinalità di produzione non era disponibile. La
+matrice è sintetica e il mix è un'assunzione esplicita; il criterio «accesso al
+PostgreSQL di produzione» resta non raggiunto e non viene dichiarato come
+eseguito. Il costo della baseline cresce con l'intero backlog claimable, quello
+dell'indice con i soli candidati filtrati prima del primo claimable.
 
 ## Non obiettivi
 

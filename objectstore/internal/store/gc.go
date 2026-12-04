@@ -43,6 +43,12 @@ type GCOptions struct {
 	// eligible only when it has been unreferenced-looking for at least this
 	// long. Zero makes every unreferenced object eligible.
 	MinAge time.Duration
+	// ReferencedModTime is when the reference export was produced. It is
+	// required when MaxReferenceAge is set.
+	ReferencedModTime time.Time
+	// MaxReferenceAge refuses the pass when the export is older than this.
+	// Zero disables the gate (only for callers that do not delete by age).
+	MaxReferenceAge time.Duration
 	// Now is the reference clock; zero means time.Now().
 	Now time.Time
 }
@@ -74,6 +80,66 @@ type GCReport struct {
 // every object because the export file was empty is not a recoverable mistake.
 var ErrEmptyReferenceSet = errors.New("objectstore: refusing to collect garbage with an empty reference set")
 
+// ErrStaleReferenceSet refuses a collection pass whose export is older than the
+// allowed window. An empty set is rejected for the same reason a stale one is:
+// a reference list is only a claim about the ledger AT the moment it was
+// produced. Rows written after that moment name addresses the file cannot
+// protect, they look unreferenced, and age-based deletion removes bytes a job
+// still owns.
+var ErrStaleReferenceSet = errors.New("objectstore: refusing to collect garbage with a stale reference set")
+
+// checkReferenceFreshness enforces the age gate shared by the automatic sweep
+// and the one-shot collector. maxAge <= 0 disables the gate; with a window set,
+// an unknown age is stale too (fail closed: a caller that cannot prove the
+// export's age cannot prove the set is current).
+func checkReferenceFreshness(modTime time.Time, maxAge time.Duration, now time.Time) error {
+	if maxAge <= 0 {
+		return nil
+	}
+	if modTime.IsZero() {
+		return fmt.Errorf("%w: the export's age is unknown", ErrStaleReferenceSet)
+	}
+	age := now.Sub(modTime)
+	if age < 0 {
+		// A clock skew (or a file restored with a future mtime) is not a
+		// staleness proof; treat it as fresh instead of deleting on a guess.
+		age = 0
+	}
+	if age > maxAge {
+		return fmt.Errorf("%w: the export is %s old, maximum is %s", ErrStaleReferenceSet, age.Round(time.Second), maxAge)
+	}
+	return nil
+}
+
+// ReferenceModTime is the export's modification time, i.e. when the queue
+// produced this reference set. Callers pass it to Sweep/CollectGarbage so the
+// store can refuse a stale set without knowing where the file lives.
+func ReferenceModTime(path string) (time.Time, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return info.ModTime(), nil
+}
+
+// ReferenceAge reports how old the export is at `now`. It is the value the
+// service logs on every pass (`referenced_export_age_seconds`) and the number an
+// operator checks before running `-gc -delete`.
+func ReferenceAge(path string, now time.Time) (time.Duration, error) {
+	modTime, err := ReferenceModTime(path)
+	if err != nil {
+		return 0, err
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	age := now.Sub(modTime)
+	if age < 0 {
+		age = 0
+	}
+	return age, nil
+}
+
 // CollectGarbage reports (and, with Delete, removes) every object that the
 // referenced set does not own. The walk is deliberately shaped like Scan: it
 // never trusts a filename to be a canonical address, so a malformed or
@@ -85,6 +151,9 @@ func (s *Store) CollectGarbage(opts GCOptions) (GCReport, error) {
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now()
+	}
+	if err := checkReferenceFreshness(opts.ReferencedModTime, opts.MaxReferenceAge, now); err != nil {
+		return GCReport{}, err
 	}
 	cutoff := now.Add(-opts.MinAge)
 	var report GCReport

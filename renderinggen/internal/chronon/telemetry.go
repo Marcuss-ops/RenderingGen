@@ -76,8 +76,11 @@ func TelemetrySchemaOf(raw json.RawMessage) string {
 		Schema string `json:"schema"`
 	}
 	// Schema detection is best-effort: an unparseable header leaves the empty
-	// schema, which callers treat as legacy.
-	_ = json.Unmarshal(raw, &header)
+	// schema, which callers treat as legacy. The error is still named so the
+	// decision is explicit at the call site instead of an ignored assignment.
+	if err := json.Unmarshal(raw, &header); err != nil {
+		return ""
+	}
 	return header.Schema
 }
 
@@ -594,11 +597,17 @@ func ReadMediaReceipt(outputPath string) (MediaReceipt, error) {
 	// The typed receipt above already proved the document decodes. This
 	// optional projection only normalizes legacy timing keys; absent or
 	// malformed timing_ms stays nil instead of becoming a fake measurement.
-	_ = json.Unmarshal(data, &presence)
+	if err := json.Unmarshal(data, &presence); err != nil {
+		presence.Timing = nil
+	}
 	if receipt.Timing.FFProbeMS == nil {
 		if raw, ok := presence.Timing["probe_ms"]; ok {
-			// A legacy probe_ms that is not a float is left absent.
-			_ = json.Unmarshal(raw, &receipt.Timing.FFProbeMS)
+			// A legacy probe_ms that is not a JSON number (or is null) is left
+			// absent: a malformed timing value must not become a measurement.
+			var legacy *float64
+			if err := json.Unmarshal(raw, &legacy); err == nil {
+				receipt.Timing.FFProbeMS = legacy
+			}
 		}
 	}
 	for _, phase := range []**float64{

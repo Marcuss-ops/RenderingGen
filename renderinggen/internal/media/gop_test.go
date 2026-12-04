@@ -38,6 +38,23 @@ func TestClosedGOPCadence(t *testing.T) {
 		{name: "irregular scene-cut boundaries", keyframes: flagsAt(120, 0, 30, 61, 90), want: false},
 		{name: "empty stream", keyframes: nil, want: false},
 		{name: "jittered cadence", keyframes: flagsAt(120, 0, 29, 60, 91), want: false},
+		// Short fused-batch windows (<= 2 canonical GOPs) expose only a cadence
+		// prefix; the complete prefix is the artifact's GOP structure.
+		{name: "single-keyframe clip within one GOP", keyframes: flagsAt(40, 0), want: true},
+		{name: "single-keyframe clip longer than one GOP", keyframes: flagsAt(120, 0), want: false},
+		{name: "short clip with one canonical interval", keyframes: flagsAt(60, 0, 48), want: true},
+		{name: "short clip with a drifted interval", keyframes: flagsAt(60, 0, 30), want: false},
+		{name: "long clip missing its later keyframes", keyframes: flagsAt(200, 0, 48), want: false},
+		// Ticket 03 acceptance: the exact short-clip shapes that used to be
+		// rejected because the old rule required three keyframes.
+		{name: "24-frame 1s clip", keyframes: flagsAt(24, 0), want: true},
+		{name: "48-frame 2s clip", keyframes: flagsAt(48, 0), want: true},
+		{name: "96-frame 4s clip", keyframes: flagsAt(96, 0, 48), want: true},
+		{name: "120-frame 5s clip", keyframes: flagsAt(120, 0, 48, 96), want: true},
+		// A scene cut off the canonical grid, or a missing boundary, is not a
+		// closed canonical GOP even when the clip is short.
+		{name: "96-frame clip with scene cut at 30", keyframes: flagsAt(96, 0, 30, 78), want: false},
+		{name: "96-frame clip missing the 48 boundary", keyframes: flagsAt(96, 0), want: false},
 		{name: "every frame keyframe", keyframes: func() []bool {
 			f := make([]bool, 30)
 			for i := range f {
@@ -48,7 +65,7 @@ func TestClosedGOPCadence(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := closedGOPPositionsCadence(positionsOf(tc.keyframes)); got != tc.want {
+			if got := closedGOPPositionsCadence(positionsOf(tc.keyframes), len(tc.keyframes)); got != tc.want {
 				t.Fatalf("closedGOPPositionsCadence = %v, want %v", got, tc.want)
 			}
 		})

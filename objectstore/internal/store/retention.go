@@ -66,6 +66,15 @@ type SweepOptions struct {
 	// referential-integrity failure this gate exists to prevent. An address in
 	// this set is never evicted, whatever its age or the volume pressure.
 	Referenced map[string]struct{}
+	// ReferencedModTime is when the reference export was produced. The set is
+	// a claim about the ledger at that moment; a stale claim does not protect
+	// rows written after it.
+	ReferencedModTime time.Time
+	// MaxReferenceAge refuses the pass when the export is older than this.
+	// Zero disables the gate; production always sets it (see
+	// OBJECTSTORE_REFERENCED_MAX_AGE). A stale pass deletes nothing, exactly
+	// like an empty reference set.
+	MaxReferenceAge time.Duration
 	// Now is the reference clock; zero means time.Now().
 	Now time.Time
 }
@@ -145,12 +154,17 @@ func (s *Store) Sweep(opts SweepOptions) (SweepReport, error) {
 	if s == nil || s.dir == "" {
 		return report, nil
 	}
-	if (opts.MaxAge > 0 || opts.MaxBytes > 0) && len(opts.Referenced) == 0 {
-		return report, ErrEmptyReferenceSet
-	}
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now()
+	}
+	if opts.MaxAge > 0 || opts.MaxBytes > 0 {
+		if len(opts.Referenced) == 0 {
+			return report, ErrEmptyReferenceSet
+		}
+		if err := checkReferenceFreshness(opts.ReferencedModTime, opts.MaxReferenceAge, now); err != nil {
+			return report, err
+		}
 	}
 	protect := opts.ProtectAge
 	if protect <= 0 {

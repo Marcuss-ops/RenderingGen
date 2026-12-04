@@ -7,8 +7,10 @@ package processor
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/chronon"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/metricnames"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/workerlog"
 )
@@ -78,10 +80,20 @@ func (p *Processor) RunGPU(ctx context.Context, prepared *PreparedJob) error {
 	stopHeartbeat := observer.Heartbeat(ctx)
 	defer stopHeartbeat()
 	prepared.baseRenderRequest = request
-	outcome, err := p.ExecuteRenderSession(ctx, prepared, request, policy)
-	if err != nil {
-		abortTail(tail)
-		return err
+	var outcome RenderSessionOutcome
+	if resumableRender(prepared) {
+		// Re-submitting RENDER_JOB under the same job id makes Chronon answer
+		// "duplicate completed job_id": the retry's real failure (finalize,
+		// publication) is masked by the duplicate diagnostic and can never
+		// finish. The artifact and its receipt already prove the render
+		// completed, so this attempt continues from certification instead.
+		workerlog.ByJobID(prepared.Job.ID).Warnf("attempt %d resumes from the completed render artifact; skipping RENDER_JOB", prepared.Job.Attempts)
+	} else {
+		outcome, err = p.ExecuteRenderSession(ctx, prepared, request, policy)
+		if err != nil {
+			abortTail(tail)
+			return err
+		}
 	}
 	ownership, err := p.CertifyAndHandoff(prepared, policy, outcome, observer, tail)
 	if err != nil {
@@ -94,6 +106,25 @@ func (p *Processor) RunGPU(ctx context.Context, prepared *PreparedJob) error {
 		abortTail(tail)
 	}
 	return nil
+}
+
+// resumableRender reports whether a retried attempt may continue from the
+// artifact a previous attempt already completed. The receipt is written by
+// Chronon after a successful render, so an output without one is a partial
+// file and must never be certified. Segmented (P4) lanes keep their per-segment
+// repair path and are excluded.
+func resumableRender(prepared *PreparedJob) bool {
+	if prepared == nil || prepared.Job == nil || prepared.Job.Attempts < 2 || len(prepared.Segments) > 0 {
+		return false
+	}
+	info, err := os.Stat(prepared.OutputPath)
+	if err != nil || info.Size() == 0 {
+		return false
+	}
+	if _, err := chronon.ReadMediaReceipt(prepared.OutputPath); err != nil {
+		return false
+	}
+	return true
 }
 
 // startTailUploadIfEligible starts the streaming upload exactly when the

@@ -110,21 +110,20 @@ without touching its importers. That is the structural reason the audit's
 
 ## 5. Complexity
 
-With test files excluded (re-measured 2026-12-03 after both admission
-decompositions; the working tree also carries unrelated in-flight chain work):
+With test files excluded (re-measured 2026-12-03 after the admission and
+definition decompositions; the working tree also carries unrelated in-flight
+chain work):
 
 | Metric | Threshold | Production functions over threshold |
 |--------|-----------|-------------------------------------:|
-| Cyclomatic (`gocyclo`) | > 10 | **308** |
-| Cognitive (`gocognit`) | > 15 | **224** |
+| Cyclomatic (`gocyclo`) | > 10 | **313** |
+| Cognitive (`gocognit`) | > 15 | **222** |
 
 The worst production offenders:
 
 | Cyclomatic | Cognitive | Function | File |
 |-----------:|----------:|----------|------|
-| 49 | 95 | `(*Document).Admit` | `internal/overlay/editoriallayers/document.go:220` |
-| 49 | 60 | `ValidateDefinition` | `internal/motion/types.go:401` |
-| 45 | 53 | `validateVisualAccentsV1Family` | `internal/motion/types.go:572` |
+| 45 | 53 | `validateVisualAccentsV1Family` | `internal/motion/types.go:610` |
 | 43 | — | `validateImageGroupV1` | `internal/motion/validate_image_group_v1.go:5` |
 | 43 | 60 | `validateEntityPresentationCatalog` | `internal/motion/presentation_catalog.go:48` |
 | 42 | — | `validateMapLODs` | `internal/overlay/semantic_map.go:488` |
@@ -144,6 +143,25 @@ message, to the order of the gates, or to the plan emitted:
 |----------|-------:|------:|
 | `attachEditorialEntityData` | 63/65 | **13/12** |
 | `attachEditorialMapCallouts` | 61/59 | **11/10** |
+
+`(*Document).Admit` and `ValidateDefinition` left the worst-offender table in
+the same campaign, each after a characterization test pinned the exact failure
+contract:
+
+| Function | Before | After | Characterization |
+|----------|-------:|------:|------------------|
+| `(*Document).Admit` | 49/95 | **6/6** | `admit_characterization_test.go` (29 rejections + accepted plan) |
+| `(*admission).admitLayer` (new) | — | 12/11 | same |
+| `ValidateDefinition` | 49/60 | **13/12** | `types_validate_test.go` (14 exact messages + minimal accepted) |
+| `validateWebCatalogMetadata` (new) | — | 19/15 | same |
+| `validateMapRendererMetadata` (new) | — | 16/12 | same |
+
+The two splits remove the only two cognitive violations above 90 and add two
+cyclomatic entries (the two new motion helpers above 10); `Admit` moved below
+the cyclomatic threshold, `ValidateDefinition` stayed above it at 13. The
+global delta on this working tree is therefore +2 entries attributable to the
+splits (−2 cognitive); the remaining difference from the previous 308/224
+snapshot is the same in-flight chain work this section already notes.
 
 The largest new helpers are `validateEntityAttachmentMember` (13/4) and
 `validateMapCalloutMember` (12/2); every other helper is at 10 or below. Both
@@ -262,11 +280,35 @@ Buffers: shared hit=458
 The planner did **not** use `render_jobs_claim_due_idx` at this cardinality: it
 scanned all 21k claimable rows, sorted them by `queued_at`, and anti-joined the
 500 children. The parent side uses `idx_render_jobs_parent_chunk`; the sort and
-the 21k-row scan dominate. This is a measured characteristic, not a production
-plan: the row mix is synthetic and every row is claimable. A follow-up should
-test a partial ordered index for the common `not_before IS NULL` case (or a
-`UNION ALL` of the due and not-yet-due branches) against a production-shaped
-mix before changing the schema. No migration was added here.
+the 21k-row scan dominate.
+
+RG-AUD-03 re-measured the claim on 2026-12-03 with
+`queue/scripts/claimbench` on a parametric mixed backlog (5% anchors, 10%
+children, 5% deferred, 10% `gpu_only`, 5% rendered, 65% plain pending; 80%
+claimable by a worker without GPU proof):
+
+| rows | baseline | + claim order index | plan with the index |
+|---:|---:|---:|---|
+| 10,000 | 11.72 ms | 0.16 ms | `Limit -> LockRows -> Nested Loop -> Index Scan` |
+| 100,000 | 203.25 ms | 0.15 ms | same |
+| 1,000,000 | 4060.38 ms | 0.23 ms | same |
+
+One execution per scenario. The baseline varies with cache state (2.3–4.1 s at
+1M across runs); the index stays below a millisecond and reads 22–32 shared
+blocks versus 1.9k–188k for the baseline.
+
+The win is `(queued_at) WHERE state IN ('pending','rendered')` (migration
+`035_render_job_claim_order_index.sql`): it supplies the claim's global
+`ORDER BY` without changing the predicate, and it stays constant as the backlog
+grows. A full `(queued_at)` index measured the same (0.14–0.51 ms); the partial
+form was chosen because terminal rows leave it. The ticket's `UNION ALL` shape
+did not beat it (1257 ms at 1M, selection only, and it cannot carry `FOR
+UPDATE`); the `(state, queued_at)` partial index was not used at all (185 ms at
+100k); the `execution_policy`-partial index is not implied when `$4=true`, so
+GPU workers could not use it. Write cost on the 1M-row synthetic table: build
+0.73 s, index size 8.8 MB, and no insert/update regression outside run-to-run
+variance (10k-row insert 290–362 ms, 10k-row update 754–1120 ms).
+Evidence: `docs/evidence/render-audit-20261203/claim-matrix.md`.
 
 ## 10. Limits
 

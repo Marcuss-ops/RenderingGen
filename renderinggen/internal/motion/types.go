@@ -405,23 +405,8 @@ func ValidateDefinition(d MotionDefinition) error {
 	if d.Deprecated && (d.RemoveAfter == "" || d.DeprecationNote == "") {
 		return fmt.Errorf("motion %q: deprecated definitions require remove_after and deprecation_note", d.ID)
 	}
-	if d.MapRenderer != "" || d.MapID != "" || d.MapAnimation != "" {
-		hasMapTarget := false
-		for _, target := range d.Targets {
-			hasMapTarget = hasMapTarget || target == "map_view"
-		}
-		if d.Category != "map_image_v1" || !hasMapTarget {
-			return fmt.Errorf("motion %q: map renderer metadata requires the map_image_v1/map_view family", d.ID)
-		}
-		if (d.MapRenderer != "dark_map" && d.MapRenderer != "opencv") || d.MapID == "" || d.MapAnimation == "" {
-			return fmt.Errorf("motion %q: map renderer metadata is incomplete or unsupported", d.ID)
-		}
-		if d.DurationBounds == nil || d.DurationBounds.MinimumFrames != 150 || d.DurationBounds.MaximumFrames != 150 {
-			return fmt.Errorf("motion %q: paired map motions must have a fixed 150-frame duration", d.ID)
-		}
-		if _, ok := countryflags.LookupByName(d.MapID); !ok {
-			return fmt.Errorf("motion %q: map_id %q has no bundled country flag", d.ID, d.MapID)
-		}
+	if err := validateMapRendererMetadata(d); err != nil {
+		return err
 	}
 	if err := validateImagePremiumV1(d); err != nil {
 		return err
@@ -438,38 +423,91 @@ func ValidateDefinition(d MotionDefinition) error {
 	if err := validateEntityPresentationMotion(d); err != nil {
 		return err
 	}
-	if d.Category == "web" {
-		if d.RenderSafe == nil || !*d.RenderSafe || d.Requires3D == nil || d.RequiresCamera == nil {
-			return fmt.Errorf("motion %q: web catalog metadata must declare render_safe, requires_3d and requires_camera", d.ID)
-		}
-		if d.DurationBounds == nil || d.DurationBounds.MinimumFrames < 1 || d.DurationBounds.MaximumFrames < d.DurationBounds.MinimumFrames {
-			return fmt.Errorf("motion %q: web duration_bounds are invalid", d.ID)
-		}
-		properties := make(map[string]bool)
-		for _, track := range d.Tracks {
-			properties[track.Property] = true
-		}
-		for _, required := range d.RequiredProperties {
-			if !properties[required] {
-				return fmt.Errorf("motion %q: required property %q has no layer track", d.ID, required)
-			}
-		}
-		has3D := false
-		for property := range properties {
-			has3D = has3D || IsCameraBacked3DProperty(property)
-		}
-		if *d.Requires3D != has3D || *d.RequiresCamera != has3D {
-			return fmt.Errorf("motion %q: 3D/camera metadata does not match its camera-backed properties", d.ID)
-		}
-		if len(d.Targets) == 0 || len(d.SupportedContent) == 0 || len(d.RequiredProperties) == 0 {
-			return fmt.Errorf("motion %q: web catalog metadata is incomplete", d.ID)
+	if err := validateWebCatalogMetadata(d); err != nil {
+		return err
+	}
+	if err := validateDefinitionTracks(d); err != nil {
+		return err
+	}
+	return validateDefinitionTextAnimators(d)
+}
+
+// validateMapRendererMetadata owns the paired map-motion contract: a map
+// renderer block only exists on the map_image_v1/map_view family, names a
+// bundled flag and pins the fixed 150-frame pairing. Extracted from
+// ValidateDefinition to keep the definition gate readable; the check order is
+// unchanged.
+func validateMapRendererMetadata(d MotionDefinition) error {
+	if d.MapRenderer == "" && d.MapID == "" && d.MapAnimation == "" {
+		return nil
+	}
+	hasMapTarget := false
+	for _, target := range d.Targets {
+		hasMapTarget = hasMapTarget || target == "map_view"
+	}
+	if d.Category != "map_image_v1" || !hasMapTarget {
+		return fmt.Errorf("motion %q: map renderer metadata requires the map_image_v1/map_view family", d.ID)
+	}
+	if (d.MapRenderer != "dark_map" && d.MapRenderer != "opencv") || d.MapID == "" || d.MapAnimation == "" {
+		return fmt.Errorf("motion %q: map renderer metadata is incomplete or unsupported", d.ID)
+	}
+	if d.DurationBounds == nil || d.DurationBounds.MinimumFrames != 150 || d.DurationBounds.MaximumFrames != 150 {
+		return fmt.Errorf("motion %q: paired map motions must have a fixed 150-frame duration", d.ID)
+	}
+	if _, ok := countryflags.LookupByName(d.MapID); !ok {
+		return fmt.Errorf("motion %q: map_id %q has no bundled country flag", d.ID, d.MapID)
+	}
+	return nil
+}
+
+// validateWebCatalogMetadata owns the web catalog contract: declared render
+// safety, truthful 3D/camera metadata and a complete discoverability block.
+func validateWebCatalogMetadata(d MotionDefinition) error {
+	if d.Category != "web" {
+		return nil
+	}
+	if d.RenderSafe == nil || !*d.RenderSafe || d.Requires3D == nil || d.RequiresCamera == nil {
+		return fmt.Errorf("motion %q: web catalog metadata must declare render_safe, requires_3d and requires_camera", d.ID)
+	}
+	if d.DurationBounds == nil || d.DurationBounds.MinimumFrames < 1 || d.DurationBounds.MaximumFrames < d.DurationBounds.MinimumFrames {
+		return fmt.Errorf("motion %q: web duration_bounds are invalid", d.ID)
+	}
+	properties := make(map[string]bool)
+	for _, track := range d.Tracks {
+		properties[track.Property] = true
+	}
+	for _, required := range d.RequiredProperties {
+		if !properties[required] {
+			return fmt.Errorf("motion %q: required property %q has no layer track", d.ID, required)
 		}
 	}
+	has3D := false
+	for property := range properties {
+		has3D = has3D || IsCameraBacked3DProperty(property)
+	}
+	if *d.Requires3D != has3D || *d.RequiresCamera != has3D {
+		return fmt.Errorf("motion %q: 3D/camera metadata does not match its camera-backed properties", d.ID)
+	}
+	if len(d.Targets) == 0 || len(d.SupportedContent) == 0 || len(d.RequiredProperties) == 0 {
+		return fmt.Errorf("motion %q: web catalog metadata is incomplete", d.ID)
+	}
+	return nil
+}
+
+// validateDefinitionTracks is the structural gate every authored layer track
+// passes before the renderer sees it.
+func validateDefinitionTracks(d MotionDefinition) error {
 	for _, t := range d.Tracks {
 		if err := validateTrackDefinition(d.ID, "track", t); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// validateDefinitionTextAnimators is the same structural gate for the tracks
+// nested in text animators, plus the animator's own non-empty requirement.
+func validateDefinitionTextAnimators(d MotionDefinition) error {
 	for _, animator := range d.TextAnimators {
 		if len(animator.Properties) == 0 {
 			return fmt.Errorf("motion %q: text animator %q has no properties", d.ID, animator.ID)

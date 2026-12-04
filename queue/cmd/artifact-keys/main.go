@@ -11,11 +11,13 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -66,21 +68,91 @@ func main() {
 		}
 	}
 
-	var writer io.Writer = os.Stdout
-	if *out != "-" {
-		file, err := os.Create(*out)
-		if err != nil {
-			log.Fatalf("artifact-keys: create %s: %v", *out, err)
-		}
-		defer file.Close()
-		writer = file
+	var stats ExportStats
+	if *out == "-" {
+		stats, err = exportReferencedKeys(ctx, db, os.Stdout)
+	} else {
+		stats, err = exportReferencedKeysToFile(ctx, db, *out)
 	}
-
-	stats, err := exportReferencedKeys(ctx, db, writer)
 	if err != nil {
 		log.Fatalf("artifact-keys: export: %v", err)
 	}
-	log.Printf("artifact-keys: referenced=%d skipped_non_canonical=%d", stats.Referenced, stats.SkippedNonCanonical)
+	log.Printf("artifact-keys: referenced=%d skipped_non_canonical=%d out=%s", stats.Referenced, stats.SkippedNonCanonical, *out)
+}
+
+// exportReferencedKeysToFile writes the export atomically and keeps the
+// previous generation next to it. The objectstore's retention gate stats the
+// file's modification time, so a half-written export must never be visible: a
+// reader either sees the previous complete set or the new one.
+func exportReferencedKeysToFile(ctx context.Context, db *sql.DB, path string) (ExportStats, error) {
+	var stats ExportStats
+	err := writeExportFileAtomic(path, func(w io.Writer) error {
+		var exportErr error
+		stats, exportErr = exportReferencedKeys(ctx, db, w)
+		return exportErr
+	})
+	return stats, err
+}
+
+// writeExportFileAtomic renders into a temporary file in the destination
+// directory, fsyncs it, preserves the current export as <path>.prev, and only
+// then renames the temporary file over the destination. A render failure leaves
+// the previous export untouched and removes the temporary file.
+func writeExportFileAtomic(path string, render func(io.Writer) error) error {
+	dir := filepath.Dir(path)
+	base := filepath.Base(path)
+	tmp, err := os.CreateTemp(dir, "."+base+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temporary export: %w", err)
+	}
+	tmpPath := tmp.Name()
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := render(tmp); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sync temporary export %s: %w", tmpPath, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temporary export %s: %w", tmpPath, err)
+	}
+
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		if err := copyFileSynced(path, path+".prev"); err != nil {
+			return fmt.Errorf("preserve previous export %s: %w", path, err)
+		}
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("install export %s: %w", path, err)
+	}
+	committed = true
+	return nil
+}
+
+// copyFileSynced writes a durable copy of a small file: the previous export
+// must be on disk before the rename replaces it.
+func copyFileSynced(source, dest string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	return errors.Join(copyErr, syncErr, closeErr)
 }
 
 // exportReferencedKeys writes one canonical content address per line. Both the

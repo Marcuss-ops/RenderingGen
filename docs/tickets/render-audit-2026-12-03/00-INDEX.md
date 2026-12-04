@@ -27,17 +27,23 @@ e 12 hanno esiti espliciti:
 |---|---|---|---|---|
 | RG-AUD-01 | 13 — Profiling | P2 | OPEN | Profilo CPU/heap/mutex sotto carico sostenuto |
 | RG-AUD-02 | 13 — Profiling | P3 | OPEN | Profilo GPU su render ripetuti |
-| RG-AUD-03 | 14 — PostgreSQL | P2 | OPEN | Piano della query di claim su backlog di forma produttiva |
+| RG-AUD-03 | 14 — PostgreSQL | P2 | DONE (sintetico) | Piano della query di claim su backlog di forma produttiva |
 | RG-AUD-04 | 15 — E2E | P2 | OPEN | Throughput e latenza end-to-end su stack isolato |
 | RG-AUD-05 | 10/16 — Complessità | P2 | DONE | `attachEditorialEntityData` 63/65 → 13/12 e `attachEditorialMapCallouts` 61/59 → 11/10, con test di caratterizzazione |
-| RG-AUD-06 | 10/16 — Complessità | P3 | OPEN | `(*Document).Admit` 49/95 |
+| RG-AUD-06 | 10/16 — Complessità | P3 | DONE | `(*Document).Admit` 49/95 |
 | RG-AUD-07 | 13 — Profiling | P3 | OPEN | Benchmark statisticamente validi e baseline confrontabile |
 | RG-AUD-08 | Trasversale | P1 | OPEN | Pubblicare il working tree e verificare la CI |
 | RG-AUD-09 | 12 — Duplicazione | P3 | OPEN | I 3 gruppi `dupl` residui |
-| RG-AUD-10 | 2 — Retention | P2 | OPEN | Export dei riferimenti schedulato, fresco e osservabile |
+| RG-AUD-10 | 2 — Retention | P2 | DONE | Export dei riferimenti schedulato, fresco e osservabile |
 | RG-AUD-11 | 16 — Prevention | P3 | OPEN | Gate di complessità con ratchet sulla baseline |
+| RG-AUD-12 | follow-up — SSOT | P1 | DONE | Vocabolario dei profili colore duplicato nel compilatore |
+| RG-AUD-13 | follow-up — Complessità | P2 | DONE | `ValidateDefinition` 49/60 |
+| RG-AUD-14 | follow-up — Igiene | P3 | DONE | Decodifiche JSON best-effort assegnate a `_` |
 
-**Stato registro (2026-12-03):** 1/11 chiusi (RG-AUD-05), 10 aperti.
+**Stato registro (2026-12-03):** 7/14 chiusi (RG-AUD-03 sintetico, RG-AUD-05,
+RG-AUD-06, RG-AUD-10, RG-AUD-12, RG-AUD-13, RG-AUD-14), 7 aperti.
+Nota RG-AUD-10: codice e test chiusi; l'installazione dei unit systemd sull'host
+resta stato di deployment.
 Nota: il canary Vulkan dei map callout è rosso già al baseline `e899708`
 (`0 photo pixels`), quindi RG-AUD-05 chiude la parte complessità, non certifica
 quel render.
@@ -48,12 +54,12 @@ quel render.
    da nessun altro.
 2. **RG-AUD-10** perché è l'unico aperto con rischio di perdita dati
    (un export fermo fa scadere la protezione dei riferimenti).
-3. **RG-AUD-03** e **RG-AUD-04** insieme: il piano di claim e la latenza
-   end-to-end si misurano sullo stesso stack isolato.
+3. **RG-AUD-04**: la latenza end-to-end si misura sullo stesso stack isolato;
+   RG-AUD-03 ha già la matrice sintetica e la migrazione 035.
 4. **RG-AUD-01**, poi **RG-AUD-07** (i profili senza benchmark validi non
    producono confronti), infine **RG-AUD-02**.
-5. **RG-AUD-06**, poi **RG-AUD-11**: RG-AUD-05 è chiuso, quindi il ratchet ha
-   già un hotspot sceso su cui partire.
+5. **RG-AUD-11**: RG-AUD-05, 06 e 13 sono chiusi, quindi il ratchet ha già
+   tre hotspot scesi su cui partire.
 6. **RG-AUD-09** quando si toccano quei comandi: è cosmetico, non un difetto.
 
 ## Prerequisiti e blocchi

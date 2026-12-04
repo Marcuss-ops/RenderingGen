@@ -2,6 +2,7 @@ package media
 
 import (
 	"fmt"
+	"sort"
 
 	queueclient "github.com/Marcuss-ops/RenderingGen/queue/client"
 )
@@ -335,6 +336,45 @@ func ResolveProfile(id string) (OutputProfile, error) {
 		return OutputProfile{}, fmt.Errorf("media: unknown output profile %q", id)
 	}
 	return p, nil
+}
+
+// ProfileIDs returns a sorted snapshot of the registered profile ids. It exists
+// so cross-package contract tests can cover every profile the worker can
+// certify instead of a hand-maintained subset that drifts from the registry.
+func ProfileIDs() []string {
+	ids := make([]string, 0, len(profiles))
+	for id := range profiles {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// ChrononColorSpace maps the colour contract this profile pins to the value
+// Chronon's concrete plan expects on output.color_space. Chronon names BT.709
+// "rec709" while the registry declares the measured fact in ffprobe vocabulary
+// ("bt709"), so the translation lives next to the fact instead of in a second
+// list of profile ids inside a compiler. A profile that pins no colour returns
+// "" and leaves Chronon's own default in place.
+func (p OutputProfile) ChrononColorSpace() string {
+	switch p.ColorSpace {
+	case "bt709":
+		return "rec709"
+	default:
+		return ""
+	}
+}
+
+// CanonicalColorSpace resolves a registered profile id to the Chronon colour
+// contract it declares. The second result reports whether the id is registered
+// at all, so a caller can distinguish "this profile pins no colour" from
+// "nobody certified this profile" without re-listing the registry.
+func CanonicalColorSpace(profileID string) (string, bool) {
+	profile, ok := profiles[profileID]
+	if !ok {
+		return "", false
+	}
+	return profile.ChrononColorSpace(), true
 }
 
 // acceptsProfile reports whether a certified ffprobe profile satisfies this

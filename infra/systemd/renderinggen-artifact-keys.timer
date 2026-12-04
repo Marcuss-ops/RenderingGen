@@ -1,0 +1,17 @@
+[Unit]
+Description=Refresh the objectstore reference export inside the protection window
+
+[Timer]
+# The export must be younger than the window that allows a deletion
+# (OBJECTSTORE_SWEEP_PROTECT_AGE, default 1h; OBJECTSTORE_MAX_AGE when smaller).
+# 30m keeps a comfortable margin under the shipped 1h default. Raising this
+# interval without raising OBJECTSTORE_REFERENCED_MAX_AGE only makes the
+# sweeper refuse more often; it never makes it delete on a stale set.
+OnBootSec=5m
+OnUnitActiveSec=30m
+AccuracySec=1m
+Persistent=true
+Unit=renderinggen-artifact-keys.service
+
+[Install]
+WantedBy=timers.target

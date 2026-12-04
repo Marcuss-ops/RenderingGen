@@ -217,140 +217,212 @@ func Admit(raw []byte) (*Plan, error) {
 }
 
 // Admit validates the document and returns the renderer plan.
+//
+// The stages are named so one admission rule can change without re-reading the
+// whole function: the document header, the envelope every layer shares (id,
+// role, timing, order) and one gate per role family. The ORDER is the
+// observable contract — callers depend on the FIRST rejection — and each
+// extracted gate keeps the position it had in the original switch.
 func (d *Document) Admit() (*Plan, error) {
+	if err := d.admitHeader(); err != nil {
+		return nil, err
+	}
+	state := &admission{
+		document: d,
+		plan: &Plan{
+			Document:    d,
+			RoleCounts:  make(map[string]int, len(d.Layers)),
+			Attachments: make(map[string][]string),
+			Callouts:    make(map[string]string),
+		},
+		seen:    make(map[string]struct{}, len(d.Layers)),
+		roles:   make(map[string]struct{}, len(d.Layers)),
+		mapPins: make(map[string]struct{}),
+	}
+	for index, layer := range d.Layers {
+		if err := state.admitLayer(index, layer); err != nil {
+			return nil, err
+		}
+	}
+	if state.standaloneDate != "" && hasAttachmentDate(d.Layers) {
+		return nil, &Error{Code: CodeDuplicateDate, LayerID: state.standaloneDate}
+	}
+	return state.plan, nil
+}
+
+// admitHeader is the document identity and window gate.
+func (d *Document) admitHeader() error {
 	if d == nil {
-		return nil, &Error{Code: CodeMissingField, Detail: "document"}
+		return &Error{Code: CodeMissingField, Detail: "document"}
 	}
 	if strings.TrimSpace(d.CompositionID) == "" {
-		return nil, &Error{Code: CodeMissingField, Detail: "composition_id"}
+		return &Error{Code: CodeMissingField, Detail: "composition_id"}
 	}
 	if strings.TrimSpace(d.SceneID) == "" {
-		return nil, &Error{Code: CodeMissingField, Detail: "scene_id"}
+		return &Error{Code: CodeMissingField, Detail: "scene_id"}
 	}
 	if d.Window.DurationUS <= 0 || d.Window.StartUS < 0 {
-		return nil, &Error{Code: CodeInvalidWindow, Detail: fmt.Sprintf("start=%d duration=%d", d.Window.StartUS, d.Window.DurationUS)}
+		return &Error{Code: CodeInvalidWindow, Detail: fmt.Sprintf("start=%d duration=%d", d.Window.StartUS, d.Window.DurationUS)}
 	}
-	plan := &Plan{
-		Document:    d,
-		RoleCounts:  make(map[string]int, len(d.Layers)),
-		Attachments: make(map[string][]string),
-		Callouts:    make(map[string]string),
-	}
-	seen := make(map[string]struct{}, len(d.Layers))
-	roles := make(map[string]struct{}, len(d.Layers))
-	mapPins := make(map[string]struct{})
-	backgrounds := 0
-	standaloneDate := ""
-	var previousStart int64
-	var previousZ int
-	for index, layer := range d.Layers {
-		layerID := strings.TrimSpace(layer.LayerID)
-		if layerID == "" {
-			return nil, &Error{Code: CodeMissingField, Detail: fmt.Sprintf("layers[%d].layer_id", index)}
-		}
-		if _, duplicate := seen[layerID]; duplicate {
-			return nil, &Error{Code: CodeDuplicateLayer, LayerID: layerID}
-		}
-		seen[layerID] = struct{}{}
-		if _, ok := knownRoles[layer.Role]; !ok {
-			return nil, &Error{Code: CodeUnknownRole, LayerID: layerID, Detail: layer.Role}
-		}
-		roles[layer.Role] = struct{}{}
-		if layer.DurationUS <= 0 {
-			return nil, &Error{Code: CodeInvalidWindow, LayerID: layerID, Detail: fmt.Sprintf("duration=%d", layer.DurationUS)}
-		}
-		if layer.StartUS < d.Window.StartUS || layer.StartUS+layer.DurationUS > d.Window.EndUS() {
-			return nil, &Error{Code: CodeOutsideWindow, LayerID: layerID}
-		}
-		if index > 0 && (layer.StartUS < previousStart || layer.StartUS == previousStart && layer.Z < previousZ) {
-			return nil, &Error{Code: CodeUnordered, LayerID: layerID, Detail: "layers must be ordered by (start_us, z, layer_id)"}
-		}
-		previousStart, previousZ = layer.StartUS, layer.Z
+	return nil
+}
 
-		switch layer.Role {
-		case RoleBackground:
-			backgrounds++
-			if backgrounds > 1 {
-				return nil, &Error{Code: CodeBackgroundConflict, LayerID: layerID}
-			}
-			if layer.Z != ZBackground {
-				return nil, &Error{Code: CodeBackgroundZ, LayerID: layerID, Detail: fmt.Sprintf("z=%d", layer.Z)}
-			}
-			if layer.Asset != nil && !VerifiedAsset(layer.Asset) {
-				return nil, &Error{Code: CodeCalloutAssetUnverified, LayerID: layerID, Detail: "background asset"}
-			}
-		case RoleImage, RolePhrase, RoleChart, RoleMap, RoleSummary:
-			if err := requirePayload(layer); err != nil {
-				return nil, err
-			}
-			if layer.Role == RoleMap {
-				pins, err := mapPinIDs(layer.Map)
-				if err != nil {
-					return nil, &Error{Code: CodePayloadMissing, LayerID: layerID, Detail: "invalid map pin payload: " + err.Error()}
-				}
-				for pinID := range pins {
-					mapPins[pinID] = struct{}{}
-				}
-			}
-			if layer.Role == RoleMap && layer.LinkGroup != "" {
-				return nil, &Error{Code: CodeMapChainForbidden, LayerID: layerID, Detail: layer.LinkGroup}
-			}
-		case RoleMapCallout:
-			if strings.TrimSpace(layer.AnchorPinID) == "" {
-				return nil, &Error{Code: CodeCalloutUnanchored, LayerID: layerID}
-			}
-			if !VerifiedImageAsset(layer.Asset) {
-				return nil, &Error{Code: CodeCalloutAssetUnverified, LayerID: layerID}
-			}
-			if strings.TrimSpace(layer.MotionID) == "" || strings.TrimSpace(layer.MotionID) != layer.MotionID {
-				return nil, &Error{Code: CodeCalloutMotionMissing, LayerID: layerID, Detail: "a declared callout choreography is required"}
-			}
-			if _, ok := calloutPlacements[layer.Position]; !ok {
-				return nil, &Error{Code: CodeCalloutPlacement, LayerID: layerID, Detail: layer.Position}
-			}
-			if _, ok := roles[RoleMap]; !ok {
-				return nil, &Error{Code: CodeCalloutUnanchored, LayerID: layerID, Detail: "callout without a map layer"}
-			}
-			if _, ok := mapPins[layer.AnchorPinID]; !ok {
-				return nil, &Error{Code: CodeCalloutUnanchored, LayerID: layerID, Detail: "unknown pin " + layer.AnchorPinID}
-			}
-			if _, duplicate := plan.Callouts[layer.AnchorPinID]; duplicate {
-				return nil, &Error{Code: CodeCalloutDuplicate, LayerID: layerID, Detail: layer.AnchorPinID}
-			}
-			plan.Callouts[layer.AnchorPinID] = layerID
-		case RoleChapter:
-			if len(layer.Chapter) == 0 {
-				return nil, &Error{Code: CodePayloadMissing, LayerID: layerID, Detail: "chapter"}
-			}
-			if layer.StartUS != d.Window.StartUS {
-				return nil, &Error{Code: CodeChapterWindow, LayerID: layerID, Detail: "a chapter opens its composition"}
-			}
-		case RoleDate, RoleMetric, RoleCaption:
-			if layer.Role == RoleDate && strings.TrimSpace(layer.ParentLayerID) == "" {
-				// A standalone date card is not an attachment: it keeps its own
-				// window and has no parent.
-				standaloneDate = layerID
-				break
-			}
-			if strings.TrimSpace(layer.ParentLayerID) == "" {
-				return nil, &Error{Code: CodeOrphanAttachment, LayerID: layerID, Detail: "attachment without parent"}
-			}
-			if _, ok := attachmentPlacements[layer.Position]; !ok {
-				return nil, &Error{Code: CodeAttachmentPlacement, LayerID: layerID, Detail: layer.Position}
-			}
-			if _, ok := seen[layer.ParentLayerID]; !ok {
-				// The parent must appear earlier: layers are time ordered and a
-				// child never precedes its own parent.
-				return nil, &Error{Code: CodeOrphanAttachment, LayerID: layerID, Detail: layer.ParentLayerID}
-			}
-			plan.Attachments[layer.ParentLayerID] = append(plan.Attachments[layer.ParentLayerID], layerID)
+// admission is the state one Admit pass accumulates: the plan under
+// construction plus the sets later layers are checked against.
+type admission struct {
+	document       *Document
+	plan           *Plan
+	seen           map[string]struct{}
+	roles          map[string]struct{}
+	mapPins        map[string]struct{}
+	backgrounds    int
+	standaloneDate string
+	previousStart  int64
+	previousZ      int
+}
+
+// admitLayer validates the envelope every layer shares, then dispatches to the
+// role gate. RoleCounts is incremented only after the gate accepts, so a
+// rejected layer never contributes to the returned plan.
+func (a *admission) admitLayer(index int, layer Layer) error {
+	layerID := strings.TrimSpace(layer.LayerID)
+	if layerID == "" {
+		return &Error{Code: CodeMissingField, Detail: fmt.Sprintf("layers[%d].layer_id", index)}
+	}
+	if _, duplicate := a.seen[layerID]; duplicate {
+		return &Error{Code: CodeDuplicateLayer, LayerID: layerID}
+	}
+	a.seen[layerID] = struct{}{}
+	if _, ok := knownRoles[layer.Role]; !ok {
+		return &Error{Code: CodeUnknownRole, LayerID: layerID, Detail: layer.Role}
+	}
+	a.roles[layer.Role] = struct{}{}
+	if layer.DurationUS <= 0 {
+		return &Error{Code: CodeInvalidWindow, LayerID: layerID, Detail: fmt.Sprintf("duration=%d", layer.DurationUS)}
+	}
+	if layer.StartUS < a.document.Window.StartUS || layer.StartUS+layer.DurationUS > a.document.Window.EndUS() {
+		return &Error{Code: CodeOutsideWindow, LayerID: layerID}
+	}
+	if index > 0 && (layer.StartUS < a.previousStart || layer.StartUS == a.previousStart && layer.Z < a.previousZ) {
+		return &Error{Code: CodeUnordered, LayerID: layerID, Detail: "layers must be ordered by (start_us, z, layer_id)"}
+	}
+	a.previousStart, a.previousZ = layer.StartUS, layer.Z
+	if err := a.admitRole(layerID, layer); err != nil {
+		return err
+	}
+	a.plan.RoleCounts[layer.Role]++
+	return nil
+}
+
+// admitRole is the per-family dispatch. The default is unreachable because
+// knownRoles rejected anything else, and returning nil preserves the original
+// switch's fall-through to the role count.
+func (a *admission) admitRole(layerID string, layer Layer) error {
+	switch layer.Role {
+	case RoleBackground:
+		return a.admitBackground(layerID, layer)
+	case RoleImage, RolePhrase, RoleChart, RoleMap, RoleSummary:
+		return a.admitPayloadLayer(layerID, layer)
+	case RoleMapCallout:
+		return a.admitMapCallout(layerID, layer)
+	case RoleChapter:
+		return a.admitChapter(layerID, layer)
+	case RoleDate, RoleMetric, RoleCaption:
+		return a.admitAttachment(layerID, layer)
+	default:
+		return nil
+	}
+}
+
+func (a *admission) admitBackground(layerID string, layer Layer) error {
+	a.backgrounds++
+	if a.backgrounds > 1 {
+		return &Error{Code: CodeBackgroundConflict, LayerID: layerID}
+	}
+	if layer.Z != ZBackground {
+		return &Error{Code: CodeBackgroundZ, LayerID: layerID, Detail: fmt.Sprintf("z=%d", layer.Z)}
+	}
+	if layer.Asset != nil && !VerifiedAsset(layer.Asset) {
+		return &Error{Code: CodeCalloutAssetUnverified, LayerID: layerID, Detail: "background asset"}
+	}
+	return nil
+}
+
+func (a *admission) admitPayloadLayer(layerID string, layer Layer) error {
+	if err := requirePayload(layer); err != nil {
+		return err
+	}
+	if layer.Role == RoleMap {
+		pins, err := mapPinIDs(layer.Map)
+		if err != nil {
+			return &Error{Code: CodePayloadMissing, LayerID: layerID, Detail: "invalid map pin payload: " + err.Error()}
 		}
-		plan.RoleCounts[layer.Role]++
+		for pinID := range pins {
+			a.mapPins[pinID] = struct{}{}
+		}
 	}
-	if standaloneDate != "" && hasAttachmentDate(d.Layers) {
-		return nil, &Error{Code: CodeDuplicateDate, LayerID: standaloneDate}
+	if layer.Role == RoleMap && layer.LinkGroup != "" {
+		return &Error{Code: CodeMapChainForbidden, LayerID: layerID, Detail: layer.LinkGroup}
 	}
-	return plan, nil
+	return nil
+}
+
+func (a *admission) admitMapCallout(layerID string, layer Layer) error {
+	if strings.TrimSpace(layer.AnchorPinID) == "" {
+		return &Error{Code: CodeCalloutUnanchored, LayerID: layerID}
+	}
+	if !VerifiedImageAsset(layer.Asset) {
+		return &Error{Code: CodeCalloutAssetUnverified, LayerID: layerID}
+	}
+	if strings.TrimSpace(layer.MotionID) == "" || strings.TrimSpace(layer.MotionID) != layer.MotionID {
+		return &Error{Code: CodeCalloutMotionMissing, LayerID: layerID, Detail: "a declared callout choreography is required"}
+	}
+	if _, ok := calloutPlacements[layer.Position]; !ok {
+		return &Error{Code: CodeCalloutPlacement, LayerID: layerID, Detail: layer.Position}
+	}
+	if _, ok := a.roles[RoleMap]; !ok {
+		return &Error{Code: CodeCalloutUnanchored, LayerID: layerID, Detail: "callout without a map layer"}
+	}
+	if _, ok := a.mapPins[layer.AnchorPinID]; !ok {
+		return &Error{Code: CodeCalloutUnanchored, LayerID: layerID, Detail: "unknown pin " + layer.AnchorPinID}
+	}
+	if _, duplicate := a.plan.Callouts[layer.AnchorPinID]; duplicate {
+		return &Error{Code: CodeCalloutDuplicate, LayerID: layerID, Detail: layer.AnchorPinID}
+	}
+	a.plan.Callouts[layer.AnchorPinID] = layerID
+	return nil
+}
+
+func (a *admission) admitChapter(layerID string, layer Layer) error {
+	if len(layer.Chapter) == 0 {
+		return &Error{Code: CodePayloadMissing, LayerID: layerID, Detail: "chapter"}
+	}
+	if layer.StartUS != a.document.Window.StartUS {
+		return &Error{Code: CodeChapterWindow, LayerID: layerID, Detail: "a chapter opens its composition"}
+	}
+	return nil
+}
+
+func (a *admission) admitAttachment(layerID string, layer Layer) error {
+	if layer.Role == RoleDate && strings.TrimSpace(layer.ParentLayerID) == "" {
+		// A standalone date card is not an attachment: it keeps its own window
+		// and has no parent. The duplicate-date check runs once at the end.
+		a.standaloneDate = layerID
+		return nil
+	}
+	if strings.TrimSpace(layer.ParentLayerID) == "" {
+		return &Error{Code: CodeOrphanAttachment, LayerID: layerID, Detail: "attachment without parent"}
+	}
+	if _, ok := attachmentPlacements[layer.Position]; !ok {
+		return &Error{Code: CodeAttachmentPlacement, LayerID: layerID, Detail: layer.Position}
+	}
+	if _, ok := a.seen[layer.ParentLayerID]; !ok {
+		// The parent must appear earlier: layers are time ordered and a child
+		// never precedes its own parent.
+		return &Error{Code: CodeOrphanAttachment, LayerID: layerID, Detail: layer.ParentLayerID}
+	}
+	a.plan.Attachments[layer.ParentLayerID] = append(a.plan.Attachments[layer.ParentLayerID], layerID)
+	return nil
 }
 
 func requirePayload(layer Layer) error {

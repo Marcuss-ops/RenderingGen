@@ -4,13 +4,110 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Marcuss-ops/RenderingGen/queue/internal/migrate"
 	"github.com/Marcuss-ops/RenderingGen/queue/internal/testsupport"
 )
+
+// TestWriteExportFileAtomicInstallsNewAndPreservesPrevious is the timer's
+// writing contract: the objectstore stats this file's mtime, so a reader must
+// never see a half-written export, and the previous generation stays available
+// for recovery.
+func TestWriteExportFileAtomicInstallsNewAndPreservesPrevious(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "referenced-keys.txt")
+	if err := os.WriteFile(out, []byte("old-export\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeExportFileAtomic(out, func(w io.Writer) error {
+		_, err := io.WriteString(w, "new-export\n")
+		return err
+	}); err != nil {
+		t.Fatalf("writeExportFileAtomic: %v", err)
+	}
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "new-export\n" {
+		t.Fatalf("export = %q, want the new content", got)
+	}
+	previous, err := os.ReadFile(out + ".prev")
+	if err != nil {
+		t.Fatalf("previous export: %v", err)
+	}
+	if string(previous) != "old-export\n" {
+		t.Fatalf("previous export = %q, want the old content", previous)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
+			t.Fatalf("temporary export left behind: %s", entry.Name())
+		}
+	}
+}
+
+// TestWriteExportFileAtomicKeepsPreviousOnFailure is the fail-safe half: a
+// failed export (database error, timeout) must leave the current reference set
+// untouched, because the retention gate still reads it.
+func TestWriteExportFileAtomicKeepsPreviousOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "referenced-keys.txt")
+	if err := os.WriteFile(out, []byte("old-export\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeExportFileAtomic(out, func(w io.Writer) error {
+		_, _ = io.WriteString(w, "partial\n")
+		return errors.New("database went away")
+	}); err == nil {
+		t.Fatal("writeExportFileAtomic accepted a failed render")
+	}
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "old-export\n" {
+		t.Fatalf("export = %q, want the old content preserved", got)
+	}
+	if _, err := os.Stat(out + ".prev"); !os.IsNotExist(err) {
+		t.Fatalf("a failed export must not rewrite the previous generation: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("directory = %v, want only the untouched export", entries)
+	}
+}
+
+// TestWriteExportFileAtomicFirstRun has no previous generation to keep: the
+// rename still installs the export and no .prev is fabricated.
+func TestWriteExportFileAtomicFirstRun(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "referenced-keys.txt")
+	if err := writeExportFileAtomic(out, func(w io.Writer) error {
+		_, err := io.WriteString(w, "first\n")
+		return err
+	}); err != nil {
+		t.Fatalf("writeExportFileAtomic: %v", err)
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Fatalf("export missing: %v", err)
+	}
+	if _, err := os.Stat(out + ".prev"); !os.IsNotExist(err) {
+		t.Fatalf("first run must not create a previous export: %v", err)
+	}
+}
 
 // TestExportReferencedKeysIncludesArtifactAndTimingSidecar runs against the
 // real PostgreSQL schema: the artifact address and its raw-timing sidecar are

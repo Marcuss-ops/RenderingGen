@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -129,6 +130,26 @@ func startRetentionSweeper(ctx context.Context, st *store.Store) {
 		}
 		protection = parsed
 	}
+	// Freshness gate. The export is a snapshot: rows written after it name
+	// addresses it cannot protect, and an age/LRU pass classifies those bytes
+	// as orphans. The safe window is the shortest one that makes a deletion
+	// possible at all - ProtectAge for the cap, MaxAge for the age bound - so
+	// the default is the tighter of the two and every pass refuses a stale
+	// export instead of deleting on it.
+	referenceMaxAge := protection
+	if referenceMaxAge <= 0 {
+		referenceMaxAge = time.Hour
+	}
+	if maxAge > 0 && maxAge < referenceMaxAge {
+		referenceMaxAge = maxAge
+	}
+	if raw := strings.TrimSpace(os.Getenv("OBJECTSTORE_REFERENCED_MAX_AGE")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("OBJECTSTORE_REFERENCED_MAX_AGE must be a positive duration, got %q", raw)
+		}
+		referenceMaxAge = parsed
+	}
 	// Pinned content addresses survive every pass. They are the shared assets
 	// a TTL cannot understand: the canonical Inter/Inter-Bold fonts are reused
 	// across jobs, can sit untouched longer than MAX AGE, and their loss fails
@@ -145,24 +166,42 @@ func startRetentionSweeper(ctx context.Context, st *store.Store) {
 	if referencedPath == "" {
 		log.Fatalf("object store retention: OBJECTSTORE_REFERENCED is required when MAX_AGE or MAX_BYTES is set (export the queue ledger first)")
 	}
-	log.Printf("object store retention: interval=%s max_age=%s max_bytes=%d protect_age=%s pinned=%d referenced=%s",
-		interval, maxAge, maxBytes, protection, len(pinned), referencedPath)
+	log.Printf("object store retention: interval=%s max_age=%s max_bytes=%d protect_age=%s pinned=%d referenced=%s referenced_max_age=%s",
+		interval, maxAge, maxBytes, protection, len(pinned), referencedPath, referenceMaxAge)
+	if age, err := store.ReferenceAge(referencedPath, time.Now()); err == nil {
+		log.Printf("object store retention: referenced_export=%s referenced_export_age_seconds=%d", referencedPath, int64(age.Seconds()))
+	} else {
+		log.Printf("object store retention: referenced_export=%s referenced_export_age_seconds=unknown err=%v", referencedPath, err)
+	}
 	sweep := func() {
+		modTime, statErr := store.ReferenceModTime(referencedPath)
+		ageField := "unknown"
+		if statErr == nil {
+			age := time.Since(modTime)
+			if age < 0 {
+				age = 0
+			}
+			ageField = strconv.FormatInt(int64(age.Seconds()), 10)
+		}
 		referenced, err := store.LoadReferencedKeys(referencedPath)
 		if err != nil {
-			log.Printf("object store retention skipped: reference set unavailable: %v", err)
+			log.Printf("object store retention skipped: reference set unavailable: %v referenced_export=%s referenced_export_age_seconds=%s", err, referencedPath, ageField)
 			return
 		}
-		report, err := st.Sweep(store.SweepOptions{MaxAge: maxAge, MaxBytes: maxBytes, ProtectAge: protection, Pinned: pinned, Referenced: referenced})
+		report, err := st.Sweep(store.SweepOptions{
+			MaxAge: maxAge, MaxBytes: maxBytes, ProtectAge: protection, Pinned: pinned, Referenced: referenced,
+			ReferencedModTime: modTime, MaxReferenceAge: referenceMaxAge,
+		})
+		if errors.Is(err, store.ErrStaleReferenceSet) {
+			log.Printf("object store retention refused: %v referenced_export=%s referenced_export_age_seconds=%s", err, referencedPath, ageField)
+			return
+		}
 		if err != nil {
-			log.Printf("object store retention sweep: %v", err)
+			log.Printf("object store retention sweep: %v referenced_export=%s referenced_export_age_seconds=%s", err, referencedPath, ageField)
 			return
 		}
-		if report.DeletedAge+report.DeletedCap+report.DeletedStale == 0 {
-			return
-		}
-		log.Printf("object store retention sweep: scanned=%d expired=%d lru=%d staging=%d kept_pinned=%d kept_referenced=%d freed_bytes=%d bytes_after=%d",
-			report.Scanned, report.DeletedAge, report.DeletedCap, report.DeletedStale, report.KeptPinned, report.KeptReferenced, report.FreedBytes, report.BytesAfter)
+		log.Printf("object store retention sweep: scanned=%d expired=%d lru=%d staging=%d kept_pinned=%d kept_referenced=%d freed_bytes=%d bytes_after=%d referenced_export=%s referenced_export_age_seconds=%s",
+			report.Scanned, report.DeletedAge, report.DeletedCap, report.DeletedStale, report.KeptPinned, report.KeptReferenced, report.FreedBytes, report.BytesAfter, referencedPath, ageField)
 	}
 	sweep()
 	go func() {
@@ -218,6 +257,8 @@ func main() {
 		"with -gc: actually delete unreferenced objects older than -min-age (without it the pass is a dry run)")
 	gcMinAge := flag.Duration("min-age", 24*time.Hour,
 		"with -gc -delete: only delete objects unreferenced and untouched for at least this long")
+	referencedMaxAge := flag.Duration("referenced-max-age", 0,
+		"with -gc: refuse to run when the -referenced export is older than this (0 uses -min-age; required with -min-age 0)")
 	flag.Parse()
 
 	// Publish the process identity before anything can fail, so /health answers
@@ -273,20 +314,44 @@ func main() {
 		if strings.TrimSpace(*referencedKeys) == "" {
 			log.Fatal("objectstore gc: -referenced <file> is required; collect without the ledger would delete every object")
 		}
+		// The export is only a claim about the ledger at the moment it was
+		// written. The safe maximum age is the same window that makes an
+		// object eligible at all: a row written after the export can only own
+		// an object younger than the window, and such an object is protected.
+		freshness := *referencedMaxAge
+		if freshness <= 0 {
+			if *gcMinAge <= 0 {
+				log.Fatal("objectstore gc: -min-age 0 requires an explicit -referenced-max-age; without an age window a stale export is indistinguishable from a fresh one")
+			}
+			freshness = *gcMinAge
+		}
 		referenced, err := store.LoadReferencedKeys(*referencedKeys)
 		if err != nil {
 			log.Fatalf("objectstore gc: read referenced keys: %v", err)
 		}
+		modTime, err := store.ReferenceModTime(*referencedKeys)
+		if err != nil {
+			log.Fatalf("objectstore gc: stat referenced keys: %v", err)
+		}
 		report, err := st.CollectGarbage(store.GCOptions{
-			Referenced: referenced,
-			Delete:     *gcDelete,
-			MinAge:     *gcMinAge,
+			Referenced:        referenced,
+			Delete:            *gcDelete,
+			MinAge:            *gcMinAge,
+			ReferencedModTime: modTime,
+			MaxReferenceAge:   freshness,
 		})
+		if errors.Is(err, store.ErrStaleReferenceSet) {
+			log.Fatalf("objectstore gc: %v: refresh the export (queue/cmd/artifact-keys) before collecting", err)
+		}
 		if err != nil {
 			log.Fatalf("objectstore gc: %v", err)
 		}
-		log.Printf("gc scan: data-dir=%s mode=%s referenced=%d scanned=%d kept-young=%d orphans=%d orphan-bytes=%d staging=%d deleted=%d deleted-bytes=%d",
-			*dataDir, gcMode(*gcDelete), len(referenced), report.Scanned, report.KeptYoung,
+		referenceAge := time.Since(modTime)
+		if referenceAge < 0 {
+			referenceAge = 0
+		}
+		log.Printf("gc scan: data-dir=%s mode=%s referenced=%d referenced-age=%s referenced-max-age=%s scanned=%d kept-young=%d orphans=%d orphan-bytes=%d staging=%d deleted=%d deleted-bytes=%d",
+			*dataDir, gcMode(*gcDelete), len(referenced), referenceAge.Round(time.Second), freshness, report.Scanned, report.KeptYoung,
 			len(report.Orphans), report.OrphanBytes, len(report.Staging), report.Deleted, report.DeletedSize)
 		for _, orphan := range report.Orphans {
 			log.Printf("GC ORPHAN key=%s path=%s bytes=%d modified=%s reason=%s",
