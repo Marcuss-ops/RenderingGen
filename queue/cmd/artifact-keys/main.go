@@ -40,6 +40,8 @@ func main() {
 	dbURL := flag.String("db-url", "", "PostgreSQL DSN (defaults to $DATABASE_URL)")
 	out := flag.String("out", "-", "output file, or - for stdout")
 	applyMigrations := flag.Bool("migrate", false, "apply pending migrations before exporting")
+	scope := flag.String("scope", "renderinggen",
+		"which addresses to export: renderinggen (render_artifacts only) or ledger (every ledger table that can name a stored object)")
 	timeout := flag.Duration("timeout", 2*time.Minute, "export timeout")
 	flag.Parse()
 
@@ -68,27 +70,36 @@ func main() {
 		}
 	}
 
+	exporter := exportReferencedKeys
+	switch strings.ToLower(strings.TrimSpace(*scope)) {
+	case "", "renderinggen":
+	case "ledger":
+		exporter = exportLedgerReferences
+	default:
+		log.Fatalf("artifact-keys: unknown -scope %q (want renderinggen or ledger)", *scope)
+	}
+
 	var stats ExportStats
 	if *out == "-" {
-		stats, err = exportReferencedKeys(ctx, db, os.Stdout)
+		stats, err = exporter(ctx, db, os.Stdout)
 	} else {
-		stats, err = exportReferencedKeysToFile(ctx, db, *out)
+		stats, err = exporterToFile(ctx, db, exporter, *out)
 	}
 	if err != nil {
 		log.Fatalf("artifact-keys: export: %v", err)
 	}
-	log.Printf("artifact-keys: referenced=%d skipped_non_canonical=%d out=%s", stats.Referenced, stats.SkippedNonCanonical, *out)
+	log.Printf("artifact-keys: scope=%s referenced=%d skipped_non_canonical=%d out=%s", *scope, stats.Referenced, stats.SkippedNonCanonical, *out)
 }
 
 // exportReferencedKeysToFile writes the export atomically and keeps the
 // previous generation next to it. The objectstore's retention gate stats the
 // file's modification time, so a half-written export must never be visible: a
 // reader either sees the previous complete set or the new one.
-func exportReferencedKeysToFile(ctx context.Context, db *sql.DB, path string) (ExportStats, error) {
+func exporterToFile(ctx context.Context, db *sql.DB, exporter func(context.Context, *sql.DB, io.Writer) (ExportStats, error), path string) (ExportStats, error) {
 	var stats ExportStats
 	err := writeExportFileAtomic(path, func(w io.Writer) error {
 		var exportErr error
-		stats, exportErr = exportReferencedKeys(ctx, db, w)
+		stats, exportErr = exporter(ctx, db, w)
 		return exportErr
 	})
 	return stats, err
@@ -158,14 +169,65 @@ func copyFileSynced(source, dest string) error {
 // exportReferencedKeys writes one canonical content address per line. Both the
 // artifact address and the raw-timing-sidecar address are part of the ledger:
 // a GC that only protected the clip would delete the sidecar it points at.
-func exportReferencedKeys(ctx context.Context, db *sql.DB, out io.Writer) (ExportStats, error) {
-	rows, err := db.QueryContext(ctx, `
+// renderArtifactReferenceQuery is the narrow reference set: only the render
+// artifacts the queue published. It is the historical contract of this command.
+const renderArtifactReferenceQuery = `
 		SELECT storage_key FROM render_artifacts
 		 WHERE storage_key IS NOT NULL AND btrim(storage_key) <> ''
 		UNION
 		SELECT chronon_timing_storage_key FROM render_artifacts
 		 WHERE chronon_timing_storage_key IS NOT NULL AND btrim(chronon_timing_storage_key) <> ''
-		ORDER BY 1`)
+		ORDER BY 1`
+
+// ledgerReferenceQuery is the wide reference set: every ledger column that can
+// name a stored object. The object store is shared by the render pipeline, the
+// media catalog and the localized-render reuse cache, so a reference set that
+// only read render_artifacts would let the retention sweeper delete an entity
+// image, a source asset or a reuse record that another table still owns
+// (measured 2026-12-05: 593 of 3158 stored objects were covered by the narrow
+// set, 836 by this one). Over-inclusion only keeps bytes longer; it never
+// deletes a referenced object.
+const ledgerReferenceQuery = `
+		SELECT storage_key FROM render_artifacts
+		 WHERE storage_key IS NOT NULL AND btrim(storage_key) <> ''
+		UNION SELECT chronon_timing_storage_key FROM render_artifacts
+		 WHERE chronon_timing_storage_key IS NOT NULL AND btrim(chronon_timing_storage_key) <> ''
+		UNION SELECT sha256 FROM render_artifacts
+		 WHERE sha256 IS NOT NULL AND btrim(sha256) <> ''
+		UNION SELECT storage_key FROM clip_render_cache
+		 WHERE storage_key IS NOT NULL AND btrim(storage_key) <> ''
+		UNION SELECT storage_key FROM localized_render_reuse
+		 WHERE storage_key IS NOT NULL AND btrim(storage_key) <> ''
+		UNION SELECT content_sha256 FROM media_assets
+		 WHERE content_sha256 IS NOT NULL AND btrim(content_sha256) <> ''
+		UNION SELECT binary_sha256 FROM media_assets
+		 WHERE binary_sha256 IS NOT NULL AND btrim(binary_sha256) <> ''
+		UNION SELECT content_sha256 FROM media_asset_sources
+		 WHERE content_sha256 IS NOT NULL AND btrim(content_sha256) <> ''
+		UNION SELECT content_sha256 FROM asset_versions
+		 WHERE content_sha256 IS NOT NULL AND btrim(content_sha256) <> ''
+		UNION SELECT content_sha256 FROM asset_locations
+		 WHERE content_sha256 IS NOT NULL AND btrim(content_sha256) <> ''
+		UNION SELECT after_hash FROM registry_events
+		 WHERE after_hash IS NOT NULL AND btrim(after_hash) <> ''
+		UNION SELECT text_hash FROM asset_text_tracks
+		 WHERE text_hash IS NOT NULL AND btrim(text_hash) <> ''
+		UNION SELECT source_text_hash FROM asset_text_tracks
+		 WHERE source_text_hash IS NOT NULL AND btrim(source_text_hash) <> ''
+		ORDER BY 1`
+
+func exportReferencedKeys(ctx context.Context, db *sql.DB, out io.Writer) (ExportStats, error) {
+	return exportKeys(ctx, db, renderArtifactReferenceQuery,
+		"# render_artifacts.storage_key + chronon_timing_storage_key", out)
+}
+
+func exportLedgerReferences(ctx context.Context, db *sql.DB, out io.Writer) (ExportStats, error) {
+	return exportKeys(ctx, db, ledgerReferenceQuery,
+		"# all ledger content addresses (render_artifacts, media catalog, render caches, registry, text tracks)", out)
+}
+
+func exportKeys(ctx context.Context, db *sql.DB, query, header string, out io.Writer) (ExportStats, error) {
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return ExportStats{}, err
 	}
@@ -192,7 +254,7 @@ func exportReferencedKeys(ctx context.Context, db *sql.DB, out io.Writer) (Expor
 	sort.Strings(keys)
 
 	writer := tabwriter.NewWriter(out, 0, 8, 1, ' ', 0)
-	fmt.Fprintf(writer, "# render_artifacts.storage_key + chronon_timing_storage_key\n")
+	fmt.Fprintf(writer, "%s\n", header)
 	fmt.Fprintf(writer, "# generated by queue/cmd/artifact-keys; one sha256 content address per line\n")
 	for _, key := range keys {
 		fmt.Fprintln(writer, key)

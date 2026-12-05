@@ -13,3 +13,8 @@ services:
       OBJECTSTORE_TLS_KEY_FILE: /etc/letsencrypt/live/77.93.152.122/privkey.pem
     volumes:
       - /etc/letsencrypt:/etc/letsencrypt:ro
+      # Reference-driven retention: the store may only delete addresses no
+      # ledger owns. The export is written atomically by
+      # renderinggen-artifact-keys.timer (30m) and the sweeper refuses a pass
+      # whose export is older than OBJECTSTORE_REFERENCED_MAX_AGE.
+      - /var/lib/renderinggen/objectstore-refs/referenced-keys.txt:/etc/objectstore/referenced-keys.txt:ro

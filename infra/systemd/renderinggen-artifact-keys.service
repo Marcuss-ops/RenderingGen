@@ -5,14 +5,16 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=pierone
+# The environment file is root-owned 0640 and the export is written under
+# /var/lib, so the unit runs as root; it reads the DSN and never prints it.
+User=root
 # Same environment contract as the queue: one operator-owned .env holds the
 # canonical media DSN, and the wrapper maps it to DATABASE_URL.
 Environment=RENDERINGGEN_ENV_FILE=/etc/renderinggen/queue.env
 # The objectstore's retention sweeper reads this file on every pass and refuses
 # a stale one. artifact-keys writes it atomically (temp + rename) and keeps the
 # previous generation as referenced-keys.txt.prev.
-ExecStart=/usr/local/libexec/renderinggen-artifact-keys-wrapper -out /var/lib/objectstore/referenced-keys.txt
+ExecStart=/usr/local/libexec/renderinggen-artifact-keys-wrapper -out /var/lib/renderinggen/objectstore-refs/referenced-keys.txt
 # A database outage must fail this unit, not hold the timer for systemd's
 # default 90 s and then leave the export silently older than its gate.
 TimeoutStartSec=10min

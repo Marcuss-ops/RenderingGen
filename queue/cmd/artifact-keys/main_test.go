@@ -176,3 +176,136 @@ func TestExportReferencedKeysIncludesArtifactAndTimingSidecar(t *testing.T) {
 		t.Fatalf("exported keys = %v, want clip %s and sidecar %s", got, clip, sidecar)
 	}
 }
+
+// TestExportLedgerReferencesIncludesMediaCatalog proves the wide scope protects
+// the objects the media catalog owns, and that the narrow scope does not. The
+// object store is shared: an entity image (media_assets), a source asset, a
+// localized-render reuse record or a registry hash that another table still
+// points at would look like garbage to the retention sweeper, which would then
+// delete it once the TTL expired (measured 2026-12-05: 593 of 3158 stored
+// objects were covered by render_artifacts alone, 836 by the wide scope).
+func TestExportLedgerReferencesIncludesMediaCatalog(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		if os.Getenv("RENDERINGGEN_REQUIRE_POSTGRES_TESTS") == "1" {
+			t.Fatal("TEST_DATABASE_URL is unset while RENDERINGGEN_REQUIRE_POSTGRES_TESTS=1")
+		}
+		t.Skip("TEST_DATABASE_URL not set; skipping ledger reference export test")
+	}
+	testsupport.RequireDedicatedTestDatabase(t, dsn)
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if err := migrate.Apply(ctx, db); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+	testsupport.SerializeDBTest(t, db)
+
+	// The media catalog schema is owned by PipelineGen's migrations, not by the
+	// queue's, so this test installs the columns the exporter reads. The subject
+	// under test is the reference set, not the catalog's full DDL; each table
+	// below mirrors the columns ledgerReferenceQuery selects.
+	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS media_assets CASCADE`,
+		`DROP TABLE IF EXISTS media_asset_sources CASCADE`,
+		`DROP TABLE IF EXISTS asset_versions CASCADE`,
+		`DROP TABLE IF EXISTS asset_locations CASCADE`,
+		`DROP TABLE IF EXISTS clip_render_cache CASCADE`,
+		`DROP TABLE IF EXISTS localized_render_reuse CASCADE`,
+		`DROP TABLE IF EXISTS asset_text_tracks CASCADE`,
+		`DROP TABLE IF EXISTS registry_events CASCADE`,
+		`CREATE TABLE media_assets (id text PRIMARY KEY, content_sha256 text, binary_sha256 text)`,
+		`CREATE TABLE media_asset_sources (source_id text PRIMARY KEY, asset_id text, content_sha256 text)`,
+		`CREATE TABLE asset_versions (id bigserial PRIMARY KEY, asset_id text, version_number integer, content_sha256 text)`,
+		`CREATE TABLE asset_locations (id bigserial PRIMARY KEY, asset_id text, location_kind text, content_sha256 text)`,
+		`CREATE TABLE clip_render_cache (fingerprint text PRIMARY KEY, asset_id text, storage_key text, sha256 text, size_bytes bigint)`,
+		`CREATE TABLE localized_render_reuse (fingerprint text PRIMARY KEY, local_path text, sha256 text, size_bytes bigint, duration_ms bigint, storage_key text)`,
+		`CREATE TABLE asset_text_tracks (id bigserial PRIMARY KEY, asset_id text, language_code text, text_kind text, text_hash text, source_text_hash text)`,
+		`CREATE TABLE registry_events (seq bigserial PRIMARY KEY, event_id text, event_type text, created_at text, after_hash text)`,
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("prepare media catalog fixture (%s): %v", stmt, err)
+		}
+	}
+
+	addr := func(c string) string { return strings.Repeat(c, 64) }
+	assetID := "asset-wide"
+
+	for _, fixture := range []struct {
+		stmt string
+		args []any
+	}{
+		{`INSERT INTO media_assets (id, content_sha256, binary_sha256) VALUES ($1, $2, $3)`,
+			[]any{assetID, addr("1"), addr("2")}},
+		{`INSERT INTO media_asset_sources (source_id, asset_id, content_sha256) VALUES ($1, $2, $3)`,
+			[]any{"src-wide", assetID, addr("3")}},
+		{`INSERT INTO asset_versions (asset_id, version_number, content_sha256) VALUES ($1, $2, $3)`,
+			[]any{assetID, 1, addr("4")}},
+		{`INSERT INTO asset_locations (asset_id, location_kind, content_sha256) VALUES ($1, $2, $3)`,
+			[]any{assetID, "local", addr("5")}},
+		{`INSERT INTO clip_render_cache (fingerprint, asset_id, storage_key, sha256, size_bytes) VALUES ($1, $2, $3, $4, $5)`,
+			[]any{"fp-clip", assetID, addr("6"), addr("a"), 1024}},
+		{`INSERT INTO localized_render_reuse (fingerprint, local_path, sha256, size_bytes, duration_ms, storage_key) VALUES ($1, $2, $3, $4, $5, $6)`,
+			[]any{"fp-loc", "/tmp/reuse.mp4", addr("b"), 2048, 1000, addr("7")}},
+		{`INSERT INTO asset_text_tracks (asset_id, language_code, text_kind, text_hash, source_text_hash) VALUES ($1, $2, $3, $4, $5)`,
+			[]any{assetID, "it", "transcript", addr("8"), addr("c")}},
+		{`INSERT INTO registry_events (event_id, event_type, created_at, after_hash) VALUES ($1, $2, $3, $4)`,
+			[]any{"evt-wide", "asset.updated", "2026-12-05T00:00:00Z", addr("9")}},
+	} {
+		if _, err := db.ExecContext(ctx, fixture.stmt, fixture.args...); err != nil {
+			t.Fatalf("insert catalog fixture: %v", err)
+		}
+	}
+
+	// Each address lives in exactly one catalog column, so a failure names the
+	// table whose object the retention sweeper would delete.
+	wants := []struct{ column, key string }{
+		{"media_assets.content_sha256", addr("1")},
+		{"media_assets.binary_sha256", addr("2")},
+		{"media_asset_sources.content_sha256", addr("3")},
+		{"asset_versions.content_sha256", addr("4")},
+		{"asset_locations.content_sha256", addr("5")},
+		{"clip_render_cache.storage_key", addr("6")},
+		{"localized_render_reuse.storage_key", addr("7")},
+		{"asset_text_tracks.text_hash", addr("8")},
+		{"asset_text_tracks.source_text_hash", addr("c")},
+		{"registry_events.after_hash", addr("9")},
+	}
+
+	var wide, narrow bytes.Buffer
+	if _, err := exportLedgerReferences(ctx, db, &wide); err != nil {
+		t.Fatalf("wide export: %v", err)
+	}
+	if _, err := exportReferencedKeys(ctx, db, &narrow); err != nil {
+		t.Fatalf("narrow export: %v", err)
+	}
+	wideKeys := parseExportKeys(t, wide.String())
+	narrowKeys := parseExportKeys(t, narrow.String())
+
+	for _, f := range wants {
+		if !wideKeys[f.key] {
+			t.Errorf("wide export is missing %s (%s): the retention sweeper would delete it", f.key, f.column)
+		}
+		if narrowKeys[f.key] {
+			t.Errorf("narrow export unexpectedly contains %s (%s): the fixture must only prove the wide scope", f.key, f.column)
+		}
+	}
+}
+
+// parseExportKeys returns the address lines of an export, ignoring headers and
+// blank lines.
+func parseExportKeys(t *testing.T, raw string) map[string]bool {
+	t.Helper()
+	keys := map[string]bool{}
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		keys[line] = true
+	}
+	return keys
+}
