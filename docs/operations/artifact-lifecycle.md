@@ -79,8 +79,13 @@ owns. Collection is reference-driven:
    ```sh
    cd queue
    DATABASE_URL='postgres://…/renderinggen?sslmode=disable' \
-     go run ./cmd/artifact-keys -out /var/tmp/referenced-keys.txt
+     go run ./cmd/artifact-keys -scope ledger -out /var/tmp/referenced-keys.txt
    ```
+
+   `-scope ledger` is the complete reference set and the default. `-scope
+   renderinggen` exports only `render_artifacts` and is a diagnostic view; it
+   must never feed the retention gate, because the object store is shared by
+   the media catalog, the render caches and the text tracks.
 
    The command lives in the `queue` module, not `renderinggen`. It writes
    atomically (temporary file + `rename`) and keeps the previous generation as
@@ -126,6 +131,10 @@ from a fresh one.
 ### Safety rules
 
 - An address in the reference file is **never** deleted, whatever its age.
+- `-gc` and the automatic sweep share the same `Pinned` contract: an address in
+  `OBJECTSTORE_PINNED_KEYS` or `OBJECTSTORE_PINNED_FILE` is never deleted, even
+  when no ledger row names it. Pinned shared assets (the canonical fonts) are
+  not garbage merely because they are unreferenced.
 - The store refuses to run with an empty reference set: an empty export is a
   misconfiguration, not a policy to delete everything.
 - The store refuses to run with a **stale** reference set: an old snapshot is
@@ -173,7 +182,9 @@ window; a stale export can only protect fewer objects, so it must be younger
 than the protection window to be safe. The shipped
 `renderinggen-artifact-keys.timer` runs every 30m; both the sweeper and `-gc`
 refuse an export older than their window instead of deleting on it, so a stopped
-timer degrades to "no collection", never to data loss.
+timer degrades to "no collection". Freshness and completeness are two separate
+gates: the wrapper fails closed when a source (PostgreSQL or the PipelineGen
+SQLite ledgers) is unreadable, and the store refuses an empty or stale export.
 
 ## Manual recovery
 

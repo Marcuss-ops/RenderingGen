@@ -33,9 +33,20 @@ const probeCacheMaxEntries = 256
 // that gate — a hit returns the exact verdict the scan produced, and a miss
 // still runs the scan. Only the redundant ffprobe re-executions are avoided.
 var (
-	probeCacheMu sync.Mutex
-	probeCache   = make(map[string]ProbeResult, probeCacheMaxEntries)
+	probeCacheMu  sync.Mutex
+	probeCache    = make(map[string]ProbeResult, probeCacheMaxEntries)
+	probeInflight = make(map[string]*probeCall)
 )
+
+// probeCall is one in-flight probe. Without it two chunk finalizers probing
+// the same content address at the same time both missed the cache and spawned
+// their own ffprobe, which is the exact duplicate work the cache exists to
+// avoid.
+type probeCall struct {
+	done   chan struct{}
+	result ProbeResult
+	err    error
+}
 
 // ProbeFileCached returns the cached probe for storageKey, or probes path and
 // caches the result. An empty storageKey bypasses the cache (the caller has
@@ -43,28 +54,48 @@ var (
 // never cached, so a transient ffprobe error does not poison later renders of
 // the same bytes.
 func ProbeFileCached(ctx context.Context, storageKey, path string) (ProbeResult, error) {
-	if storageKey != "" {
-		probeCacheMu.Lock()
-		cached, ok := probeCache[storageKey]
-		probeCacheMu.Unlock()
-		if ok {
-			return cached, nil
-		}
+	if storageKey == "" {
+		return ProbeFile(ctx, path)
 	}
-	result, err := ProbeFile(ctx, path)
-	if err != nil || storageKey == "" {
-		return result, err
-	}
+
 	probeCacheMu.Lock()
-	if len(probeCache) >= probeCacheMaxEntries {
-		for k := range probeCache {
-			delete(probeCache, k)
-			break
+	if cached, ok := probeCache[storageKey]; ok {
+		probeCacheMu.Unlock()
+		return cached, nil
+	}
+	if call, ok := probeInflight[storageKey]; ok {
+		probeCacheMu.Unlock()
+		select {
+		case <-call.done:
+			return call.result, call.err
+		case <-ctx.Done():
+			return ProbeResult{}, ctx.Err()
 		}
 	}
-	probeCache[storageKey] = result
+	call := &probeCall{done: make(chan struct{})}
+	probeInflight[storageKey] = call
 	probeCacheMu.Unlock()
-	return result, nil
+
+	result, err := ProbeFile(ctx, path)
+	if err == nil {
+		probeCacheMu.Lock()
+		if len(probeCache) >= probeCacheMaxEntries {
+			for k := range probeCache {
+				delete(probeCache, k)
+				break
+			}
+		}
+		probeCache[storageKey] = result
+		probeCacheMu.Unlock()
+	}
+
+	probeCacheMu.Lock()
+	call.result = result
+	call.err = err
+	delete(probeInflight, storageKey)
+	close(call.done)
+	probeCacheMu.Unlock()
+	return result, err
 }
 
 // ProbeResult is the stable media surface needed to certify a rendered

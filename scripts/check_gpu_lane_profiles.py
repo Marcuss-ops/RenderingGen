@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Repository-local check for RenderingGen worker GPU lane profile contracts."""
+"""Repository-local check for RenderingGen worker GPU lane profile contracts.
+
+The profile files own the absolute lane counts: a deployment change edits the
+YAML, not a second copy in this script. This check verifies the invariants the
+profiles must satisfy and that files serving the same worker role agree.
+"""
 
 from pathlib import Path
 import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-# Native worker A and the shared single-daemon profile run the post-R28 2-slot
-# contract (3 lanes + Ollama exhausted 16 GB). Worker B is its OWN daemon on its
-# own socket and deliberately keeps the historical 3-lane pipeline; it is a
-# separate profile, not a divergence from worker A.
+# Native worker A and the shared single-daemon profile serve the same role and
+# must agree. Worker B is its own daemon/socket and owns a different value.
 PROFILE_GROUPS = {
     "native": [ROOT / "infra/native/renderinggen-native.yaml", ROOT / "infra/native/renderinggen-single.yaml", ROOT / "renderinggen/config.yaml"],
     "native-b": [ROOT / "infra/native/renderinggen-b.yaml"],
     "docker": [ROOT / "infra/docker/worker-config.yaml", ROOT / "infra/docker/worker-config-b.yaml", ROOT / "infra/docker/worker-config-drive.yaml"],
     "ci": [ROOT / "infra/docker/worker-config-ci.yaml"],
 }
-EXPECTED = {"native": 2, "native-b": 3, "docker": 2, "ci": 1}
 
 
 def value_for(path: Path, key: str) -> int:
@@ -30,7 +32,7 @@ def value_for(path: Path, key: str) -> int:
 def main() -> int:
     failures = []
     for group, paths in PROFILE_GROUPS.items():
-        wanted = EXPECTED[group]
+        observed = []
         for path in paths:
             try:
                 lanes = value_for(path, "gpu_lanes")
@@ -38,11 +40,20 @@ def main() -> int:
             except (OSError, ValueError) as exc:
                 failures.append(str(exc))
                 continue
-            if lanes != wanted:
-                failures.append(f"{path.relative_to(ROOT)}: gpu_lanes={lanes}, expected {wanted} for {group} profile")
+            observed.append((path, lanes))
+            if lanes < 1:
+                failures.append(f"{path.relative_to(ROOT)}: gpu_lanes must be positive, got {lanes}")
             if workers <= 0:
                 failures.append(f"{path.relative_to(ROOT)}: pipeline_workers must be positive, got {workers}")
             print(f"{group}: {path.relative_to(ROOT)} pipeline_workers={workers} gpu_lanes={lanes}")
+        if len(observed) > 1:
+            reference_path, reference_lanes = observed[0]
+            for path, lanes in observed[1:]:
+                if lanes != reference_lanes:
+                    failures.append(
+                        f"{path.relative_to(ROOT)}: gpu_lanes={lanes} disagrees with "
+                        f"{reference_path.relative_to(ROOT)} gpu_lanes={reference_lanes} for the {group} role"
+                    )
     # The producer's gate is deployed separately (systemd drop-in), not
     # represented by a RenderingGen profile file. It is intentionally not
     # conflated with gpu_lanes here; deployment wiring is verified by the
@@ -51,7 +62,7 @@ def main() -> int:
         print("GPU profile contract FAILED:", file=sys.stderr)
         print("\n".join(f" - {line}" for line in failures), file=sys.stderr)
         return 1
-    print(f"GPU profile contract OK: native={EXPECTED['native']}, native-b={EXPECTED['native-b']}, Docker={EXPECTED['docker']}, CI={EXPECTED['ci']}; producer admission is a separate deployment setting")
+    print("GPU profile contract OK: each role is internally consistent; the absolute lane counts are owned by the profiles")
     return 0
 
 

@@ -2,6 +2,11 @@ module github.com/Marcuss-ops/RenderingGen/renderinggen
 
 go 1.25.0
 
+// The worker and the queue are one repository. Building against a published
+// queue version silently tests a different client; this replace keeps the
+// checkout's ../queue (and the Dockerfile's /queue copy) authoritative.
+replace github.com/Marcuss-ops/RenderingGen/queue => ../queue
+
 require (
 	github.com/Marcuss-ops/RenderingGen/queue v0.1.0
 	github.com/prometheus/client_golang v1.24.1

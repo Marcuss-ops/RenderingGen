@@ -28,6 +28,20 @@ func LimitConcurrency(inner Renderer, maxConcurrency int) Renderer {
 	return &SerializedRenderer{inner: inner, lane: make(chan struct{}, maxConcurrency)}
 }
 
+// LimitConcurrencyWithLane wraps a renderer with a caller-owned lane. Workers
+// that have multiple render surfaces (for example MP4 and raw-PNG snapshots)
+// share one channel so their combined GPU pressure stays within the configured
+// process-wide concurrency bound.
+func LimitConcurrencyWithLane(inner Renderer, lane chan struct{}) Renderer {
+	if inner == nil {
+		return nil
+	}
+	if lane == nil {
+		lane = make(chan struct{}, 1)
+	}
+	return &SerializedRenderer{inner: inner, lane: lane}
+}
+
 func (r *SerializedRenderer) Render(ctx context.Context, req RenderRequest) error {
 	select {
 	case r.lane <- struct{}{}:

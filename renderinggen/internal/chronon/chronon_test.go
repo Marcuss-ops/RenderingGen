@@ -51,6 +51,17 @@ func TestRenderArgsChunkRange(t *testing.T) {
 	}
 }
 
+func TestRenderArgsRawPixelTruthSink(t *testing.T) {
+	got := renderArgs(RenderRequest{PlanPath: "/jobs/1/plan.json", AssetsRoot: "/jobs/1", OutputPath: "/jobs/1/snapshot.rgba", VideoSink: "raw"})
+	want := []string{"--video-sink", "raw"}
+	for i := 0; i < len(got)-1; i++ {
+		if got[i] == want[0] && got[i+1] == want[1] {
+			return
+		}
+	}
+	t.Fatalf("raw pixel-truth sink args = %#v, want %v", got, want)
+}
+
 // TestRenderArgsFrameZeroRange pins the sentinel-collision fix: a chunk
 // covering exactly frame 0 (Start=0, End=1 -> inclusive last frame 0) must
 // reach the CLI as an explicit --start-frame 0 --end-frame 0 range — never be

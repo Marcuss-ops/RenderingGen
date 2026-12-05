@@ -142,6 +142,9 @@ type RenderRequest struct {
 	// both transports (--no-dirty-rects on the CLI, no_dirty_rects in the
 	// RENDER_JOB payload) because the production hot path is the daemon.
 	NoDirtyRects bool
+	// VideoSink selects Chronon's raw pixel-truth video sink for one-frame
+	// settled snapshots. Empty preserves the configured MP4/image lane.
+	VideoSink string
 	// Progress, when non-nil, receives a milestone snapshot every time the
 	// renderer reports a frame position. It is invoked from the output
 	// streaming goroutines and must be cheap and concurrency-safe.

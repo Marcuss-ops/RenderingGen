@@ -1,0 +1,92 @@
+goos: linux
+goarch: amd64
+pkg: github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay
+cpu: Intel Xeon E3-12xx v2 (Ivy Bridge, IBRS)
+BenchmarkCompileSemantic-24             	      99	   3197074 ns/op	   0.40 MB/s	  266243 B/op	    1980 allocs/op
+BenchmarkCompileSemantic-24             	     100	   2579989 ns/op	   0.50 MB/s	  265242 B/op	    1979 allocs/op
+BenchmarkCompileSemantic-24             	     100	   2770143 ns/op	   0.46 MB/s	  264541 B/op	    1979 allocs/op
+BenchmarkCompileSemantic-24             	     111	   2085082 ns/op	   0.62 MB/s	  267165 B/op	    1980 allocs/op
+BenchmarkCompileSemantic-24             	      94	   2456916 ns/op	   0.52 MB/s	  268276 B/op	    1980 allocs/op
+BenchmarkCompileSemantic-24             	     106	   2599703 ns/op	   0.49 MB/s	  266735 B/op	    1980 allocs/op
+BenchmarkCompileSemantic-24             	      93	   2562433 ns/op	   0.50 MB/s	  265015 B/op	    1979 allocs/op
+BenchmarkCompileSemantic-24             	     130	   1994646 ns/op	   0.64 MB/s	  265327 B/op	    1979 allocs/op
+BenchmarkCompileSemantic-24             	     128	   2485948 ns/op	   0.52 MB/s	  265818 B/op	    1979 allocs/op
+BenchmarkCompileSemantic-24             	     100	   2156773 ns/op	   0.60 MB/s	  264830 B/op	    1979 allocs/op
+BenchmarkCompileSemanticChain-24        	      98	   3001979 ns/op	   0.58 MB/s	  212384 B/op	    2471 allocs/op
+BenchmarkCompileSemanticChain-24        	      78	   3266312 ns/op	   0.54 MB/s	  212544 B/op	    2471 allocs/op
+BenchmarkCompileSemanticChain-24        	      72	   3591110 ns/op	   0.49 MB/s	  212106 B/op	    2471 allocs/op
+BenchmarkCompileSemanticChain-24        	      69	   3346853 ns/op	   0.52 MB/s	  211721 B/op	    2471 allocs/op
+BenchmarkCompileSemanticChain-24        	     100	   2964670 ns/op	   0.59 MB/s	  214603 B/op	    2472 allocs/op
+BenchmarkCompileSemanticChain-24        	      70	   3082403 ns/op	   0.57 MB/s	  212620 B/op	    2471 allocs/op
+BenchmarkCompileSemanticChain-24        	      91	   3343368 ns/op	   0.52 MB/s	  211423 B/op	    2471 allocs/op
+BenchmarkCompileSemanticChain-24        	      79	   2709457 ns/op	   0.65 MB/s	  208639 B/op	    2470 allocs/op
+BenchmarkCompileSemanticChain-24        	     100	   2671639 ns/op	   0.66 MB/s	  213549 B/op	    2471 allocs/op
+BenchmarkCompileSemanticChain-24        	      84	   2908710 ns/op	   0.60 MB/s	  214442 B/op	    2472 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      27	   9084809 ns/op	   0.06 MB/s	  833871 B/op	    2266 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      34	   7796339 ns/op	   0.07 MB/s	  834147 B/op	    2266 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      57	   5938678 ns/op	   0.09 MB/s	  833904 B/op	    2266 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      40	   6696167 ns/op	   0.08 MB/s	  833949 B/op	    2266 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      51	   5642617 ns/op	   0.10 MB/s	  833098 B/op	    2264 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      51	   5780835 ns/op	   0.10 MB/s	  834135 B/op	    2266 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      54	   6220816 ns/op	   0.09 MB/s	  833958 B/op	    2266 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      39	   5706331 ns/op	   0.10 MB/s	  833586 B/op	    2266 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      42	   6257280 ns/op	   0.09 MB/s	  833994 B/op	    2266 allocs/op
+BenchmarkCompileSemanticModernMap-24    	      40	   6265144 ns/op	   0.09 MB/s	  833423 B/op	    2265 allocs/op
+PASS
+ok  	github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay	9.767s
+goos: linux
+goarch: amd64
+pkg: github.com/Marcuss-ops/RenderingGen/renderinggen/internal/processor
+cpu: Intel Xeon E3-12xx v2 (Ivy Bridge, IBRS)
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       3	  78486718 ns/op	   51232 B/op	     801 allocs/op
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       3	  74898486 ns/op	   50778 B/op	     799 allocs/op
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       3	  70683356 ns/op	   50944 B/op	     799 allocs/op
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       3	  69696823 ns/op	   50906 B/op	     799 allocs/op
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       3	  93068836 ns/op	   51338 B/op	     801 allocs/op
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       3	  76732296 ns/op	   50730 B/op	     798 allocs/op
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       3	  80039917 ns/op	   50576 B/op	     798 allocs/op
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       2	 100755223 ns/op	   50592 B/op	     798 allocs/op
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       3	  92865293 ns/op	   50613 B/op	     798 allocs/op
+BenchmarkCanonicalizeOutputDecision/source_probe-24         	       2	 108555291 ns/op	   50584 B/op	     798 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2263	    132210 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2241	    115862 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2511	    141276 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2677	    106025 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2010	    129560 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2653	    123862 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2451	    112056 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2589	     97539 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2295	     95400 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkCanonicalizeOutputDecision/receipt-certified-24    	    2470	    122050 ns/op	    4064 B/op	      43 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     308	    820217 ns/op	  119026 B/op	     919 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     302	    934174 ns/op	  118900 B/op	     919 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     218	    946290 ns/op	  119923 B/op	     920 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     268	    955108 ns/op	  119925 B/op	     919 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     271	    976589 ns/op	  119372 B/op	     919 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     268	    779941 ns/op	  119286 B/op	     919 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     302	    849276 ns/op	  119170 B/op	     919 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     316	    916945 ns/op	  118738 B/op	     919 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     230	   1510235 ns/op	  118591 B/op	     919 allocs/op
+BenchmarkOverlayCompileSemantic-24                          	     124	   2056002 ns/op	  120540 B/op	     920 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	3935086248 ns/op	  68.22 MB/s	  102096 B/op	      17 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	3304707110 ns/op	  81.23 MB/s	  102096 B/op	      17 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	4908855081 ns/op	  54.68 MB/s	   36536 B/op	      15 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	4131636541 ns/op	  64.97 MB/s	  102096 B/op	      17 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	3628587716 ns/op	  73.98 MB/s	  102096 B/op	      17 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	3025012372 ns/op	  88.74 MB/s	  102096 B/op	      17 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	3018325921 ns/op	  88.94 MB/s	  102096 B/op	      17 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	4460695025 ns/op	  60.18 MB/s	   36536 B/op	      15 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	6110436216 ns/op	  43.93 MB/s	  102096 B/op	      17 allocs/op
+BenchmarkHashioSHA256-24                                    	       1	4125395680 ns/op	  65.07 MB/s	  102096 B/op	      17 allocs/op
+BenchmarkPrepareJob-24                                      	       1	 289816024 ns/op	15065712 B/op	 1442261 allocs/op
+BenchmarkPrepareJob-24                                      	       1	 325630831 ns/op	14967560 B/op	 1440933 allocs/op
+BenchmarkPrepareJob-24                                      	       1	 260249354 ns/op	14956912 B/op	 1440916 allocs/op
+BenchmarkPrepareJob-24                                      	       2	 114998328 ns/op	 7666580 B/op	  720905 allocs/op
+BenchmarkPrepareJob-24                                      	      10	  22921835 ns/op	 1834021 B/op	  145290 allocs/op
+BenchmarkPrepareJob-24                                      	       3	  73148658 ns/op	 5268341 B/op	  481469 allocs/op
+BenchmarkPrepareJob-24                                      	       3	  76172466 ns/op	 5294448 B/op	  481570 allocs/op
+BenchmarkPrepareJob-24                                      	       3	  67955560 ns/op	 5270738 B/op	  481644 allocs/op
+BenchmarkPrepareJob-24                                      	       6	  34474704 ns/op	 2853652 B/op	  241838 allocs/op
+BenchmarkPrepareJob-24                                      	       7	  31863744 ns/op	 2532219 B/op	  207871 allocs/op
+PASS
+ok  	github.com/Marcuss-ops/RenderingGen/renderinggen/internal/processor	67.192s

@@ -62,6 +62,39 @@ func TestCollectGarbageKeepsReferencedAndRemovesOrphans(t *testing.T) {
 	}
 }
 
+// TestCollectGarbageKeepsPinned pins the invariant the one-shot collector used
+// to miss: a pinned address is never deleted, even when no ledger row names
+// it. The automatic sweep already enforced this; the CLI path must not be a
+// weaker deletion engine.
+func TestCollectGarbageKeepsPinned(t *testing.T) {
+	dir := t.TempDir()
+	st := New(dir)
+	referenced := putFixture(t, st, "referenced")
+	pinned := putFixture(t, st, "shared font bytes")
+	orphan := putFixture(t, st, "orphan")
+
+	report, err := st.CollectGarbage(GCOptions{
+		Referenced: map[string]struct{}{referenced: {}},
+		Pinned:     map[string]struct{}{pinned: {}},
+		Delete:     true,
+	})
+	if err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	if report.KeptPinned != 1 {
+		t.Fatalf("KeptPinned = %d, want 1", report.KeptPinned)
+	}
+	if _, _, err := st.Open(pinned); err != nil {
+		t.Fatalf("pinned object was removed: %v", err)
+	}
+	if _, _, err := st.Open(referenced); err != nil {
+		t.Fatalf("referenced object was removed: %v", err)
+	}
+	if _, _, err := st.Open(orphan); err == nil {
+		t.Fatal("the unpinned orphan was not removed")
+	}
+}
+
 func TestCollectGarbageHonoursMinAge(t *testing.T) {
 	dir := t.TempDir()
 	st := New(dir)

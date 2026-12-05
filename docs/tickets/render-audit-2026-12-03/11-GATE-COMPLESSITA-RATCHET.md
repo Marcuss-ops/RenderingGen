@@ -1,6 +1,6 @@
 # RG-AUD-11 — Gate di complessità con ratchet sulla baseline
 
-- **Stato:** OPEN
+- **Stato:** DONE (2026-12-05)
 - **Priorità:** P3
 - **Repo:** RenderingGen
 - **Origine:** audit 2026-12-03, punto 16 (soglia dura deliberatamente non
@@ -33,24 +33,24 @@ soglia secca.
 
 ## Criteri di accettazione
 
-- [ ] File di baseline versionato (es. `renderinggen/quality-baseline.txt`) con
+- [x] File di baseline versionato (es. `renderinggen/quality-baseline.txt`) con
       una riga per violazione: file, funzione, CC, cognitiva, generato da un
       comando pinnato e riproducibile.
-- [ ] `make complexity-gate` fallisce se:
+- [x] `make complexity-gate` fallisce se:
       1. compare una violazione **non** in baseline;
       2. una funzione in baseline **peggiora** CC o cognitiva;
       3. una funzione in baseline **sparisce o migliora** senza che la baseline
          sia stata aggiornata esplicitamente (per impedire che il file marcisca).
-      Un flag `-update` rigenera la baseline e la sua revisione è obbligatoria
+      Un flag `--update` rigenera la baseline e la sua revisione è obbligatoria
       nel diff.
-- [ ] Il gate accetta solo diminuzioni della baseline: dopo RG-AUD-05/06 la
+- [x] Il gate accetta solo diminuzioni della baseline: dopo RG-AUD-05/06 la
       baseline si riduce e non può tornare a crescere.
-- [ ] Meccanismo di eccezione esplicito (allowlist con motivo e data), mai una
+- [x] Meccanismo di eccezione esplicito (allowlist con motivo e data), mai una
       disattivazione globale.
-- [ ] Wiring in `.github/workflows/build.yaml` (job `renderinggen`) accanto a
-      vet e deadcode; nessun gate che richieda rete oltre `go run` dei tool
+- [x] Wiring in `.github/workflows/build.yaml` (job `test-renderinggen`) accanto
+      a vet e deadcode; nessun gate che richieda rete oltre `go run` dei tool
       pinnati.
-- [ ] Il target è documentato nel README e in `make help`, se esiste.
+- [x] Il target è documentato nel README e nei commenti del Makefile.
 
 ## Non obiettivi
 
@@ -67,6 +67,27 @@ make complexity-gate          # deve passare sulla baseline corrente
 make complexity-gate; echo "exit=$?"   # atteso != 0
 make verify
 ```
+
+## Esito (2026-12-05)
+
+- **Baseline:** `renderinggen/quality-baseline.txt`, 333 funzioni sopra soglia
+  (340 righe con intestazione), generata da `scripts/complexity_gate.py` con
+  gocyclo **v0.6.0** (`-over 10`) e gocognit **v1.2.0** (`-over 15`), versioni
+  pinnate nello script come in `quality-report`.
+- **Target:** `make complexity-gate` e `make complexity-baseline`
+  (`--update`). La baseline è ordinata e stabile; il diff è la revisione.
+- **Prova di regressione eseguita:** baseline alterata di +1 su una funzione →
+  `WORSE … FAIL (exit 1)`; alterata di -1 → `IMPROVED … FAIL (exit 1)`;
+  baseline reale → `PASS (exit 0)`.
+- **Eccezioni:** `renderinggen/quality-exceptions.tsv`
+  (`file<TAB>funzione<TAB>cc|cognitive<TAB>max<TAB>motivo<TAB>data`). Il gate
+  rifiuta metriche sconosciute, ceiling non numerici, motivi vuoti, date non
+  `YYYY-MM-DD` e un'eccezione rimasta su una funzione non più sopra soglia.
+- **CI:** step `python3 ../scripts/complexity_gate.py` nel job
+  `test-renderinggen`, subito dopo `go vet` e prima di deadcode; richiede solo
+  i `go run` pinnati.
+- **Documentazione:** sezione “Quality gates” del `README.md` e commenti dei
+  due target. Non esiste un target `make help` in questo repository.
 
 ## Nota
 

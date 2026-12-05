@@ -81,7 +81,7 @@ func main() {
 	background := assetRef(*assetsRoot, "premium_background", outputSlug+"/assets/premium_background.png")
 	for _, c := range clips {
 		raw, err := json.Marshal(map[string]any{
-			"schema_version": "renderinggen.overlay-plan.v1",
+			"schema_version": overlay.SemanticSchema,
 			"plan_id":        c.name,
 			"video_id":       c.name,
 			"width":          1920,

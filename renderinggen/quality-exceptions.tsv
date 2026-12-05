@@ -1,0 +1,9 @@
+# Complexity gate exceptions — file<TAB>function<TAB>cc|cognitive<TAB>max<TAB>reason<TAB>YYYY-MM-DD
+#
+# An exception accepts ONE metric of ONE function up to a ceiling. It is not a
+# baseline refresh: the reason and date make the debt reviewable, and the gate
+# still fails above the ceiling. Prefer reducing the function; a baseline-only
+# refresh is for a deliberate reduction, never for a regression.
+#
+# Example (keep the file comment-only until a real exception is needed):
+# internal/processor/foo.go	processJob	cc	14	third-party callback shape; tracked in P3-x	2026-12-05

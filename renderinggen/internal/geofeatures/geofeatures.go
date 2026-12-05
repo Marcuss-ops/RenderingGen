@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/numeric"
 )
@@ -24,12 +25,16 @@ import (
 const WorldID = "world"
 
 var (
-	// defaultRegistryMu guards the cached registry. A successful load is cached
-	// for the process; a FAILED load is not, so a catalog mounted after startup
-	// is picked up on the next call instead of leaving the process permanently
-	// broken (the former sync.Once cached the error too).
-	defaultRegistryMu sync.Mutex
-	defaultRegistry   *Registry
+	// defaultRegistryLoadMu serializes the LOAD only. A successful registry is
+	// immutable, so readers take it from the atomic pointer below without this
+	// lock: a first parse — or a retry after a missing catalog — can never stall
+	// a caller that already has a registry.
+	defaultRegistryLoadMu sync.Mutex
+	// defaultRegistry caches the successful load. A FAILED load is not cached,
+	// so a catalog mounted after startup is picked up on the next call instead
+	// of leaving the process permanently broken (the former sync.Once cached
+	// the error too).
+	defaultRegistry atomic.Pointer[Registry]
 )
 
 // Level is the administrative level represented by a dataset.
@@ -138,13 +143,21 @@ func LoadNaturalEarth(countries io.Reader, admin1 ...io.Reader) (*Registry, erro
 // standalone CI checkout failed. The composition root is responsible for the
 // value; missing configuration is an error naming the variable.
 //
-// A successful load is cached. A failed load is NOT cached, so mounting the
-// catalog after startup and retrying succeeds instead of requiring a restart.
+// A successful load is cached and served from an atomic pointer, so readers do
+// not contend with each other or with a load. A failed load is NOT cached, so
+// mounting the catalog after startup and retrying succeeds instead of requiring
+// a restart; concurrent callers share ONE attempt (the load mutex) instead of
+// each parsing the catalog.
 func DefaultRegistry() (*Registry, error) {
-	defaultRegistryMu.Lock()
-	defer defaultRegistryMu.Unlock()
-	if defaultRegistry != nil {
-		return defaultRegistry, nil
+	if cached := defaultRegistry.Load(); cached != nil {
+		return cached, nil
+	}
+	defaultRegistryLoadMu.Lock()
+	defer defaultRegistryLoadMu.Unlock()
+	// Double-check under the load lock: a concurrent caller may have installed
+	// the registry while this one waited.
+	if cached := defaultRegistry.Load(); cached != nil {
+		return cached, nil
 	}
 	catalogDir := strings.TrimSpace(os.Getenv("CHRONONTEMPLATE_CATALOG"))
 	if catalogDir == "" {
@@ -154,7 +167,7 @@ func DefaultRegistry() (*Registry, error) {
 	if err != nil {
 		return nil, err
 	}
-	defaultRegistry = registry
+	defaultRegistry.Store(registry)
 	return registry, nil
 }
 

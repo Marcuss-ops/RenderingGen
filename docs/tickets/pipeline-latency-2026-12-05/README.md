@@ -1,0 +1,34 @@
+# Latenza della pipeline — ticket 2026-12-05
+
+**Origine:** analisi dei job del worker del 2026-12-04
+(misure in
+[`measurements.md`](../../evidence/pipeline-latency-20261205/measurements.md)).
+I tre interventi attaccano le voci di costo misurate: lane wait 72,0% del wall
+cumulato, post 3,4% (di cui decodifica sampled 51,9%), prepare 0,1%.
+
+**Regola:** un ticket per intervento. Si chiude solo con il criterio eseguito
+sullo stesso working tree e l'evidenza allegata; un criterio non raggiungibile
+resta non spuntato con il motivo scritto accanto. Nessun ticket dichiara uno
+speedup senza la misura che lo sostiene.
+
+| ID | Intervento | Priorità | Stato | Costo misurato |
+|---|---|---|---|---|
+| RG-LAT-01 | Una sola decodifica per artefatto | P2 | aperto | 146,1 s di sample su 101 finalizzazioni; sul clip breve il sample costa più del full |
+| RG-LAT-02 | Ammissione alla GPU legata alla lane | P1 | aperto | 94,4 min di lane wait (72,0% del wall cumulato) |
+| RG-LAT-03 | Un solo finalizer per artefatto | P2 | aperto | 57,4 s di canonical pass + probe/count/decode ripetuti |
+
+## Ordine consigliato
+
+1. **RG-LAT-02** — è la quota più grande e produce la scomposizione
+   attesa/occupazione che serve per decidere lane, daemon o lookahead. Senza
+   quella misura ogni cambio di `gpu_lanes` resta un'ipotesi.
+2. **RG-LAT-01** — isolato e poco rischioso; il benchmark di crossover è
+   indipendente da RG-LAT-02.
+3. **RG-LAT-03** — strutturale: arriva dopo RG-LAT-01, così l'asserzione sul
+   numero di passate ha un solo punto di decisione da testare.
+
+## Perimetro
+
+Questi ticket non cambiano la topologia certificata e non alzano `gpu_lanes`.
+L'eventuale passaggio a 2 lane resta subordinato all'A/B VRAM descritto in
+`RG-LAT-02`, non è un prerequisito di nessuno dei tre.

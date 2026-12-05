@@ -77,6 +77,19 @@ func DeriveExecutionPolicy(requireGPU *bool) ExecutionPolicy {
 	return ExecutionPolicyCPUOnly
 }
 
+// DerivedExecutionPolicy is the policy a job actually carries: the stored
+// value when it is set, otherwise the one implied by the producer's tri-state
+// RequireGPU. Rows written before the durable column read back as
+// gpu_preferred, which is exactly what an omitted RequireGPU has always meant.
+// The queue model and the worker both delegate here, so neither can invent a
+// different default.
+func DerivedExecutionPolicy(job Job) ExecutionPolicy {
+	if strings.TrimSpace(string(job.ExecutionPolicy)) == "" {
+		return DeriveExecutionPolicy(job.RequireGPU)
+	}
+	return ExecutionPolicy(strings.TrimSpace(string(job.ExecutionPolicy)))
+}
+
 // ResolveExecutionPolicy is the ingress rule for a submit body that may carry
 // both spellings. An omitted policy derives from RequireGPU; an explicit
 // policy must agree with an explicit RequireGPU and fails closed when it does

@@ -38,6 +38,27 @@ func compileChainItem(ri resolvedItem, src *semanticPlan, registry *assetRegistr
 	if err != nil {
 		return nil, err
 	}
+	chainMode := strings.TrimSpace(stringParam(ri.Params, "chain_mode", ""))
+	if chainMode == "" {
+		chainMode = "sequential"
+	}
+	if chainMode != "sequential" && chainMode != "cumulative" {
+		return nil, fmt.Errorf("overlay: chain item %q has unsupported chain_mode %q", ri.Item.ID, chainMode)
+	}
+	if chainMode == "cumulative" {
+		background := stringParam(ri.Params, "chain_background", "")
+		if (background != "previous_settled_frame" && background != "previous_settled_png_blurred") ||
+			!chainBoolParam(ri.Params, "chain_preserve_timing") ||
+			!chainBoolParam(ri.Params, "chain_preserve_motion") {
+			return nil, fmt.Errorf("overlay: cumulative chain item %q must declare a supported previous-settled background, preserve_timing, and preserve_motion", ri.Item.ID)
+		}
+		if background == "previous_settled_png_blurred" {
+			blur, err := toFloat(ri.Params["chain_background_blur_px"])
+			if err != nil || blur < 6 || blur > maxSingleImageBackdropBlur {
+				return nil, fmt.Errorf("overlay: cumulative PNG chain item %q must set chain_background_blur_px within [6,%g]", ri.Item.ID, maxSingleImageBackdropBlur)
+			}
+		}
+	}
 	// A chain camera-pan turns the image run into ONE continuous camera move:
 	// the segments sit on a strip one canvas apart and the strip travels so each
 	// segment lands at the centre in turn. That is the group choreography, not N
@@ -64,7 +85,17 @@ func compileChainItem(ri resolvedItem, src *semanticPlan, registry *assetRegistr
 	if panMode {
 		return compilePanChain(ri, src, registry, geoRegistry, segments, panSpec)
 	}
-	return compileHandoffChain(ri, src, registry, geoRegistry, segments)
+	background := stringParam(ri.Params, "chain_background", "")
+	blur := 0.0
+	if background == "previous_settled_png_blurred" {
+		blur, _ = toFloat(ri.Params["chain_background_blur_px"])
+	}
+	return compileHandoffChain(ri, src, registry, geoRegistry, segments, chainMode == "cumulative", background == "previous_settled_png_blurred", blur)
+}
+
+func chainBoolParam(params map[string]any, key string) bool {
+	value, ok := params[key].(bool)
+	return ok && value
 }
 
 // resolveChainSegment rebuilds one segment as the standalone semantic item it
@@ -166,8 +197,9 @@ func resolveChainSegment(ri resolvedItem, src *semanticPlan, registry *assetRegi
 // compileHandoffChain lowers N independent segment entrances into the same
 // pass. Every segment after the first receives the fly-under dip + fade, which
 // the daemon executes natively (NativeBlend) or on the CPU fallback.
-func compileHandoffChain(ri resolvedItem, src *semanticPlan, registry *assetRegistry, geoRegistry *geofeatures.Registry, segments []chainSegment) ([]Layer, error) {
+func compileHandoffChain(ri resolvedItem, src *semanticPlan, registry *assetRegistry, geoRegistry *geofeatures.Registry, segments []chainSegment, cumulative, cumulativePNG bool, cumulativeBlurPx float64) ([]Layer, error) {
 	out := make([]Layer, 0, len(segments))
+	chainEnd := ri.End
 	for n, seg := range segments {
 		segRI, segKind, err := resolveChainSegment(ri, src, registry, seg, n, false)
 		if err != nil {
@@ -197,7 +229,32 @@ func compileHandoffChain(ri resolvedItem, src *semanticPlan, registry *assetRegi
 		// A map's own camera_move is its entrance animation. Applying the
 		// generic fly-under transition to its georeferenced layers compounds
 		// a second camera movement and makes the map smear/double during entry.
-		if n > 0 && !isMapKind(segKind) {
+		if cumulative {
+			// Keep each independently compiled overlay visible through the chain
+			// end by splitting its entrance animation at the settled frame. For the
+			// PNG-backed mode, prepare later captures the settled composition as a
+			// transparent asset; the source video/background remains a separate
+			// live layer and is never captured.
+			for i := range layers {
+				if cumulativePNG {
+					layers[i].CumulativeSnapshotChainID = ri.Item.ID
+					layers[i].CumulativeSnapshotSegmentIndex = n
+					layers[i].CumulativeSnapshotStartFrame = segRI.Start
+					layers[i].CumulativeSnapshotEndFrame = segRI.End
+					layers[i].CumulativeSnapshotStableFrame = layers[i].StartFrame + settledLayerFrame(layers[i])
+					layers[i].CumulativeSnapshotBlurPx = cumulativeBlurPx
+				}
+				live, settled, err := splitSettledLayer(layers[i], chainEnd)
+				if err != nil {
+					return nil, fmt.Errorf("overlay: chain item %q segment %d settled frame: %w", ri.Item.ID, n, err)
+				}
+				layers[i] = live
+				out = append(out, live)
+				if settled != nil {
+					out = append(out, *settled)
+				}
+			}
+		} else if n > 0 && !isMapKind(segKind) {
 			fadeFrames := chainHandoffFadeFrames(int64(src.FPSNum), int64(src.FPSDen), segRI.End-segRI.Start)
 			for i := range layers {
 				layers[i].TransitionIn = &LayerTransition{
@@ -208,9 +265,162 @@ func compileHandoffChain(ri resolvedItem, src *semanticPlan, registry *assetRegi
 				}
 			}
 		}
-		out = append(out, layers...)
+		if !cumulative {
+			out = append(out, layers...)
+		}
 	}
 	return out, nil
+}
+
+// splitSettledLayer keeps the authored entrance through the last stable frame,
+// then adds an immutable static layer through chainEnd. Track keys remain
+// segment-relative on the live layer and become a one-key hold on the frozen
+// copy. Text selectors are removed from the copy so it represents the fully
+// settled text. A video/background layer is never passed here: this operates
+// only on the independently compiled overlay layers.
+func splitSettledLayer(layer Layer, chainEnd int64) (Layer, *Layer, error) {
+	if layer.DurationFrames <= 0 {
+		return Layer{}, nil, fmt.Errorf("layer %q has no visible frames", layer.ID)
+	}
+	settledLocal := settledLayerFrame(layer)
+	if settledLocal < 1 {
+		settledLocal = 1
+	}
+	settledAt := layer.StartFrame + settledLocal
+	if settledAt >= chainEnd {
+		layer.TransitionIn = nil
+		return layer, nil, nil
+	}
+	if settledLocal >= layer.DurationFrames {
+		settledLocal = layer.DurationFrames - 1
+		settledAt = layer.StartFrame + settledLocal
+	}
+	if settledLocal <= 0 || settledAt >= chainEnd {
+		layer.TransitionIn = nil
+		return layer, nil, nil
+	}
+
+	live := layer
+	live.DurationFrames = settledLocal
+	live.TransitionIn = nil
+	if live.Animation != nil {
+		tracks := make([]AnimationTrack, 0, len(live.Animation.Tracks))
+		for _, track := range live.Animation.Tracks {
+			cropped := track
+			cropped.Keyframes = framesBefore(track.Keyframes, settledLocal)
+			if len(cropped.Keyframes) == 0 {
+				cropped.Keyframes = []AnimationKeyframe{{Frame: 0, Value: valueAtFrame(track.Keyframes, settledLocal-1)}}
+			}
+			tracks = append(tracks, cropped)
+		}
+		live.Animation = &LayerAnimation{Tracks: tracks}
+	}
+	live.EffectParamTracks = freezeEffectTracksBefore(live.EffectParamTracks, settledLocal)
+
+	settled := layer
+	settled.ID = layer.ID + "__cumulative_settled"
+	settled.StartFrame = settledAt
+	settled.DurationFrames = chainEnd - settledAt
+	settled.TransitionIn = nil
+	settled.TextAnimators = nil
+	settled.EffectParamTracks = freezeEffectTracks(layer.EffectParamTracks, settledLocal)
+	if layer.Animation != nil {
+		tracks := make([]AnimationTrack, 0, len(layer.Animation.Tracks))
+		for _, track := range layer.Animation.Tracks {
+			tracks = append(tracks, AnimationTrack{
+				Property: track.Property,
+				Easing:   track.Easing,
+				Keyframes: []AnimationKeyframe{{
+					Frame: 0,
+					Value: valueAtFrame(track.Keyframes, settledLocal),
+				}},
+			})
+		}
+		settled.Animation = &LayerAnimation{Tracks: tracks}
+	}
+	return live, &settled, nil
+}
+
+// settledLayerFrame returns the last keyframe before a layer starts fading out,
+// or its final animated frame when the authored motion has no fade-out.
+func settledLayerFrame(layer Layer) int64 {
+	settled := layer.DurationFrames - 1
+	if layer.Animation == nil {
+		return settled
+	}
+	for _, track := range layer.Animation.Tracks {
+		if track.Property != "opacity" || len(track.Keyframes) < 2 {
+			continue
+		}
+		for i := 1; i < len(track.Keyframes); i++ {
+			previous, previousOK := numericKeyframe(track.Keyframes[i-1].Value)
+			current, currentOK := numericKeyframe(track.Keyframes[i].Value)
+			if previousOK && currentOK && previous > 0.001 && current < previous-0.001 {
+				settled = track.Keyframes[i-1].Frame
+			}
+		}
+	}
+	return settled
+}
+
+func framesBefore(keyframes []AnimationKeyframe, end int64) []AnimationKeyframe {
+	out := make([]AnimationKeyframe, 0, len(keyframes))
+	for _, keyframe := range keyframes {
+		if keyframe.Frame < end {
+			out = append(out, keyframe)
+		}
+	}
+	return out
+}
+
+func valueAtFrame(keyframes []AnimationKeyframe, frame int64) any {
+	if len(keyframes) == 0 {
+		return nil
+	}
+	chosen := keyframes[0]
+	for _, keyframe := range keyframes {
+		if keyframe.Frame > frame {
+			break
+		}
+		chosen = keyframe
+	}
+	return chosen.Value
+}
+
+func numericKeyframe(value any) (float64, bool) {
+	switch number := value.(type) {
+	case float64:
+		return number, true
+	case float32:
+		return float64(number), true
+	case int:
+		return float64(number), true
+	case int64:
+		return float64(number), true
+	default:
+		return 0, false
+	}
+}
+
+func freezeEffectTracks(tracks []LayerEffectParamTrack, frame int64) []LayerEffectParamTrack {
+	out := make([]LayerEffectParamTrack, len(tracks))
+	for i, track := range tracks {
+		out[i] = track
+		out[i].Keyframes = []AnimationKeyframe{{Frame: 0, Value: valueAtFrame(track.Keyframes, frame)}}
+	}
+	return out
+}
+
+func freezeEffectTracksBefore(tracks []LayerEffectParamTrack, end int64) []LayerEffectParamTrack {
+	out := make([]LayerEffectParamTrack, len(tracks))
+	for i, track := range tracks {
+		out[i] = track
+		out[i].Keyframes = framesBefore(track.Keyframes, end)
+		if len(out[i].Keyframes) == 0 {
+			out[i].Keyframes = []AnimationKeyframe{{Frame: 0, Value: valueAtFrame(track.Keyframes, end-1)}}
+		}
+	}
+	return out
 }
 
 // chainHandoffFadeFrames is the 12-frame-at-24fps fly-under duration clamped to

@@ -19,7 +19,7 @@ import (
 func parkedWaiters(n *Notifier) int {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return len(n.queue)
+	return n.queue.Len()
 }
 
 func waitUntilParked(t *testing.T, n *Notifier, want int) {

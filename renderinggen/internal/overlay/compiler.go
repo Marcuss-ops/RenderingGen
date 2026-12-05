@@ -23,6 +23,7 @@ package overlay
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/geofeatures"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/media"
@@ -130,7 +131,10 @@ func CompileSemantic(raw []byte) (CompileResult, error) {
 // this path: it loads the registry at boot and passes CompileOptions.GeoRegistry
 // explicitly, so a request cannot depend on a lazily resolved global.
 func legacyCompileOptions() CompileOptions {
-	registry, _ := geofeatures.DefaultRegistry()
+	registry, err := geofeatures.DefaultRegistry()
+	if err != nil {
+		log.Printf("overlay: geo feature registry unavailable: %v; map items will fail to compile until CHRONONTEMPLATE_CATALOG is readable", err)
+	}
 	return CompileOptions{GeoRegistry: registry}
 }
 

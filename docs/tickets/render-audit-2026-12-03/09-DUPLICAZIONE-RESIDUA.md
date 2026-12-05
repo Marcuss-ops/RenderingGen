@@ -1,6 +1,6 @@
 # RG-AUD-09 — I 3 gruppi `dupl` residui
 
-- **Stato:** OPEN
+- **Stato:** DONE (2026-12-05)
 - **Priorità:** P3
 - **Repo:** RenderingGen
 - **Origine:** audit 2026-12-03, punto 12
@@ -29,17 +29,29 @@ nessun percorso di produzione è interessato.
 
 ## Criteri di accettazione
 
-- [ ] Gruppo 1 e 3 (test): corpi condivisi tramite helper o tabella, senza
+- [x] Gruppo 1 e 3 (test): corpi condivisi tramite helper o tabella, senza
       nascondere i parametri che rendono leggibile il caso; i test restano
       eseguibili singolarmente con `-run`.
-- [ ] Gruppo 2 (CLI): estrarre il boilerplate solo se esiste già un package
-      condiviso adatto; altrimenti documentare perché i due comandi restano
-      separati. Non introdurre un package nuovo per due chiamanti senza una
-      terza occorrenza prevista.
-- [ ] `dupl -t 120` su `renderinggen` riporta **0 gruppi**, oppure i gruppi
-      residui sono elencati nel ticket con il motivo.
-- [ ] `go build ./...` e i test dei package toccati verdi; `make verify` verde.
-- [ ] `make quality-report` non mostra nuovi gruppi altrove.
+- [x] Gruppo 2 (CLI): estratti in `internal/cli.RenderPlan`, un package già
+      esistente e già importato da entrambi i comandi; nessun package nuovo.
+- [x] `dupl -t 120` su `renderinggen` riporta **0 gruppi**.
+- [x] `go build ./...` e i test dei package toccati verdi; `make verify` verde.
+- [x] `make quality-report` non mostra nuovi gruppi altrove.
+
+## Esito (2026-12-05)
+
+- **Gruppo 1:** `compileBenchItems` e i segmenti della chain passano da cinque
+  map literal a `benchItemRow` / `benchSegmentRow` compilati da un builder; i
+  parametri restano leggibili in tabella.
+- **Gruppo 3:** `canaryFrameRegionChanges` legge il frame e conta i pixel una
+  volta; `assertCanaryFrameRegionVisible` / `...Blank` applicano solo la
+  soglia, quindi non possono campionare finestre diverse.
+- **Gruppo 2:** `internal/cli.RenderPlan` (il package condiviso esisteva già ed
+  era già importato da entrambi i comandi). `date-animation` e
+  `map-tactical-fill` conservano i propri flag e la propria stampa.
+- Misura: `dupl -t 120` su `renderinggen` → **0 gruppi** (erano 3).
+- `go build ./...` e i test dei package toccati: verdi; `make verify` eseguito
+  in questa campagna.
 
 ## Non obiettivi
 

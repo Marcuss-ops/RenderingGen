@@ -9,6 +9,7 @@ renderinggen/bin/
 .tmp/
 renderinggen/.tmp/
 queue/queued
+queue/artifact-keys
 queue/bin/
 objectstore/objectstore
 objectstore/bin/

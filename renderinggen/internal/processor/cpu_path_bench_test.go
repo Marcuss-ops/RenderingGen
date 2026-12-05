@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"io"
+	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,10 +35,23 @@ func benchSemanticPlan(tb testing.TB) json.RawMessage {
 	return job.RenderPlan
 }
 
+// silenceBenchmarkLogs keeps the benchmark stream parseable. log.Printf and
+// slog write while testing writes its result line, and `go test` merges both;
+// an interleaved log can split a benchmark line and make benchstat drop the
+// sample (the first baseline lost two benchmarks exactly this way). The
+// benchmarks assert nothing about logging, so discarding it is the smallest
+// correct fix.
+func silenceBenchmarkLogs(b *testing.B) {
+	b.Helper()
+	log.SetOutput(io.Discard)
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
 // BenchmarkOverlayCompileSemantic measures the pure semantic lowering
 // (overlay-plan.v1 -> chronon.render-plan.v2): the overlay_compile phase's
 // compiler core, without workspace or asset I/O.
 func BenchmarkOverlayCompileSemantic(b *testing.B) {
+	silenceBenchmarkLogs(b)
 	plan := benchSemanticPlan(b)
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -82,6 +98,7 @@ func BenchmarkHashioSHA256(b *testing.B) {
 // runs before a GPU lane is touched: validate + semantic compile + asset
 // materialization (memory store) + plan/package marshal.
 func BenchmarkPrepareJob(b *testing.B) {
+	silenceBenchmarkLogs(b)
 	proc, store, _ := newProcessorWith(b, Options{})
 	assetBytes := testImagePNG(b, 1600, 900)
 	assetHash := storage.Hash(assetBytes)

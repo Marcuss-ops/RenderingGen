@@ -57,14 +57,15 @@ chronon:
   # Warm render shell: render through the persistent Chronon daemon started
   # by worker-entrypoint.sh (caches alive across jobs).
   mode: ipc
-  # One socket per daemon. List more sockets in socket_paths to spread
-  # gpu_lanes round-robin over several daemons; lanes beyond the daemon's
-  # execution concurrency only grow renderinggen_worker_lane_wait_seconds.
-  # The shipped topology is three daemons (chronon3d, -b, -c), one job slot
-  # each, with gpu_lanes == len(socket_paths) == 3. This list is what the live
-  # deployment already runs; keeping it here makes the certified topology
-  # reproducible from the repository instead of only from /etc
-  # (TICKET-FINAL-JOB-SPEEDUP-LEVERS L3).
+  # One socket per daemon. The shipped deployment runs three daemons
+  # (chronon3d, -b, -c), one job slot each, while the worker keeps
+  # gpu_lanes: 2 for the VRAM reason documented at worker.gpu_lanes above.
+  # LanesPerSocket(2, 3) is 1, so a render goes to a least-loaded free socket
+  # and at most two renders run at once: the third daemon is headroom, not
+  # extra concurrency. Raising gpu_lanes to len(socket_paths) reopens the
+  # VK_ERROR_OUT_OF_DEVICE_MEMORY this topology was reduced to avoid.
+  # Keeping the list here makes the certified topology reproducible from the
+  # repository instead of only from /etc (TICKET-FINAL-JOB-SPEEDUP-LEVERS L3).
   socket_paths:
     - /var/run/chronon3d/chronon.sock
     - /run/chronon3d-b/chronon.sock

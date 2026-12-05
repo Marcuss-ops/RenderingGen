@@ -49,6 +49,19 @@ func claimStateFilter(state model.State) (string, error) {
 	return "state = " + stateLiteral(state), nil
 }
 
+// ClaimPredicateSQL is the canonical claim predicate. The caller supplies the
+// SQL expressions for the clock, the GPU-only policy and the worker's proof;
+// they are package constants, never user input. The production query and the
+// claim benchmark both project this one predicate, so a change to the claim
+// cannot leave the benchmark measuring a different query.
+func ClaimPredicateSQL(nowExpr, gpuPolicyExpr, gpuProofExpr string) string {
+	return fmt.Sprintf(`(not_before IS NULL OR not_before <= %s)
+		  AND (execution_policy <> %s OR %s::boolean)
+		  AND NOT EXISTS (
+		      SELECT 1 FROM render_jobs AS child
+		      WHERE child.parent_job_id = render_jobs.id)`, nowExpr, gpuPolicyExpr, gpuProofExpr)
+}
+
 // loadClaimCandidates selects the whole claim window before any per-job
 // statement runs: database/sql forbids another statement on the same
 // connection while rows are still open. Corrupt JSONB poisons the row in this
@@ -62,11 +75,7 @@ func loadClaimCandidates(ctx context.Context, tx *sql.Tx, stateFilter string, no
 		SELECT id, job_type, publication_policy, daemon_admission_wait_ms, job_schema, job_schema_version, render_plan, input_manifest, attempt_count, lease_generation, queued_at, artifact_id, parent_job_id, chunk_index, frame_range, execution_policy
 		FROM render_jobs
 		WHERE `+stateFilter+`
-		  AND (not_before IS NULL OR not_before <= $1)
-		  AND (execution_policy <> $3 OR $4::boolean)
-		  AND NOT EXISTS (
-		      SELECT 1 FROM render_jobs AS child
-		      WHERE child.parent_job_id = render_jobs.id)
+		  AND `+ClaimPredicateSQL("$1", "$3", "$4")+`
 		ORDER BY queued_at ASC
 		FOR UPDATE SKIP LOCKED
 		LIMIT $2`, now, limit, string(model.ExecutionPolicyGPUOnly), workerProvesGPU)
@@ -119,7 +128,12 @@ func loadClaimCandidates(ctx context.Context, tx *sql.Tx, stateFilter string, no
 
 // claimCandidateJob performs the per-job bookkeeping inside the claim
 // transaction: attempt number, running state, lease generation, attempt row,
-// event and the in-memory job projection.
+// event and the in-memory job projection. That is four statements per claimed
+// job (MAX attempt, attempt insert, job update, event insert). The claim window
+// is bounded, and the attempt/event rows are the audit trail, so the cost is
+// per job by design. Batching them into one CTE/merge would need a PostgreSQL
+// benchmark proving it does not hold the claim locks longer; until then this
+// is the documented cost, not an accidental N+1.
 func claimCandidateJob(ctx context.Context, tx *sql.Tx, c claimCandidate, workerID string, now, leaseUntil time.Time) (*model.Job, error) {
 	var maxRecordedAttempt int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(attempt_number), 0) FROM render_attempts WHERE job_id = $1`, c.id).Scan(&maxRecordedAttempt); err != nil {

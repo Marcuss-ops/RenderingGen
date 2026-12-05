@@ -519,6 +519,13 @@ func TestIPCClientRenderMarksOnlyExplicitChunkChildrenAsParallelDisjoint(t *test
 // TestIPCClientRenderWholePlanStaysWhole pins the mirror corner: a
 // whole-plan render (RangeEnabled=false) must not carry range semantics even
 // when coordinates happen to be 0 — the daemon must render the whole plan.
+func TestIPCClientRejectsRawPixelTruthSink(t *testing.T) {
+	err := (&IPCClient{}).Render(context.Background(), RenderRequest{VideoSink: "raw"})
+	if err == nil || !strings.Contains(err.Error(), "CLI-only") {
+		t.Fatalf("raw video sink over IPC error = %v, want an explicit CLI-only failure", err)
+	}
+}
+
 func TestIPCClientRenderWholePlanStaysWhole(t *testing.T) {
 	socketPath, _, gotPayload := startFakeDaemon(t, ipcStatusOk, `{"status":"ok"}`)
 

@@ -40,10 +40,10 @@ func TestCIRunsRaceEnabledModuleTests(t *testing.T) {
 		if job == "test-renderinggen" {
 			// The scanner is excluded from the instrumented run and must be run
 			// separately, un-instrumented.
-			if !strings.Contains(block, "go test -race -count=1 $(go list ./... | grep -v '/internal/architecture$')") {
+			if !containsAll(block, "go test", "-race", "-count=1", "go list ./...", "/internal/architecture$") {
 				t.Errorf("CI job %q must run the concurrency-bearing packages under `-race -count=1`, excluding only internal/architecture", job)
 			}
-			if !strings.Contains(block, "go test -count=1 ./internal/architecture/...") {
+			if !containsAll(block, "go test", "-count=1", "./internal/architecture/...") {
 				t.Errorf("CI job %q excludes internal/architecture from -race, so it must still run the gate in its own step", job)
 			}
 			if !strings.Contains(block, "RENDERINGGEN_SKIP_GPU_E2E=1") {
@@ -59,7 +59,7 @@ func TestCIRunsRaceEnabledModuleTests(t *testing.T) {
 			}
 			continue
 		}
-		if !strings.Contains(block, "go test -race -count=1 ./...") {
+		if !containsAll(block, "go test", "-race", "-count=1", "./...") {
 			t.Errorf("CI job %q must run `go test -race -count=1 ./...`", job)
 		}
 	}
@@ -178,6 +178,18 @@ func TestCIPublishRequiresAggregateVerify(t *testing.T) {
 		strings.Contains(workflow, "IMAGE_BASE }}/objectstore:${{ env.VERSION }}\n") {
 		t.Error("CI pushes a bare ${VERSION} tag: VERSION stays 0.1.0 across pushes, so the tag would name different bytes over time; publish SHA-qualified tags only")
 	}
+}
+
+// containsAll asserts the properties a CI step must carry without pinning the
+// exact command string. A reordered flag or a generator substitution is not a
+// gate failure; a missing race, tag or excluded path is.
+func containsAll(text string, parts ...string) bool {
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			return false
+		}
+	}
+	return true
 }
 
 // ciJobBlock slices one CI job out of a workflow by indentation. A job header is

@@ -14,6 +14,7 @@ package processor
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,6 +44,10 @@ type Processor struct {
 	storeURL       string
 	store          *storage.Client
 	renderer       chronon.Renderer
+	// snapshotRenderer renders transparent settled-frame PNGs for cumulative
+	// chains. The worker wires a direct CLI lane even when final video uses IPC,
+	// because still-image output is a CLI-only Chronon capability today.
+	snapshotRenderer chronon.Renderer
 	// softwareRenderer is the CLI/libx264 lane used by plans that deliberately
 	// opt out of the native residency path (chain camera pans with overlapping
 	// full-canvas images). nil falls back to renderer.
@@ -249,6 +254,10 @@ type Options struct {
 	// native residency path. nil keeps the configured renderer for every plan.
 	SoftwareRenderer chronon.Renderer
 
+	// SnapshotRenderer is the serialized still-PNG renderer used to materialize
+	// cumulative overlay backdrops during PrepareJob. Nil falls back to Renderer.
+	SnapshotRenderer chronon.Renderer
+
 	// CameraBaker resolves animated camera tracks into per-frame poses. The
 	// worker injects the native CM3D CameraRig runner here; nil selects the
 	// in-process reference evaluator (tools and tests).
@@ -324,7 +333,14 @@ func NewWithOptions(jobsRoot, backend, chrononVersion, storeURL string, store *s
 	// the process catalog once here for callers that did not inject one; the
 	// worker always injects the registry it validated at boot.
 	if opts.GeoRegistry == nil {
-		opts.GeoRegistry, _ = geofeatures.DefaultRegistry()
+		registry, err := geofeatures.DefaultRegistry()
+		if err != nil {
+			// Fail-open at construction, but never silently: a nil registry only
+			// fails later, when a map item is compiled, and the error that names
+			// the missing CHRONONTEMPLATE_CATALOG would be lost here.
+			log.Printf("processor: geo feature registry unavailable: %v; map items will fail to compile until the catalog is readable", err)
+		}
+		opts.GeoRegistry = registry
 	}
 	return &Processor{
 		jobsRoot:                  jobsRoot,
@@ -333,6 +349,7 @@ func NewWithOptions(jobsRoot, backend, chrononVersion, storeURL string, store *s
 		storeURL:                  strings.TrimRight(storeURL, "/"),
 		store:                     store,
 		renderer:                  renderer,
+		snapshotRenderer:          opts.SnapshotRenderer,
 		softwareRenderer:          opts.SoftwareRenderer,
 		compiler:                  overlaySemanticCompiler{cameraBaker: opts.CameraBaker, geoRegistry: opts.GeoRegistry},
 		validateDecode:            media.ValidateDecode,

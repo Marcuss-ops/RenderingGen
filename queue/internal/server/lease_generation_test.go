@@ -116,7 +116,7 @@ func TestLeaseGenerationRequiredForRenewAndProgress(t *testing.T) {
 		body string
 	}{
 		{"renew", "/jobs/fence-nonterminal/renew", `{"worker":"w1"}`},
-		{"progress", "/jobs/fence-nonterminal/progress", `{"worker":"w1","data":{"frames_done":1,"total_frames":10}}`},
+		{"progress", "/jobs/fence-nonterminal/progress", `{"worker":"w1","data":{"frames_done":1,"frames_total":10}}`},
 	} {
 		resp := post(t, ts.URL+tc.path, tc.body)
 		if resp.StatusCode != http.StatusBadRequest {
@@ -132,7 +132,7 @@ func TestLeaseGenerationRequiredForRenewAndProgress(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	progressBody := fmt.Sprintf(`{"worker":"w1","lease_generation":%d,"data":{"frames_done":1,"total_frames":10}}`, claimed.LeaseGeneration)
+	progressBody := fmt.Sprintf(`{"worker":"w1","lease_generation":%d,"data":{"frames_done":1,"frames_total":10}}`, claimed.LeaseGeneration)
 	resp = post(t, ts.URL+"/jobs/fence-nonterminal/progress", progressBody)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("progress with generation: want 204, got %d", resp.StatusCode)

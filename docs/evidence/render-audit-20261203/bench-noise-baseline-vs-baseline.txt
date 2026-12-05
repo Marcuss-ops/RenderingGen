@@ -1,0 +1,66 @@
+go: golang.org/x/perf@v0.0.0-20261117185222-4febdb082b2c requires go >= 1.26.0; switching to go1.26.11
+goos: linux
+goarch: amd64
+pkg: github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay
+cpu: Intel Xeon E3-12xx v2 (Ivy Bridge, IBRS)
+                            │ testdata/bench/baseline.txt │      /tmp/bench-second2-raw.txt      │
+                            │           sec/op            │    sec/op     vs base                │
+CompileSemantic-24                           2.878m ± 21%   2.524m ± 17%  -12.30% (p=0.035 n=10)
+CompileSemanticChain-24                      2.478m ± 12%   3.042m ± 11%  +22.76% (p=0.000 n=10)
+CompileSemanticModernMap-24                  5.067m ± 10%   6.239m ± 25%  +23.12% (p=0.000 n=10)
+geomean                                      3.306m         3.632m         +9.85%
+
+                            │ testdata/bench/baseline.txt │      /tmp/bench-second2-raw.txt       │
+                            │             B/s             │      B/s       vs base                │
+CompileSemantic-24                          439.5Ki ± 18%   498.0Ki ± 22%  +13.33% (p=0.032 n=10)
+CompileSemanticChain-24                     688.5Ki ± 11%   561.5Ki ± 13%  -18.44% (p=0.000 n=10)
+CompileSemanticModernMap-24                107.42Ki ±  9%   87.89Ki ± 22%  -18.18% (p=0.000 n=10)
+geomean                                     319.1Ki         290.8Ki         -8.89%
+
+                            │ testdata/bench/baseline.txt │     /tmp/bench-second2-raw.txt      │
+                            │            B/op             │     B/op      vs base               │
+CompileSemantic-24                           259.7Ki ± 1%   259.3Ki ± 1%       ~ (p=0.796 n=10)
+CompileSemanticChain-24                      207.9Ki ± 1%   207.5Ki ± 1%       ~ (p=0.684 n=10)
+CompileSemanticModernMap-24                  814.3Ki ± 0%   814.4Ki ± 0%       ~ (p=0.247 n=10)
+geomean                                      352.9Ki        352.6Ki       -0.11%
+
+                            │ testdata/bench/baseline.txt │     /tmp/bench-second2-raw.txt     │
+                            │          allocs/op          │  allocs/op   vs base               │
+CompileSemantic-24                            1.979k ± 0%   1.979k ± 0%       ~ (p=1.000 n=10)
+CompileSemanticChain-24                       2.471k ± 0%   2.471k ± 0%       ~ (p=0.675 n=10)
+CompileSemanticModernMap-24                   2.266k ± 0%   2.266k ± 0%       ~ (p=0.628 n=10)
+geomean                                       2.229k        2.229k       +0.00%
+
+pkg: github.com/Marcuss-ops/RenderingGen/renderinggen/internal/processor
+                                                │ testdata/bench/baseline.txt │      /tmp/bench-second2-raw.txt       │
+                                                │           sec/op            │    sec/op      vs base                │
+CanonicalizeOutputDecision/source_probe-24                      70.47m ±  13%   79.26m ±  27%  +12.48% (p=0.015 n=10)
+CanonicalizeOutputDecision/receipt-certified-24                 127.9µ ±   6%   119.0µ ±  18%        ~ (p=0.075 n=10)
+OverlayCompileSemantic-24                                      1280.5µ ±   8%   940.2µ ±  61%  -26.57% (p=0.023 n=10)
+HashioSHA256-24                                                  3.869 ±  23%    4.030 ±  25%        ~ (p=0.912 n=10)
+PrepareJob-24                                                   50.31m ± 366%   74.66m ± 288%        ~ (p=0.393 n=10)
+geomean                                                         18.63m          19.29m          +3.50%
+
+                │ testdata/bench/baseline.txt │   /tmp/bench-second2-raw.txt    │
+                │             B/s             │      B/s       vs base          │
+HashioSHA256-24                 66.17Mi ± 27%   63.56Mi ± 33%  ~ (p=0.912 n=10)
+
+                                                │ testdata/bench/baseline.txt │       /tmp/bench-second2-raw.txt        │
+                                                │            B/op             │      B/op       vs base                 │
+CanonicalizeOutputDecision/source_probe-24                     50.03Ki ±   1%   49.56Ki ±   1%  -0.93% (p=0.003 n=10)
+CanonicalizeOutputDecision/receipt-certified-24                3.969Ki ±   0%   3.969Ki ±   0%       ~ (p=1.000 n=10) ¹
+OverlayCompileSemantic-24                                      116.7Ki ±   1%   116.4Ki ±   1%       ~ (p=0.436 n=10)
+HashioSHA256-24                                                99.70Ki ±  64%   99.70Ki ±  64%       ~ (p=0.628 n=10)
+PrepareJob-24                                                  3.579Mi ± 299%   5.038Mi ± 183%       ~ (p=0.739 n=10)
+geomean                                                        96.73Ki          103.3Ki         +6.83%
+¹ all samples are equal
+
+                                                │ testdata/bench/baseline.txt │       /tmp/bench-second2-raw.txt       │
+                                                │          allocs/op          │   allocs/op    vs base                 │
+CanonicalizeOutputDecision/source_probe-24                       799.0 ±   0%    798.5 ±   0%       ~ (p=1.000 n=10)
+CanonicalizeOutputDecision/receipt-certified-24                  43.00 ±   0%    43.00 ±   0%       ~ (p=1.000 n=10) ¹
+OverlayCompileSemantic-24                                        919.0 ±   0%    919.0 ±   0%       ~ (p=0.628 n=10)
+HashioSHA256-24                                                  17.00 ±  12%    17.00 ±  12%       ~ (p=0.628 n=10)
+PrepareJob-24                                                   326.4k ± 341%   481.6k ± 199%       ~ (p=0.739 n=10)
+geomean                                                          705.8           762.9         +8.08%
+¹ all samples are equal

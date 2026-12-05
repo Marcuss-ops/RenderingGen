@@ -78,14 +78,6 @@ func (s *Service) Submit(ctx context.Context, job model.Job) error {
 	return err
 }
 
-// SubmitBatch creates a complete anchor+children family atomically. The
-// repository capability is mandatory: silently falling back to a loop would
-// reintroduce the anchor-claim race this API exists to remove.
-func (s *Service) SubmitBatch(ctx context.Context, jobs []model.Job) error {
-	_, err := s.SubmitBatchIdempotent(ctx, jobs)
-	return err
-}
-
 // SubmitBatchIdempotent atomically submits a complete family or accepts an
 // exact replay. A family with keys on only some members is invalid because it
 // cannot prove complete membership during a retry.
@@ -131,28 +123,41 @@ func (s *Service) SubmitBatchIdempotent(ctx context.Context, jobs []model.Job) (
 
 // SubmitIdempotent returns the canonical job for an idempotency key. created
 // is false when the request is a retry of an existing logical job.
+//
+// A keyed submit REQUIRES the repository's atomic submit-or-return-existing
+// contract. There is deliberately no submit-then-get fallback: that shape
+// reports created=true for a replay, never compares the stored request and
+// leaves a window for two writers, i.e. it is a second, weaker definition of
+// idempotency inside the service. A backend that cannot provide the contract is
+// an explicit capability error, not a silent downgrade.
 func (s *Service) SubmitIdempotent(ctx context.Context, job model.Job) (*model.Job, bool, error) {
 	if job.ID == "" {
 		return nil, false, fmt.Errorf("job id is required")
 	}
-	if idem, ok := s.repo.(repository.IdempotencyRepository); ok {
-		canonical, created, err := idem.SubmitIdempotent(ctx, job)
-		if err != nil {
+	idem, ok := s.repo.(repository.IdempotencyRepository)
+	if !ok {
+		if job.IdempotencyKey != "" {
+			return nil, false, fmt.Errorf("queue repository does not support idempotent submit; omit the idempotency key or use a backend implementing repository.IdempotencyRepository")
+		}
+		// No key means no idempotent contract to honour: a plain submit is the
+		// whole operation, and every JobRepository supports it.
+		if err := s.repo.Submit(ctx, job); err != nil {
 			return nil, false, err
 		}
-		if created {
-			s.observePending(ctx)
-			s.notify.Notify()
-		}
-		return canonical, created, nil
+		s.observePending(ctx)
+		s.notify.Notify()
+		canonical, err := s.repo.Get(ctx, job.ID)
+		return canonical, true, err
 	}
-	if err := s.repo.Submit(ctx, job); err != nil {
+	canonical, created, err := idem.SubmitIdempotent(ctx, job)
+	if err != nil {
 		return nil, false, err
 	}
-	s.observePending(ctx)
-	s.notify.Notify()
-	canonical, err := s.repo.Get(ctx, job.ID)
-	return canonical, true, err
+	if created {
+		s.observePending(ctx)
+		s.notify.Notify()
+	}
+	return canonical, created, nil
 }
 
 // Notify returns the service's wake-up channel stream. The server uses it to

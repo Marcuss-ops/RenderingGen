@@ -67,6 +67,9 @@ func validate(job *queue.Job) error {
 	if job.Version != queue.JobSchemaVersionV1 {
 		return fmt.Errorf("processor: unsupported job schema version %d (want %d)", job.Version, queue.JobSchemaVersionV1)
 	}
+	if job.JobType != "" && !queue.IsKnownJobType(job.JobType) {
+		return fmt.Errorf("processor: unknown job_type %q", job.JobType)
+	}
 	if len(job.RenderPlan) == 0 {
 		return fmt.Errorf("processor: render_plan is required")
 	}

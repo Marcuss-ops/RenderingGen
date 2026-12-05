@@ -92,6 +92,18 @@ const (
 	JobTypeOverlayImport = "overlay.import"
 )
 
+// IsKnownJobType reports whether jobType is one of the canonical job types.
+// The list is declared once here; the model's normalization and the ingress
+// validation both consult this function instead of keeping a parallel switch.
+func IsKnownJobType(jobType string) bool {
+	switch jobType {
+	case JobTypeRenderSegment, JobTypeRenderPrepare, JobTypeOverlayPrepare, JobTypeOverlayRender, JobTypeOverlayImport:
+		return true
+	default:
+		return false
+	}
+}
+
 // JobSchemaV1 identifies the renderinggen.job.v1 envelope.
 const JobSchemaV1 = "renderinggen.job"
 
@@ -137,6 +149,9 @@ func ValidateJobEnvelope(job Job) error {
 // restricted to safe ASCII filename characters; producer scopes use colon or
 // dash separators rather than filesystem path separators.
 func ValidateJobMetadata(job Job) error {
+	if job.JobType != "" && !IsKnownJobType(job.JobType) {
+		return fmt.Errorf("unknown job_type %q", job.JobType)
+	}
 	switch job.PublicationPolicy {
 	case "", PublicationObjectStoreOnly, PublicationObjectStoreAndDrive:
 	default:

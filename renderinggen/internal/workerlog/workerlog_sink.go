@@ -5,11 +5,21 @@ package workerlog
 import (
 	"fmt"
 	"io"
+	"log"
 	slog "log/slog"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+)
+
+// writeErrors counts per-job log writes that failed. The sink is diagnostic and
+// must never fail a render, but a silently broken durable log is not
+// acceptable either: the first error is logged once and every error is counted.
+var (
+	writeErrors      atomic.Int64
+	writeErrorLogged atomic.Bool
 )
 
 type sink struct {
@@ -35,7 +45,12 @@ func (s *sink) log(level slog.Level, msg string, attrs []slog.Attr) {
 	record := formatLine(level, msg, attrs)
 	if _, err := s.writer.Write([]byte(record)); err != nil {
 		// A per-job log file is diagnostic: a broken sink must never fail the
-		// render or spam the process log with its own errors.
+		// render or spam the process log with its own errors. It must still be
+		// visible: count every failure and log the first one once.
+		writeErrors.Add(1)
+		if writeErrorLogged.CompareAndSwap(false, true) {
+			log.Printf("workerlog: sink %q write failed: %v (further failures are counted, not logged)", s.name, err)
+		}
 		return
 	}
 }

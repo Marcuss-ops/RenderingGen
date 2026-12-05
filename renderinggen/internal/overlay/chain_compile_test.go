@@ -115,6 +115,81 @@ func TestCompileMixedChainExpandsImageAndText(t *testing.T) {
 	}
 }
 
+func TestCompileCumulativeImageDatePhraseChainKeepsEarlierLayers(t *testing.T) {
+	raw := []byte(`{"schema_version":"renderinggen.overlay-plan.v1","plan_id":"cumulative-canary","video_id":"v","width":1280,"height":720,"fps_num":24,"fps_den":1,"duration_ms":9000,"items":[{
+		"id":"cumulative-canary","kind":"mixed_chain","template_id":"MIXED_CHAIN","start_ms":0,"end_ms":9000,
+		"asset_refs":[{"asset_id":"totti-photo","url":"https://example/totti.jpg","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","media_type":"image/jpeg"}],
+		"params":{"chain_mode":"cumulative","chain_background":"previous_settled_png_blurred","chain_background_blur_px":12,"chain_cross_group":true,"chain_preserve_timing":true,"chain_preserve_motion":true,"chain_segments":[
+			{"text":"","group_id":"image-group","subgroup_id":"photo","motion_id":"image_focus_reveal","preset_id":"image_focus_in","template_id":"image_popup","kind":"entity_image","entity_id":"person:francesco-totti","start_us":0,"duration_us":3000000,"asset_id":"totti-photo"},
+			{"text":"1992","group_id":"date-group","subgroup_id":"year","motion_id":"date_calendar_flip","preset_id":"phrase_default","template_id":"TIMELINE_DATE_CARD","kind":"timeline_date","start_us":3000000,"duration_us":3000000},
+			{"text":"Un momento decisivo","group_id":"phrase-group","subgroup_id":"important","motion_id":"phrase_apple_clean_01_blur_soft_reveal","preset_id":"phrase_default","template_id":"IMPORTANT_PHRASE","kind":"text_phrase","start_us":6000000,"duration_us":3000000}
+		]}
+	}]}`)
+	result, err := CompileSemantic(raw)
+	if err != nil {
+		t.Fatalf("CompileSemantic cumulative chain: %v", err)
+	}
+	var image, imageSettled, date, dateSettled, phrase, phraseSettled *Layer
+	for i := range result.Plan.Layers {
+		layer := &result.Plan.Layers[i]
+		switch {
+		case layer.Type == "image" && strings.HasSuffix(layer.ID, "__cumulative_settled"):
+			imageSettled = layer
+		case layer.Type == "image":
+			image = layer
+		case layer.Text == "1992" && strings.HasSuffix(layer.ID, "__cumulative_settled"):
+			dateSettled = layer
+		case layer.Text == "1992":
+			date = layer
+		case strings.HasPrefix(layer.Text, "Un momento decisivo") && strings.HasSuffix(layer.ID, "__cumulative_settled"):
+			phraseSettled = layer
+		case layer.Text == "Un momento decisivo":
+			phrase = layer
+		}
+	}
+	if image == nil || imageSettled == nil || date == nil || dateSettled == nil || phrase == nil || phraseSettled == nil {
+		t.Fatalf("cumulative canary layers missing: %+v", result.Plan.Layers)
+	}
+	if image.CumulativeSnapshotChainID != "cumulative-canary" || image.CumulativeSnapshotSegmentIndex != 0 || image.CumulativeSnapshotBlurPx != 12 {
+		t.Fatalf("image snapshot metadata = %+v, want chain segment 0 with 12px blur", image)
+	}
+	if date.CumulativeSnapshotSegmentIndex != 1 || phrase.CumulativeSnapshotSegmentIndex != 2 {
+		t.Fatalf("cumulative snapshot segment identity was lost: date=%+v phrase=%+v", date, phrase)
+	}
+	if image.StartFrame != 0 || image.DurationFrames >= 72 {
+		t.Fatalf("image entrance window = %d+%d, want it to stop at its settled frame before the date", image.StartFrame, image.DurationFrames)
+	}
+	if imageSettled.StartFrame > 72 || imageSettled.StartFrame+imageSettled.DurationFrames != 216 {
+		t.Fatalf("settled image window = %d+%d, want it to cover frames 72..215", imageSettled.StartFrame, imageSettled.DurationFrames)
+	}
+	if date.StartFrame != 72 || date.DurationFrames >= 72 {
+		t.Fatalf("date entrance window = %d+%d, want its original entrance before the settled hold", date.StartFrame, date.DurationFrames)
+	}
+	if dateSettled.StartFrame > 144 || dateSettled.StartFrame+dateSettled.DurationFrames != 216 {
+		t.Fatalf("settled date window = %d+%d, want it to cover frames 144..215", dateSettled.StartFrame, dateSettled.DurationFrames)
+	}
+	if phrase.StartFrame != 144 || phraseSettled.StartFrame > 216 || phraseSettled.StartFrame+phraseSettled.DurationFrames != 216 {
+		t.Fatalf("phrase visibility windows = live %d+%d, settled %d+%d; want coverage through frame 215", phrase.StartFrame, phrase.DurationFrames, phraseSettled.StartFrame, phraseSettled.DurationFrames)
+	}
+	if image.Animation == nil || date.Animation == nil || phrase.Animation == nil {
+		t.Fatalf("each segment must keep its authored entrance animation: image=%v date=%v phrase=%v", image.Animation, date.Animation, phrase.Animation)
+	}
+	if imageSettled.Animation == nil || dateSettled.Animation == nil || phraseSettled.Animation == nil {
+		t.Fatalf("settled layers must freeze each authored visual state")
+	}
+	if imageSettled.Animation.Tracks[0].Keyframes[0].Frame != 0 || len(imageSettled.Animation.Tracks[0].Keyframes) != 1 {
+		t.Fatalf("settled image track is not frozen: %+v", imageSettled.Animation.Tracks[0])
+	}
+	if date.Position[0] != 640 || date.Position[1] != 360 {
+		t.Fatalf("date position=%v, want canvas center [640,360]", date.Position)
+	}
+	for _, layer := range []*Layer{image, imageSettled, date, dateSettled, phrase, phraseSettled} {
+		if layer.TransitionIn != nil {
+			t.Fatalf("cumulative composition must not apply legacy handoff to %s: %+v", layer.ID, layer.TransitionIn)
+		}
+	}
+}
+
 // PipelineGen mirrors the first segment's preset onto the chain container. An
 // image-first mixed chain therefore carries image_fade_in on a mixed_chain, but
 // the container itself has no preset: the image and text segments own theirs.

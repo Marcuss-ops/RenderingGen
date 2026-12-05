@@ -13,7 +13,7 @@
 
 CHRONON_RUNTIME ?= ghcr.io/marcuss-ops/chronon3d-runtime:0.1.0
 
-.PHONY: native-build golden-e2e golden-e2e-runtime golden-e2e-reset golden-e2e-down test-architecture conformance test-gofmt test-unit test-certification test-module-standalone check-gpu-lanes deadcode deadcode-renderinggen deadcode-queue deadcode-objectstore verify
+.PHONY: native-build golden-e2e golden-e2e-runtime golden-e2e-reset golden-e2e-down test-architecture conformance test-gofmt test-unit test-certification test-module-standalone check-gpu-lanes deadcode deadcode-renderinggen deadcode-queue deadcode-objectstore complexity-gate complexity-baseline bench-baseline bench-compare verify
 
 # check-gpu-lanes — verify profile-specific GPU lane contracts. Native, Docker,
 # and CI profiles intentionally differ; this catches accidental divergence
@@ -57,7 +57,7 @@ refresh-conformance-baseline:
 # patch), which is exactly where an unreviewed semantic change hides in a
 # whitespace-only diff.
 test-gofmt:
-	@fail=0; for m in renderinggen queue objectstore; do \
+	@fail=0; for m in renderinggen queue objectstore contentaddress; do \
 	  out=$$(cd $$m && gofmt -l .); \
 	  if [ -n "$$out" ]; then echo "gofmt would rewrite:"; echo "$$out"; fail=1; fi; \
 	done; \
@@ -66,7 +66,7 @@ test-gofmt:
 
 # test-module-standalone — every module builds with the Go workspace DISABLED.
 #
-# This repository is three modules in one tree, joined by a go.work in the
+# This repository is four modules in one tree, joined by a go.work in the
 # WORKSPACE (one level up, shared with the sibling repositories) and by a
 # `replace` in renderinggen/go.mod. That combination has a failure mode nothing
 # else here catches: a dependency added to one module's go.mod but only ever
@@ -80,7 +80,7 @@ test-gofmt:
 # not a test gate: the tests legitimately need the workspace (the cross-repo
 # contract tests), and duplicating test-unit's minutes here would buy nothing.
 test-module-standalone:
-	@fail=0; for m in renderinggen queue objectstore; do \
+	@fail=0; for m in renderinggen queue objectstore contentaddress; do \
 	  echo "=== standalone build: $$m ==="; \
 	  (cd $$m && GOWORK=off GOFLAGS= go build ./...) || { \
 	    echo "$$m does not build without the go.work; fix its go.mod (missing dependency or replace)"; fail=1; \
@@ -112,7 +112,7 @@ test-module-standalone:
 # This target does not duplicate the CI command: CI owns the -race scope
 # (pinned by TestCIRunsRaceEnabledModuleTests), this owns the fast local gate.
 test-unit:
-	@fail=0; for m in renderinggen queue objectstore; do \
+	@fail=0; for m in renderinggen queue objectstore contentaddress; do \
 	  echo "=== test-unit: $$m ==="; \
 	  (cd $$m && RENDERINGGEN_SKIP_GPU_E2E=1 go test -count=1 ./...) || fail=1; \
 	done; \
@@ -154,11 +154,11 @@ DEADCODE_VERSION ?= v0.36.0
 # call graph are gated strictly, and only `queue` keeps a cross-module
 # allowlist (its client API is imported by the worker, a different module).
 
-# deadcode resolves reachability inside ONE module. All three modules are
-# scanned in full. Only `queue` keeps an explicit allowlist, for the client API
+# deadcode resolves reachability inside ONE module. All three SERVICE modules
+# are scanned in full. Only `queue` keeps an explicit allowlist, for the client API
 # the worker imports from a different module and therefore cannot appear in this
 # call graph. Internal packages are still gated, which is what caught RG-HYG-02.
-DEADCODE_QUEUE_ALLOWED := ^client/|unreachable func: (AllWorkerLivenesses|AllWorkerStatuses|States|AttemptStatuses|Service\.SubmitBatch)$$
+DEADCODE_QUEUE_ALLOWED := ^client/
 
 deadcode: deadcode-renderinggen deadcode-queue deadcode-objectstore
 
@@ -195,7 +195,7 @@ deadcode-objectstore:
 # already includes the architecture conformance scan. The dead-code gate runs
 # last because it downloads a pinned tool on a cold cache.
 verify: test-gofmt test-module-standalone deadcode
-	@fail=0; for m in renderinggen queue objectstore; do \
+	@fail=0; for m in renderinggen queue objectstore contentaddress; do \
 	  echo "=== go vet: $$m ==="; \
 	  (cd $$m && go vet ./...) || fail=1; \
 	done; \
@@ -206,10 +206,10 @@ verify: test-gofmt test-module-standalone deadcode
 #
 # This is a REPORT, not a gate: the repository still carries functions above
 # the review thresholds (see docs/tickets/render-audit-2026-12-03/MEASUREMENTS.md).
-# Turning those into a hard threshold today would fail on day one; the existing
-# CI gates (vet, deadcode, race tests, architecture conformance) are the
-# anti-regression floor. Use this target to measure a change and to ratchet the
-# worst offenders down deliberately. Versions are pinned for reproducibility.
+# A hard threshold today would fail on day one; `complexity-gate` below is the
+# ratchet that prevents NEW or WORSE violations while the baseline shrinks.
+# Use this target to measure a change and to ratchet the worst offenders down
+# deliberately. Versions are pinned for reproducibility.
 QUALITY_GOCYCLO_VERSION ?= v0.6.0
 QUALITY_GOCognit_VERSION ?= v1.2.0
 QUALITY_DUPL_VERSION ?= v1.1.0
@@ -221,6 +221,41 @@ quality-report:
 	@cd renderinggen && go run github.com/uudashr/gocognit/cmd/gocognit@$(QUALITY_GOCognit_VERSION) -over 15 . 2>/dev/null | grep -v '_test.go' | sort -rn | head -25 || true
 	@echo "=== structural clones >= 120 tokens ==="
 	@cd renderinggen && go run github.com/mibk/dupl@$(QUALITY_DUPL_VERSION) -t 120 . || true
+
+# complexity-gate — the anti-regression ratchet on top of quality-report.
+#
+# The baseline records every function above gocyclo > 10 / gocognit > 15. The
+# gate fails on a NEW violation, a WORSE one, and on a baselined function that
+# disappears or improves without an explicit `make complexity-baseline` (so the
+# file cannot rot). A dated, reasoned exception in quality-exceptions.tsv can
+# accept one metric up to a ceiling; nothing can disable the gate globally.
+# Both tool versions are pinned inside scripts/complexity_gate.py.
+complexity-gate:
+	@python3 scripts/complexity_gate.py
+
+# complexity-baseline — explicit ratchet-down after a reduction. Review the
+# diff: a row that GROWS is a regression, not a baseline refresh.
+complexity-baseline:
+	@python3 scripts/complexity_gate.py --update
+
+# bench-baseline / bench-compare — statistically usable numbers, not a 1x probe.
+#
+# Every benchmark in the campaign so far ran with -benchtime=1x, i.e. one
+# iteration with no variance. These targets run the unit and full-path
+# benchmarks for at least 200 ms with -benchmem and -count=10, record the
+# baseline under renderinggen/testdata/bench/, and compare with benchstat. The
+# comparison is a REPORT: no wall-clock assertion is added to `go test`, and a
+# delta below 5% is declared noise. Benchstat is not pinned because it is not a
+# gate; the measurement tools (gocyclo/gocognit) are.
+BENCH_BASELINE ?= testdata/bench/baseline.txt
+
+bench-baseline:
+	@mkdir -p renderinggen/testdata/bench
+	cd renderinggen && go test -run '^$$' -bench . -benchtime=200ms -benchmem -count=10 ./internal/overlay ./internal/processor > $(BENCH_BASELINE)
+
+bench-compare:
+	cd renderinggen && go test -run '^$$' -bench . -benchtime=200ms -benchmem -count=10 ./internal/overlay ./internal/processor > /tmp/renderinggen-bench-current.txt
+	cd renderinggen && go run golang.org/x/perf/cmd/benchstat@latest $(BENCH_BASELINE) /tmp/renderinggen-bench-current.txt
 
 test-certification:
 	cd renderinggen && go test -tags certification -count=1 ./internal/overlay/

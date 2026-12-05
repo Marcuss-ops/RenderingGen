@@ -566,7 +566,12 @@ func writeCanaryDebugFrames(t *testing.T, videoPath, destination string, frameBy
 	}
 }
 
-func assertCanaryFrameRegionVisible(t *testing.T, path string, frame, frameBytes int64, width, height, centerY int) int {
+// canaryFrameRegionChanges reads one frame and counts pixels whose RGB moved
+// far enough from the neutral backdrop inside the band centered on centerY.
+// Visible and blank differ only in the threshold they assert; keeping the read
+// and the scan in one place stops the two copies from sampling different
+// windows while still claiming to test the same frame.
+func canaryFrameRegionChanges(t *testing.T, path string, frame, frameBytes int64, width, height, centerY int) int {
 	t.Helper()
 	file, err := os.Open(path)
 	if err != nil {
@@ -589,6 +594,12 @@ func assertCanaryFrameRegionVisible(t *testing.T, path string, frame, frameBytes
 			}
 		}
 	}
+	return changed
+}
+
+func assertCanaryFrameRegionVisible(t *testing.T, path string, frame, frameBytes int64, width, height, centerY int) int {
+	t.Helper()
+	changed := canaryFrameRegionChanges(t, path, frame, frameBytes, width, height, centerY)
 	if changed < 32 {
 		t.Fatalf("canary frame %d region centered at y=%d contains only %d foreground pixels", frame, centerY, changed)
 	}
@@ -597,27 +608,7 @@ func assertCanaryFrameRegionVisible(t *testing.T, path string, frame, frameBytes
 
 func assertCanaryFrameRegionBlank(t *testing.T, path string, frame, frameBytes int64, width, height, centerY int) int {
 	t.Helper()
-	file, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	if _, err := file.Seek(frame*frameBytes, io.SeekStart); err != nil {
-		t.Fatalf("seek canary frame %d: %v", frame, err)
-	}
-	frameData := make([]byte, frameBytes)
-	if _, err := io.ReadFull(file, frameData); err != nil {
-		t.Fatalf("read canary frame %d: %v", frame, err)
-	}
-	changed := 0
-	for y := max(0, centerY-48); y < min(height, centerY+48); y++ {
-		for x := width / 8; x < width*7/8; x++ {
-			i := (y*width + x) * 4
-			if absByteDelta(frameData[i], 10) > 18 || absByteDelta(frameData[i+1], 13) > 18 || absByteDelta(frameData[i+2], 18) > 18 {
-				changed++
-			}
-		}
-	}
+	changed := canaryFrameRegionChanges(t, path, frame, frameBytes, width, height, centerY)
 	if changed > 8 {
 		t.Fatalf("canary frame %d region centered at y=%d contains %d foreground pixels after its expected hold/end", frame, centerY, changed)
 	}

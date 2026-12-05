@@ -75,7 +75,7 @@ func main() {
 func buildPlan(place string, width, height, fps int, seconds float64) map[string]any {
 	durationMS := int64(seconds * 1000)
 	return map[string]any{
-		"schema_version": "renderinggen.overlay-plan.v1",
+		"schema_version": overlay.SemanticSchema,
 		"plan_id":        "modernmap1-" + slugify(place),
 		"video_id":       "modernmap1-" + slugify(place),
 		"width":          width, "height": height,

@@ -38,6 +38,29 @@ func TestL1GetReturnsDefensiveCopy(t *testing.T) {
 	}
 }
 
+// TestL1GetSharedReturnsTheCacheBacking pins the zero-copy accessor used by
+// Client.Get: the shared view must point at the cache's bytes, not a fresh
+// copy. The defensive Get above remains the ownership-taking accessor.
+func TestL1GetSharedReturnsTheCacheBacking(t *testing.T) {
+	m := newMemCache(1 << 20)
+	m.Put("key", []byte("shared bytes"))
+
+	first, ok := m.GetShared("key")
+	if !ok {
+		t.Fatal("GetShared missed a just-inserted entry")
+	}
+	second, ok := m.GetShared("key")
+	if !ok {
+		t.Fatal("GetShared missed after the first read")
+	}
+	if &first[0] != &second[0] {
+		t.Fatal("GetShared copied the cache backing array")
+	}
+	if string(first) != "shared bytes" {
+		t.Fatalf("GetShared = %q", first)
+	}
+}
+
 // TestL1PerObjectCapRejectsOversizeObjects pins the admission half of the L1
 // design: objects above the per-object cap are never stored, even when the
 // total budget has room for them. Without this, one media asset could occupy

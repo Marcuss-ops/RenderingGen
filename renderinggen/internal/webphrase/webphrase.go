@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay"
 )
 
 const (
@@ -157,7 +159,7 @@ func BuildPlan(scene Scene) ([]byte, error) {
 	)
 
 	plan := map[string]any{
-		"schema_version": "renderinggen.overlay-plan.v1",
+		"schema_version": overlay.SemanticSchema,
 		"plan_id":        scene.ID,
 		"video_id":       scene.ID,
 		"width":          Width,

@@ -109,6 +109,9 @@ func resolveNativeEncodeSelection(req RenderRequest) (nativeEncodeSelection, boo
 // but any caller reaching a chronon transport directly would skip that check,
 // so the rule lives here, on the boundary both transports share.
 func validateRenderRequest(req RenderRequest) error {
+	if req.VideoSink != "" && req.VideoSink != "raw" {
+		return fmt.Errorf("chronon: unsupported video sink %q (only raw pixel-truth capture is supported)", req.VideoSink)
+	}
 	if err := validateOutputSegments(req); err != nil {
 		return err
 	}
@@ -218,6 +221,9 @@ func renderArgs(req RenderRequest) []string {
 		// the flag on the shared request means the CLI and IPC transports
 		// cannot disagree about it.
 		args = append(args, "--no-dirty-rects")
+	}
+	if req.VideoSink != "" {
+		args = append(args, "--video-sink", req.VideoSink)
 	}
 	if selection, ok := resolveNativeEncodeSelection(req); ok {
 		if selection.HardwareEncoder != "" {

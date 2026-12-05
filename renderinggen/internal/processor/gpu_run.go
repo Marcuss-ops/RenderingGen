@@ -83,7 +83,7 @@ func (p *Processor) RunGPU(ctx context.Context, prepared *PreparedJob) error {
 	var outcome RenderSessionOutcome
 	if resumableRender(prepared) {
 		// Re-submitting RENDER_JOB under the same job id makes Chronon answer
-		// "duplicate completed job_id": the retry's real failure (finalize,
+		// with a duplicate-completed reply: the retry's real failure (finalize,
 		// publication) is masked by the duplicate diagnostic and can never
 		// finish. The artifact and its receipt already prove the render
 		// completed, so this attempt continues from certification instead.

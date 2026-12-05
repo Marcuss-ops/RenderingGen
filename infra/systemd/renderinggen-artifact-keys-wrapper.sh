@@ -57,17 +57,51 @@ body="$work/keys"
 
 # 1. PostgreSQL: the wide ledger set (validated, sorted, deduplicated).
 /usr/local/bin/artifact-keys -scope ledger -out "$work/pg" >/dev/null
-grep -E '^[0-9a-f]{64}$' "$work/pg" > "$body"
+# The Go exporter already validates every key; strip only its comment header
+# and blank lines here. Re-implementing the content-address grammar in shell
+# made the wrapper a second validator that could silently drop keys after a
+# grammar change. The object store re-validates the file on load.
+grep -v '^#' "$work/pg" | awk 'NF' > "$body"
 
 # 2. PipelineGen SQLite ledgers: job/media/cache rows that name an object.
-data_dir="${VELOX_LEDGER_DATA_DIR:-/home/pierone/src/go-master/projects/Pyt/VeloxEditing/refactored/data}"
-if command -v sqlite3 >/dev/null 2>&1 && [[ -d "$data_dir" ]]; then
-  shopt -s nullglob
-  for db in "$data_dir"/*/*.sqlite; do
-    sqlite3 "$db" .dump 2>/dev/null | grep -oE '[0-9a-f]{64}' >> "$body" || true
-  done
-  shopt -u nullglob
+#
+# This source is part of the reference set, not an optional extra: a job row
+# can name an object the PostgreSQL ledger has not seen yet, and deleting it
+# would 404 a retry. The wrapper therefore fails closed when the directory,
+# the sqlite3 binary or one database is unreadable. A partial export is worse
+# than no export: the object store would accept a fresh file and delete the
+# references this source was supposed to protect.
+data_dir="${VELOX_LEDGER_DATA_DIR:?VELOX_LEDGER_DATA_DIR is required; set it in RENDERINGGEN_ENV_FILE}"
+if [[ ! -d "$data_dir" ]]; then
+  echo "renderinggen-artifact-keys-wrapper: VELOX_LEDGER_DATA_DIR is not a directory: $data_dir" >&2
+  exit 1
 fi
+if ! command -v sqlite3 >/dev/null 2>&1; then
+  echo "renderinggen-artifact-keys-wrapper: sqlite3 is required to read PipelineGen ledgers" >&2
+  exit 1
+fi
+shopt -s nullglob
+dbs=("$data_dir"/*/*.sqlite)
+shopt -u nullglob
+if (( ${#dbs[@]} == 0 )); then
+  echo "renderinggen-artifact-keys-wrapper: no SQLite ledgers found under $data_dir" >&2
+  exit 1
+fi
+i=0
+for db in "${dbs[@]}"; do
+  dump="$work/sqlite-$i.dump"
+  i=$((i + 1))
+  if ! sqlite3 "$db" .dump > "$dump"; then
+    echo "renderinggen-artifact-keys-wrapper: cannot read SQLite ledger $db" >&2
+    exit 1
+  fi
+  # .dump is O(database size) and extracts every 64-hex token, even ones
+  # that are not live references. Both are deliberate: a column list would
+  # have to track PipelineGen's schema, and over-inclusion only keeps bytes
+  # longer; it never deletes a referenced object.
+  grep -oE '[0-9a-f]{64}' "$dump" >> "$body" || true
+  rm -f "$dump"
+done
 
 sort -u "$body" -o "$body"
 

@@ -37,6 +37,13 @@ type GCOptions struct {
 	// required: collecting with an empty set would delete every object, which
 	// is a catastrophic typo, not a policy.
 	Referenced map[string]struct{}
+	// Pinned is the set of content addresses no collection pass may delete.
+	// It is the same invariant SweepOptions.Pinned enforces: shared assets
+	// (the canonical fonts are the measured case) outlive any single job and
+	// are not necessarily named by a ledger row. A one-shot `-gc -delete` that
+	// ignored this set would delete them even though the automatic sweep
+	// protects them.
+	Pinned map[string]struct{}
 	// Delete actually removes unreferenced objects. False is the dry run.
 	Delete bool
 	// MinAge protects recently written objects from deletion. An object is
@@ -66,6 +73,7 @@ type GCObject struct {
 type GCReport struct {
 	Scanned     int
 	Referenced  int
+	KeptPinned  int
 	KeptYoung   int
 	Orphans     []GCObject
 	OrphanBytes int64
@@ -191,6 +199,14 @@ func (s *Store) CollectGarbage(opts GCOptions) (GCReport, error) {
 		}
 
 		report.Scanned++
+		if _, ok := opts.Pinned[name]; ok {
+			// A pinned address is never collected, even when no ledger row
+			// names it. This is the same contract the automatic sweep
+			// enforces; keeping the two paths consistent is what makes the
+			// pinned set a property of the store rather than of one caller.
+			report.KeptPinned++
+			return nil
+		}
 		if _, ok := opts.Referenced[name]; ok && CanonicalContentAddress(name) && filepath.Base(filepath.Dir(path)) == name[:2] {
 			report.Referenced++
 			return nil

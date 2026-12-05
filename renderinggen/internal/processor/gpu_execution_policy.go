@@ -220,10 +220,10 @@ func ResolveExecutionPolicy(job *queue.Job, plan *overlay.Plan, cfg ProcessorCon
 // value can only come from a row written before migration 032; it means the
 // historical GPU-preferred behaviour, which is also the column default.
 func jobExecutionPolicy(job *queue.Job) queue.ExecutionPolicy {
-	if job == nil || strings.TrimSpace(string(job.ExecutionPolicy)) == "" {
-		return queue.ExecutionPolicyGPUPreferred
+	if job == nil {
+		return queue.DerivedExecutionPolicy(queue.Job{})
 	}
-	return job.ExecutionPolicy
+	return queue.DerivedExecutionPolicy(*job)
 }
 
 func jobLabel(job *queue.Job) string {

@@ -205,15 +205,29 @@ type AnimationKeyframe struct {
 }
 
 type Layer struct {
-	ID        string           `json:"id"`
-	Type      string           `json:"type"`
-	Asset     string           `json:"asset,omitempty"`
-	Source    string           `json:"source,omitempty"`
-	Color     []float64        `json:"color,omitempty"`
-	Text      string           `json:"text,omitempty"`
-	TextSpans []map[string]any `json:"spans,omitempty"`
-	BoxWidth  int              `json:"-"`
-	BoxHeight int              `json:"-"`
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	// CumulativeSnapshot* fields are prepare-pipeline metadata. They identify
+	// the source segment so the processor can render a transparent settled PNG,
+	// use that PNG as the next segment's blurred backdrop, and remove these
+	// fields before the plan crosses the Chronon wire.
+	CumulativeSnapshotChainID      string `json:"-"`
+	CumulativeSnapshotSegmentIndex int    `json:"-"`
+	CumulativeSnapshotStartFrame   int64  `json:"-"`
+	CumulativeSnapshotEndFrame     int64  `json:"-"`
+	CumulativeSnapshotStableFrame  int64  `json:"-"`
+	// CumulativeSnapshotBlurPx is a CHAIN-level property: every layer of every
+	// segment in one CumulativeSnapshotChainID must declare the same radius
+	// (validated in processor.validateCumulativeChain), because each settled
+	// prefix bakes one blurred background.
+	CumulativeSnapshotBlurPx float64          `json:"-"`
+	Asset                    string           `json:"asset,omitempty"`
+	Source                   string           `json:"source,omitempty"`
+	Color                    []float64        `json:"color,omitempty"`
+	Text                     string           `json:"text,omitempty"`
+	TextSpans                []map[string]any `json:"spans,omitempty"`
+	BoxWidth                 int              `json:"-"`
+	BoxHeight                int              `json:"-"`
 	// DeriveWidthFromAsset marks a standalone image layer that authored a fixed
 	// height but no width: the processor decodes the materialized asset and
 	// derives the card width from its aspect before the plan reaches Chronon.

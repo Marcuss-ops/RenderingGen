@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -118,7 +117,7 @@ func runMaterialized(datesFlag, textFlag, planID, videoID, groupID, planOut, ren
 		return 1
 	}
 	if renderOut != "" {
-		if err := renderPlan(materialized.PlanBytes(), planOut, renderOut, chrononBinary, assetsRoot, stdout, stderr); err != nil {
+		if err := cli.RenderPlan(planOut, renderOut, chrononBinary, assetsRoot, stderr); err != nil {
 			fmt.Fprintf(stderr, "date-animation: %v\n", err)
 			return 1
 		}
@@ -145,39 +144,6 @@ func runMaterialized(datesFlag, textFlag, planID, videoID, groupID, planOut, ren
 	}
 	fmt.Fprintln(stdout)
 	return 0
-}
-
-func renderPlan(plan []byte, planPath, renderPath, chrononBinary, assetsRoot string, stdout, stderr io.Writer) error {
-	binary := cli.ResolveChronon(chrononBinary)
-	if binary == "" {
-		return fmt.Errorf("chronon3d_cli not found; pass -chronon or set CHRONON_BIN")
-	}
-	root := cli.ResolveAssetsRoot(assetsRoot)
-	if root == "" {
-		return fmt.Errorf("ChrononTemplate root not found; pass -assets-root or set CHRONON_TEMPLATE_ROOT")
-	}
-	if dir := filepath.Dir(renderPath); dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("create render directory: %w", err)
-		}
-	}
-	command := exec.Command(binary, "render-plan",
-		"--input", planPath,
-		"--output", renderPath,
-		"--assets-root", root,
-		"--backend", "vulkan",
-		"--rate-control", "crf",
-		"--crf", "14",
-		"--encode-preset", "slow",
-	)
-	// Renderer progress belongs on stderr: with -json, stdout must stay a
-	// single machine-readable result for the job script that consumes it.
-	command.Stdout = stderr
-	command.Stderr = stderr
-	if err := command.Run(); err != nil {
-		return fmt.Errorf("render failed: %w", err)
-	}
-	return nil
 }
 
 func splitDates(value string) []string {

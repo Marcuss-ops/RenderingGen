@@ -57,49 +57,66 @@ func compileBenchDocument(items []any) map[string]any {
 	}
 }
 
+// benchItemRow is one editorial item in the compile fixture. A struct table
+// plus one builder replaced five hand-written map literals: they were a dupl
+// clone and drifted the first time a fixture changed.
+type benchItemRow struct {
+	id, kind, template, text string
+	startMS, endMS           int
+}
+
+func benchItemRows(rows []benchItemRow) []any {
+	items := make([]any, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, map[string]any{
+			"id": row.id, "kind": row.kind, "template_id": row.template,
+			"preset_id": "phrase_default", "text": row.text,
+			"start_ms": row.startMS, "end_ms": row.endMS,
+		})
+	}
+	return items
+}
+
 // compileBenchItems is the production-shape item mix: three animated phrases
 // and two metric cards spread over the timeline.
 func compileBenchItems() []any {
-	return []any{
-		map[string]any{"id": "p1", "kind": "important_phrase", "template_id": "IMPORTANT_PHRASE",
-			"preset_id": "phrase_default", "text": "Prima frase importante",
-			"start_ms": 0, "end_ms": 2500},
-		map[string]any{"id": "m1", "kind": "number", "template_id": "METRIC_STAT_CARD",
-			"preset_id": "phrase_default", "text": "59.99",
-			"start_ms": 2500, "end_ms": 4500},
-		map[string]any{"id": "p2", "kind": "important_phrase", "template_id": "IMPORTANT_PHRASE",
-			"preset_id": "phrase_default", "text": "Seconda frase importante",
-			"start_ms": 4500, "end_ms": 6000},
-		map[string]any{"id": "m2", "kind": "number", "template_id": "TIMELINE_DATE_CARD",
-			"preset_id": "phrase_default", "text": "March 5, 2026",
-			"start_ms": 6000, "end_ms": 7000},
-		map[string]any{"id": "p3", "kind": "important_phrase", "template_id": "IMPORTANT_PHRASE",
-			"preset_id": "phrase_default", "text": "Terza frase importante",
-			"start_ms": 7000, "end_ms": 8000},
+	return benchItemRows([]benchItemRow{
+		{id: "p1", kind: "important_phrase", template: "IMPORTANT_PHRASE", text: "Prima frase importante", startMS: 0, endMS: 2500},
+		{id: "m1", kind: "number", template: "METRIC_STAT_CARD", text: "59.99", startMS: 2500, endMS: 4500},
+		{id: "p2", kind: "important_phrase", template: "IMPORTANT_PHRASE", text: "Seconda frase importante", startMS: 4500, endMS: 6000},
+		{id: "m2", kind: "number", template: "TIMELINE_DATE_CARD", text: "March 5, 2026", startMS: 6000, endMS: 7000},
+		{id: "p3", kind: "important_phrase", template: "IMPORTANT_PHRASE", text: "Terza frase importante", startMS: 7000, endMS: 8000},
+	})
+}
+
+type benchSegmentRow struct {
+	text, motion        string
+	startUS, durationUS int
+}
+
+func benchChainSegments(rows []benchSegmentRow) []any {
+	segments := make([]any, 0, len(rows))
+	for _, row := range rows {
+		segments = append(segments, map[string]any{
+			"text": row.text, "motion_id": row.motion,
+			"preset_id": "phrase_default", "template_id": "IMPORTANT_PHRASE",
+			"kind": "text_phrase", "start_us": row.startUS, "duration_us": row.durationUS,
+		})
 	}
+	return segments
 }
 
 // compileBenchChainItems is the chain shape: one phrase_chain item whose five
 // segments exercise decodeChainSegments (the last json.Marshal→Unmarshal
 // round-trip left on the per-item compile path).
 func compileBenchChainItems() []any {
-	segments := []any{
-		map[string]any{"text": "SEG ONE", "motion_id": "phrase_apple_clean_01_blur_soft_reveal",
-			"preset_id": "phrase_default", "template_id": "IMPORTANT_PHRASE",
-			"kind": "text_phrase", "start_us": 0, "duration_us": 1600000},
-		map[string]any{"text": "SEG TWO", "motion_id": "soft_edge_spotlight_dissolve",
-			"preset_id": "phrase_default", "template_id": "IMPORTANT_PHRASE",
-			"kind": "text_phrase", "start_us": 1600000, "duration_us": 1600000},
-		map[string]any{"text": "SEG THREE", "motion_id": "phrase_apple_clean_01_blur_soft_reveal",
-			"preset_id": "phrase_default", "template_id": "IMPORTANT_PHRASE",
-			"kind": "text_phrase", "start_us": 3200000, "duration_us": 1600000},
-		map[string]any{"text": "SEG FOUR", "motion_id": "soft_edge_spotlight_dissolve",
-			"preset_id": "phrase_default", "template_id": "IMPORTANT_PHRASE",
-			"kind": "text_phrase", "start_us": 4800000, "duration_us": 1600000},
-		map[string]any{"text": "SEG FIVE", "motion_id": "phrase_apple_clean_01_blur_soft_reveal",
-			"preset_id": "phrase_default", "template_id": "IMPORTANT_PHRASE",
-			"kind": "text_phrase", "start_us": 6400000, "duration_us": 1600000},
-	}
+	segments := benchChainSegments([]benchSegmentRow{
+		{text: "SEG ONE", motion: "phrase_apple_clean_01_blur_soft_reveal", startUS: 0, durationUS: 1600000},
+		{text: "SEG TWO", motion: "soft_edge_spotlight_dissolve", startUS: 1600000, durationUS: 1600000},
+		{text: "SEG THREE", motion: "phrase_apple_clean_01_blur_soft_reveal", startUS: 3200000, durationUS: 1600000},
+		{text: "SEG FOUR", motion: "soft_edge_spotlight_dissolve", startUS: 4800000, durationUS: 1600000},
+		{text: "SEG FIVE", motion: "phrase_apple_clean_01_blur_soft_reveal", startUS: 6400000, durationUS: 1600000},
+	})
 	return []any{
 		map[string]any{"id": "chain-bench", "kind": "phrase_chain", "template_id": "PHRASE_CHAIN",
 			"preset_id": "phrase_default", "motion_id": "phrase_apple_clean_01_blur_soft_reveal",

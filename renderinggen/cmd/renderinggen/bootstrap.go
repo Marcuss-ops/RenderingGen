@@ -106,6 +106,7 @@ func detectGPU(cfg *config.Config) gpu.Info {
 // prefetch ports, plus the facts the rest of the bootstrap records.
 type rendererSet struct {
 	renderer       chronon.Renderer
+	snapshot       chronon.Renderer
 	software       chronon.Renderer
 	assembler      chronon.Assembler
 	prefetcher     chronon.AssetPrefetcher
@@ -178,6 +179,20 @@ func buildRenderers(cfg *config.Config) rendererSet {
 			set.chrononVersion = cli.Version()
 		}
 	}
+	// Cumulative overlay chains need transparent still-PNG output during
+	// PrepareJob. Keep that operation on Chronon's direct CLI surface even when
+	// ordinary MP4 renders use IPC; it shares the same device/backend config and
+	// is serialized independently from the production video lane.
+	snapshotCLI := &chronon.Client{
+		Home: cfg.Chronon.Home, BinaryPath: cfg.Chronon.Binary,
+		Backend: cfg.Chronon.Backend, StrictNativeBackend: false,
+		HardwareEncoder: chronon.HardwareEncoderNone, StallTimeout: cfg.Chronon.StallTimeout,
+	}
+	if err := snapshotCLI.Verify(); err != nil {
+		log.Printf("WARN: cumulative snapshot CLI unavailable: %v", err)
+	} else {
+		set.snapshot = chronon.LimitConcurrency(snapshotCLI, 1)
+	}
 	// Publish effect support from the same Chronon doctor catalog used by the
 	// renderer. The queue's live capability endpoint is consumed by producers
 	// during preflight; an empty inventory stays fail-closed.
@@ -201,10 +216,16 @@ func buildRenderers(cfg *config.Config) rendererSet {
 		set.capabilities = append(set.capabilities, queue.CapabilityGPU)
 	}
 
-	// CPU/I/O stages execute concurrently, and the renderer is allowed up to
-	// cfg.Worker.GPULanes concurrent GPU sessions (the config default of 2
-	// matches the NVENC multi-session baseline on RTX A4000-class hosts).
-	set.renderer = chronon.LimitConcurrency(set.renderer, set.gpuLanes)
+	// CPU/I/O stages execute concurrently, and all GPU-backed render surfaces
+	// share this process-wide lane: snapshots run during PrepareJob while normal
+	// MP4 renders may already be active on another pool worker.
+	gpuLaneCapacity := set.gpuLanes
+	if gpuLaneCapacity < 1 {
+		gpuLaneCapacity = 1
+	}
+	gpuLane := make(chan struct{}, gpuLaneCapacity)
+	set.renderer = chronon.LimitConcurrencyWithLane(set.renderer, gpuLane)
+	set.snapshot = chronon.LimitConcurrencyWithLane(set.snapshot, gpuLane)
 
 	// A separate CLI renderer owns the libx264 lane for chain camera pans. It
 	// stays serialized: software composition is CPU-bound, so running it
@@ -285,6 +306,7 @@ func buildWorkerPipeline(ctx context.Context, cfg *config.Config, renderers rend
 			AssetPrefetcher:           renderers.prefetcher,
 			CameraBaker:               camerabake.FromEnv(),
 			SoftwareRenderer:          renderers.software,
+			SnapshotRenderer:          renderers.snapshot,
 			NativeOutputProfiles:      cfg.Chronon.NativeOutputProfiles,
 			AcceptedCodecConfigSHA256: cfg.Pipeline.NativeAVCCSHA256,
 			StrictNativeBackend:       cfg.Chronon.StrictNative(),

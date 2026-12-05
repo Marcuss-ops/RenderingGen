@@ -104,6 +104,22 @@ type FrameRange = client.FrameRange
 // reference. It aliases the one public queue wire declaration.
 type PreparedRenderPackageRef = client.PreparedRenderPackageRef
 
+// NormalizeJobType maps an empty job type to the canonical render-segment
+// default and rejects unknown types. It is the one decision every backend and
+// the HTTP ingress share: PostgreSQL used to own it while the in-memory
+// backend accepted any string, so the same submit could be accepted by one
+// backend and rejected by the other. The vocabulary itself lives in
+// queue/client (IsKnownJobType); this function only owns the default.
+func NormalizeJobType(jobType string) (string, error) {
+	if jobType == "" {
+		return JobTypeRenderSegment, nil
+	}
+	if !client.IsKnownJobType(jobType) {
+		return "", fmt.Errorf("unknown job_type %q", jobType)
+	}
+	return jobType, nil
+}
+
 // ValidateChunk validates chunk metadata for a job. It is the single authority
 // for frame_range/chunk_index invariants (U6): both memory and postgres
 // repositories must call this instead of duplicating inline checks.
@@ -319,10 +335,7 @@ func ApplyExecutionPolicy(job *Job) error {
 // RequireGPU. Rows that predate the column read back as gpu_preferred, which is
 // exactly what an omitted RequireGPU has always meant.
 func DerivedExecutionPolicy(job Job) ExecutionPolicy {
-	if strings.TrimSpace(string(job.ExecutionPolicy)) == "" {
-		return client.DeriveExecutionPolicy(job.RequireGPU)
-	}
-	return ExecutionPolicy(strings.TrimSpace(string(job.ExecutionPolicy)))
+	return client.DerivedExecutionPolicy(job)
 }
 
 // SameSubmitRequest reports whether two envelopes describe the same immutable

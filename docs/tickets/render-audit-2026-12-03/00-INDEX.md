@@ -31,17 +31,18 @@ e 12 hanno esiti espliciti:
 | RG-AUD-04 | 15 — E2E | P2 | OPEN | Throughput e latenza end-to-end su stack isolato |
 | RG-AUD-05 | 10/16 — Complessità | P2 | DONE | `attachEditorialEntityData` 63/65 → 13/12 e `attachEditorialMapCallouts` 61/59 → 11/10, con test di caratterizzazione |
 | RG-AUD-06 | 10/16 — Complessità | P3 | DONE | `(*Document).Admit` 49/95 |
-| RG-AUD-07 | 13 — Profiling | P3 | OPEN | Benchmark statisticamente validi e baseline confrontabile |
+| RG-AUD-07 | 13 — Profiling | P3 | DONE (2026-12-05) | Benchmark statisticamente validi e baseline confrontabile |
 | RG-AUD-08 | Trasversale | P1 | OPEN | Pubblicare il working tree e verificare la CI |
-| RG-AUD-09 | 12 — Duplicazione | P3 | OPEN | I 3 gruppi `dupl` residui |
+| RG-AUD-09 | 12 — Duplicazione | P3 | DONE (2026-12-05) | I 3 gruppi `dupl` residui |
 | RG-AUD-10 | 2 — Retention | P2 | DONE | Export dei riferimenti schedulato, fresco e osservabile |
-| RG-AUD-11 | 16 — Prevention | P3 | OPEN | Gate di complessità con ratchet sulla baseline |
+| RG-AUD-11 | 16 — Prevention | P3 | DONE (2026-12-05) | Gate di complessità con ratchet sulla baseline |
 | RG-AUD-12 | follow-up — SSOT | P1 | DONE | Vocabolario dei profili colore duplicato nel compilatore |
 | RG-AUD-13 | follow-up — Complessità | P2 | DONE | `ValidateDefinition` 49/60 |
 | RG-AUD-14 | follow-up — Igiene | P3 | DONE | Decodifiche JSON best-effort assegnate a `_` |
 
-**Stato registro (2026-12-03):** 7/14 chiusi (RG-AUD-03 sintetico, RG-AUD-05,
-RG-AUD-06, RG-AUD-10, RG-AUD-12, RG-AUD-13, RG-AUD-14), 7 aperti.
+**Stato registro (2026-12-05):** 10/14 chiusi (RG-AUD-03 sintetico, RG-AUD-05,
+RG-AUD-06, RG-AUD-07, RG-AUD-09, RG-AUD-10, RG-AUD-11, RG-AUD-12, RG-AUD-13,
+RG-AUD-14), 4 aperti (RG-AUD-01, RG-AUD-02, RG-AUD-04, RG-AUD-08).
 Nota RG-AUD-10: codice e test chiusi; l'installazione dei unit systemd sull'host
 resta stato di deployment.
 Nota: il canary Vulkan dei map callout è rosso già al baseline `e899708`
@@ -58,9 +59,10 @@ quel render.
    RG-AUD-03 ha già la matrice sintetica e la migrazione 035.
 4. **RG-AUD-01**, poi **RG-AUD-07** (i profili senza benchmark validi non
    producono confronti), infine **RG-AUD-02**.
-5. **RG-AUD-11**: RG-AUD-05, 06 e 13 sono chiusi, quindi il ratchet ha già
-   tre hotspot scesi su cui partire.
-6. **RG-AUD-09** quando si toccano quei comandi: è cosmetico, non un difetto.
+5. **RG-AUD-11, RG-AUD-09 e RG-AUD-07**: chiusi il 2026-12-05 (ratchet sulla
+   baseline, `dupl -t 120` a 0 gruppi, baseline dei benchmark con rumore
+   misurato). Restano 01, 02, 04 e 08: dipendono da hardware/stack esterno o
+   dalla pubblicazione, non da altro lavoro locale.
 
 ## Prerequisiti e blocchi
 

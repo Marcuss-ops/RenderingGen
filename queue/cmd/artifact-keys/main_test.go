@@ -8,8 +8,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/queue/internal/migrate"
 	"github.com/Marcuss-ops/RenderingGen/queue/internal/testsupport"
@@ -207,24 +209,18 @@ func TestExportLedgerReferencesIncludesMediaCatalog(t *testing.T) {
 	// The media catalog schema is owned by PipelineGen's migrations, not by the
 	// queue's, so this test installs the columns the exporter reads. The subject
 	// under test is the reference set, not the catalog's full DDL; each table
-	// below mirrors the columns ledgerReferenceQuery selects.
+	// below mirrors the columns ledgerReferenceQuery selects. Nothing is dropped:
+	// rows are keyed by a per-run suffix, so a test database that already holds
+	// the real catalog is never modified structurally.
 	for _, stmt := range []string{
-		`DROP TABLE IF EXISTS media_assets CASCADE`,
-		`DROP TABLE IF EXISTS media_asset_sources CASCADE`,
-		`DROP TABLE IF EXISTS asset_versions CASCADE`,
-		`DROP TABLE IF EXISTS asset_locations CASCADE`,
-		`DROP TABLE IF EXISTS clip_render_cache CASCADE`,
-		`DROP TABLE IF EXISTS localized_render_reuse CASCADE`,
-		`DROP TABLE IF EXISTS asset_text_tracks CASCADE`,
-		`DROP TABLE IF EXISTS registry_events CASCADE`,
-		`CREATE TABLE media_assets (id text PRIMARY KEY, content_sha256 text, binary_sha256 text)`,
-		`CREATE TABLE media_asset_sources (source_id text PRIMARY KEY, asset_id text, content_sha256 text)`,
-		`CREATE TABLE asset_versions (id bigserial PRIMARY KEY, asset_id text, version_number integer, content_sha256 text)`,
-		`CREATE TABLE asset_locations (id bigserial PRIMARY KEY, asset_id text, location_kind text, content_sha256 text)`,
-		`CREATE TABLE clip_render_cache (fingerprint text PRIMARY KEY, asset_id text, storage_key text, sha256 text, size_bytes bigint)`,
-		`CREATE TABLE localized_render_reuse (fingerprint text PRIMARY KEY, local_path text, sha256 text, size_bytes bigint, duration_ms bigint, storage_key text)`,
-		`CREATE TABLE asset_text_tracks (id bigserial PRIMARY KEY, asset_id text, language_code text, text_kind text, text_hash text, source_text_hash text)`,
-		`CREATE TABLE registry_events (seq bigserial PRIMARY KEY, event_id text, event_type text, created_at text, after_hash text)`,
+		`CREATE TABLE IF NOT EXISTS media_assets (id text PRIMARY KEY, content_sha256 text, binary_sha256 text)`,
+		`CREATE TABLE IF NOT EXISTS media_asset_sources (source_id text PRIMARY KEY, asset_id text, content_sha256 text)`,
+		`CREATE TABLE IF NOT EXISTS asset_versions (id bigserial PRIMARY KEY, asset_id text, version_number integer, content_sha256 text)`,
+		`CREATE TABLE IF NOT EXISTS asset_locations (id bigserial PRIMARY KEY, asset_id text, location_kind text, content_sha256 text)`,
+		`CREATE TABLE IF NOT EXISTS clip_render_cache (fingerprint text PRIMARY KEY, asset_id text, storage_key text, sha256 text, size_bytes bigint)`,
+		`CREATE TABLE IF NOT EXISTS localized_render_reuse (fingerprint text PRIMARY KEY, local_path text, sha256 text, size_bytes bigint, duration_ms bigint, storage_key text)`,
+		`CREATE TABLE IF NOT EXISTS asset_text_tracks (id bigserial PRIMARY KEY, asset_id text, language_code text, text_kind text, text_hash text, source_text_hash text)`,
+		`CREATE TABLE IF NOT EXISTS registry_events (seq bigserial PRIMARY KEY, event_id text, event_type text, created_at text, after_hash text)`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("prepare media catalog fixture (%s): %v", stmt, err)
@@ -232,7 +228,8 @@ func TestExportLedgerReferencesIncludesMediaCatalog(t *testing.T) {
 	}
 
 	addr := func(c string) string { return strings.Repeat(c, 64) }
-	assetID := "asset-wide"
+	run := strconv.FormatInt(time.Now().UnixNano(), 10)
+	assetID := "asset-wide-" + run
 
 	for _, fixture := range []struct {
 		stmt string
@@ -241,19 +238,19 @@ func TestExportLedgerReferencesIncludesMediaCatalog(t *testing.T) {
 		{`INSERT INTO media_assets (id, content_sha256, binary_sha256) VALUES ($1, $2, $3)`,
 			[]any{assetID, addr("1"), addr("2")}},
 		{`INSERT INTO media_asset_sources (source_id, asset_id, content_sha256) VALUES ($1, $2, $3)`,
-			[]any{"src-wide", assetID, addr("3")}},
+			[]any{"src-wide-" + run, assetID, addr("3")}},
 		{`INSERT INTO asset_versions (asset_id, version_number, content_sha256) VALUES ($1, $2, $3)`,
 			[]any{assetID, 1, addr("4")}},
 		{`INSERT INTO asset_locations (asset_id, location_kind, content_sha256) VALUES ($1, $2, $3)`,
 			[]any{assetID, "local", addr("5")}},
 		{`INSERT INTO clip_render_cache (fingerprint, asset_id, storage_key, sha256, size_bytes) VALUES ($1, $2, $3, $4, $5)`,
-			[]any{"fp-clip", assetID, addr("6"), addr("a"), 1024}},
+			[]any{"fp-clip-" + run, assetID, addr("6"), addr("a"), 1024}},
 		{`INSERT INTO localized_render_reuse (fingerprint, local_path, sha256, size_bytes, duration_ms, storage_key) VALUES ($1, $2, $3, $4, $5, $6)`,
-			[]any{"fp-loc", "/tmp/reuse.mp4", addr("b"), 2048, 1000, addr("7")}},
+			[]any{"fp-loc-" + run, "/tmp/reuse.mp4", addr("b"), 2048, 1000, addr("7")}},
 		{`INSERT INTO asset_text_tracks (asset_id, language_code, text_kind, text_hash, source_text_hash) VALUES ($1, $2, $3, $4, $5)`,
 			[]any{assetID, "it", "transcript", addr("8"), addr("c")}},
 		{`INSERT INTO registry_events (event_id, event_type, created_at, after_hash) VALUES ($1, $2, $3, $4)`,
-			[]any{"evt-wide", "asset.updated", "2026-12-05T00:00:00Z", addr("9")}},
+			[]any{"evt-wide-" + run, "asset.updated", "2026-12-05T00:00:00Z", addr("9")}},
 	} {
 		if _, err := db.ExecContext(ctx, fixture.stmt, fixture.args...); err != nil {
 			t.Fatalf("insert catalog fixture: %v", err)
@@ -292,6 +289,16 @@ func TestExportLedgerReferencesIncludesMediaCatalog(t *testing.T) {
 		if narrowKeys[f.key] {
 			t.Errorf("narrow export unexpectedly contains %s (%s): the fixture must only prove the wide scope", f.key, f.column)
 		}
+	}
+}
+
+// TestDefaultScopeIsLedger pins the CLI default that the retention gate relies
+// on. The narrow scope is a diagnostic view of render_artifacts only; using it
+// for an export that the object store consumes would classify every media,
+// cache and text reference as garbage.
+func TestDefaultScopeIsLedger(t *testing.T) {
+	if defaultScope != "ledger" {
+		t.Fatalf("defaultScope = %q, want %q: the retention export must default to the wide reference set", defaultScope, "ledger")
 	}
 }
 

@@ -150,6 +150,9 @@ func (p *Processor) PrepareJob(ctx context.Context, job *queue.Job) (*PreparedJo
 	if err := p.prepareSubtitles(st); err != nil {
 		return nil, err
 	}
+	if err := p.materializeCumulativeSnapshotChains(ctx, st); err != nil {
+		return nil, err
+	}
 	if err := p.rebuildPreparedPackage(st); err != nil {
 		return nil, err
 	}

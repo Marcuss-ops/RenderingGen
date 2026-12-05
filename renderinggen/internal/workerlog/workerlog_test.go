@@ -302,6 +302,30 @@ func TestDurableJobLogPathStaysInsideTheLogDirectory(t *testing.T) {
 	}
 }
 
+// BenchmarkSinkLog measures the per-record cost of the per-job sink that P3-3
+// asked to either measure or replace with an async writer. The attrs mirror a
+// progress line's job identity; the 8 MiB cap is the production one and a
+// 200 ms run stays far below it.
+func BenchmarkSinkLog(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "bench.log")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer file.Close()
+	s := &sink{file: file, name: path}
+	s.writer = &cappedWriter{w: file, max: jobLogMaxBytes}
+	attrs := []slog.Attr{
+		slog.String(FieldJobID, "job-bench"),
+		slog.String(FieldParentJobID, "run-bench"),
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		s.log(slog.LevelInfo, "progress: frames_done=12", attrs)
+	}
+}
+
 // ── helpers ──────────────────────────────────────────────────────────────
 
 func parseJSONLines(t *testing.T, raw string) []map[string]any {

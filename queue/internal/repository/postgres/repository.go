@@ -41,26 +41,16 @@ var emptyJobTypeTotal atomic.Int64
 // job_type to the default. It exists for tests and diagnostics.
 func EmptyJobTypeNormalizedTotal() int64 { return emptyJobTypeTotal.Load() }
 
-// normalizeJobType maps the producer-supplied job type to the stored value.
-// An empty type is normalized to render_segment with a warning plus a metric
-// increment (never silently again); a known type passes through; anything
-// else is rejected instead of being silently coerced to the default.
+// normalizeJobType keeps the PostgreSQL-specific observability (the warning
+// and the counter) while delegating the actual decision to the model, which
+// the in-memory backend also calls. The switch that used to live here was the
+// second Source of Truth for the job-type vocabulary.
 func normalizeJobType(jobType string) (string, error) {
 	if jobType == "" {
 		log.Printf("queue: warning: empty job_type normalized to %q", defaultJobType)
 		emptyJobTypeTotal.Add(1)
-		return defaultJobType, nil
 	}
-	switch jobType {
-	case model.JobTypeRenderSegment,
-		model.JobTypeRenderPrepare,
-		model.JobTypeOverlayPrepare,
-		model.JobTypeOverlayRender,
-		model.JobTypeOverlayImport:
-		return jobType, nil
-	default:
-		return "", fmt.Errorf("unknown job_type %q", jobType)
-	}
+	return model.NormalizeJobType(jobType)
 }
 
 // defaultOpTimeout bounds EVERY statement/transaction the repository issues.

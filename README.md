@@ -79,7 +79,7 @@ raggruppamento per chi crea il video; non è un renderer, né implica un nuovo
 | Immagini x2, x3, x4, x5… | `entity_image` con `image_layers` | Una voce semantica, da 2 a 5 layer/assets (limite di schema `maxItems: 5` e di compilazione) con motion indipendente per layer. Un gruppo `entity_group` segue lo stesso limite 2..5; sei membri vengono rifiutati. |
 | Frasi importanti | `important_phrase` | Frasi editoriali, con stile testo separato dall’animazione. |
 | Frasi importanti brevi | `important_phrase` + stile/motion breve | 26 stili `short_phrase_style` (picker `short_important_phrase`, disgiunto da `important_phrase`); nessuna famiglia `typewriter_modern_v1` nel catalogo live (26 famiglie totali). |
-| Numeri, metriche e date | `number`, `metric_stat`, `timeline_date` | Picker live: 30 motion metric (`metric_v1` 20 + `metric_didone_v1` 10), 31 motion date (`date_v1` 21 + `date_didone_v1` 10); `entity_card_v1` ha altri 10 motion per schede entità. |
+| Numeri, metriche e date | `number`, `metric_stat`, `timeline_date` | Famiglie: `metric_v1`, `metric_didone_v1`, `metric_typewriter_v1`, `date_v1`, `date_didone_v1`, `date_typewriter_v1`, `entity_card_v1`. I conteggi non sono scritti qui: la vista autorevole è `go run ./cmd/motion-catalog` (o `motion.Registry.PresentationMotionIDs`). |
 | Mappe | `map` | ChrononPlugin è l'unica fonte del rendering mappe. Il renderer nativo (`maps_dynamic_map_render`) pubblica il vocabolario in `ChrononPlugin/plugins/maps/maps-renderer-catalog.v1.json` (25 composizioni documentary + base flyover, camera `slow_approach`/`exponential_dive`, basemap `chronon_editorial`/`esri_sat`); RenderingGen incorpora quello stesso catalogo e rifiuta per nome ogni `map_animation` fuori da esso, incluse le vecchie famiglie Python (`region_zoom`, `pulse_marker`, `ed_*`). |
 | Altri elementi | `important_word`, `quote`, entità testuali, `product`, `logo`, `shape`, `video_overlay`, ecc. | Rimangono classi supportate dal compilatore; non vanno mescolate alle sezioni principali dell’editor. |
 
@@ -487,11 +487,13 @@ legacy 18. The premium ids are `image_glow_depth_in`, `image_border_draw_in`,
 `image_card_flip_soft`, `image_border_expand`, `image_glow_ring_expand`,
 `image_caption_frame_combo`, `image_spotlight_focus`, and `image_stack_focus`.
 
-ChrononTemplate also owns the declarative presentation catalog: `metric_v1`
-(20 presets), `date_v1` (20), and `entity_card_v1` (10). RenderingGen exposes
-these catalog-derived choices through
-`motion.Registry.PresentationMotionIDs(familyID)` directly; RenderingGen does
-not maintain a presentation inventory wrapper. The canonical template IDs `metric_stat_card` and
+ChrononTemplate also owns the declarative presentation catalog (`metric_v1`,
+`metric_didone_v1`, `metric_typewriter_v1`, `date_v1`, `date_didone_v1`,
+`date_typewriter_v1`, `entity_card_v1`). RenderingGen exposes these
+catalog-derived choices through `motion.Registry.PresentationMotionIDs(familyID)`
+directly and does not maintain a presentation inventory wrapper; the current
+per-family counts are emitted by `go run ./cmd/motion-catalog`, not restated
+here. The canonical template IDs `metric_stat_card` and
 `timeline_date_card` are registered as text-layer templates. Select one by
 setting `motion_id` on the semantic overlay item; keep `preset_id` for the
 independent text appearance. For example:
@@ -718,6 +720,16 @@ lifecycle state only (`prepared`/`running`/`completed`/`failed`), not frame
 counts. A daemon render therefore logs elapsed-time heartbeats instead of
 inventing a percentage.
 
+Il segnale di **render duplicato** è parte del contratto IPC, non del testo del
+daemon: il daemon risponde con `status` (o `code`) = `duplicate_completed`,
+anche in un corpo JSON `{"status":"duplicate_completed", ...}`; in una
+richiesta `RENDER_BATCH` il valore è il campo `status` della voce. RenderingGen riusa
+l'artefatto **solo** se ogni output dichiarato — file principale e segmenti —
+esiste e non è vuoto. Il vecchio marker testuale `duplicate completed job_id` è ritirato: non
+autorizza più il reuse, nemmeno con l'artefatto su disco, e produce un errore
+esplicito che nomina lo status richiesto, così una flotta non migrata resta
+visibile. Un corpo JSON è deciso esclusivamente dai suoi campi strutturati.
+
 ### Stato del job nel log (job_state)
 
 Ogni transizione scrive una riga con lo stesso prefisso stabile, sia nel log del
@@ -837,6 +849,25 @@ docker build -f infra/docker/renderinggen-worker.Dockerfile \
 In CI the runtime image is published by Chronon3d's `docker-runtime.yml`, so the
 worker workflow just pins `CHRONON_RUNTIME` to the published tag
 (`ghcr.io/marcuss-ops/chronon3d-runtime:0.1.0`).
+
+### Quality gates
+
+`make verify` is the local gate (gofmt, standalone builds, deadcode, vet and the
+unit suites). Complexity is separate on purpose: `make quality-report` prints
+the current report, while `make complexity-gate` enforces the recorded baseline
+in `renderinggen/quality-baseline.txt`. The gate fails on a NEW function above
+`gocyclo 10` / `gocognit 15`, on a baselined function that gets worse, and on a
+baselined function that improves or disappears without `make
+complexity-baseline` — so the file cannot rot. An exception is a dated,
+reasoned line in `renderinggen/quality-exceptions.tsv` with a ceiling: it
+accepts one metric of one function, never the whole gate. CI runs the same
+script in the `test-renderinggen` job next to vet and deadcode.
+
+Performance uses the same split. `make bench-baseline` records
+`renderinggen/testdata/bench/baseline.txt` with `-benchtime=200ms -benchmem
+-count=10`; `make bench-compare` runs `benchstat` against a fresh run. It is a
+report, not a test: no wall-clock assertion is added to `go test`, and a delta
+below 5% is declared noise.
 
 ## End-to-end (CLI)
 

@@ -238,25 +238,34 @@ func (p *Processor) initializePrepareWorkspace(ws *workspace.Workspace, job *que
 }
 
 func (p *Processor) materializePrepareAssets(ctx context.Context, ws *workspace.Workspace, st *prepareState) error {
+	return p.materializeAssetsWith(ctx, ws, st, p.resolveAssetStreaming)
+}
+
+// materializeAssetsWith is materializePrepareAssets with the resolver supplied,
+// so a test can pin the phase accounting without a real object store. The
+// production entry point above is the only caller that passes
+// resolveAssetStreaming.
+func (p *Processor) materializeAssetsWith(ctx context.Context, ws *workspace.Workspace, st *prepareState, resolve func(context.Context, queue.AssetRef) (workspace.ResolvedAsset, error)) error {
 	resolvedSizes := make(map[string]int64, len(st.assets))
 	var resolvedSizesMu sync.Mutex
-	var totalResolveDur time.Duration
 	wrappedResolve := func(rCtx context.Context, a queue.AssetRef) (workspace.ResolvedAsset, error) {
-		rStart := time.Now()
-		res, rErr := p.resolveAssetStreaming(rCtx, a)
-		rDur := time.Since(rStart)
+		res, rErr := resolve(rCtx, a)
 		if rErr == nil {
 			resolvedSizesMu.Lock()
 			resolvedSizes[a.LogicalPath] = res.SizeBytes
-			totalResolveDur += rDur
 			resolvedSizesMu.Unlock()
 		}
 		return res, rErr
 	}
+	// ONE wall-clock interval, not the sum of the per-asset durations: the I/O
+	// pool resolves up to 12 assets concurrently, so a sum reports a phase
+	// several times longer than it was (and longer than prepare_total, which is
+	// measured the same wall-clock way).
+	resolveStart := time.Now()
 	if err := ws.MaterializePaths(ctx, wrappedResolve, st.assets); err != nil {
 		return err
 	}
-	st.record(metricnames.PrepareAssetResolveStem, time.Now().Add(-totalResolveDur))
+	st.record(metricnames.PrepareAssetResolveStem, resolveStart)
 	for _, a := range st.assets {
 		st.inputBytes += resolvedSizes[a.LogicalPath]
 	}

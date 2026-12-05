@@ -24,6 +24,17 @@ const (
 	JobSchemaVersionV1 = queueclient.JobSchemaVersionV1
 )
 
+// IsKnownJobType re-exports the canonical vocabulary check so the worker's
+// validator can reject an unknown type without importing the queue module's
+// internal model package.
+func IsKnownJobType(jobType string) bool { return queueclient.IsKnownJobType(jobType) }
+
+// DerivedExecutionPolicy re-exports the one durable-policy derivation so the
+// worker does not keep its own empty-to-gpu_preferred fallback.
+func DerivedExecutionPolicy(job queueclient.Job) queueclient.ExecutionPolicy {
+	return queueclient.DerivedExecutionPolicy(job)
+}
+
 const (
 	JobTypeRenderSegment  = queueclient.JobTypeRenderSegment
 	JobTypeRenderPrepare  = queueclient.JobTypeRenderPrepare

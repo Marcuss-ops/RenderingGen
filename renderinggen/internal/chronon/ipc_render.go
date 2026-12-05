@@ -154,6 +154,9 @@ func (c *IPCClient) Render(ctx context.Context, req RenderRequest) error {
 	if err := validateRenderRequest(req); err != nil {
 		return err
 	}
+	if req.VideoSink != "" {
+		return fmt.Errorf("ipc render: video sink %q is CLI-only; use the configured raw-sink snapshot renderer", req.VideoSink)
+	}
 	payload, err := json.Marshal(renderJobPayloadFor(req))
 	if err != nil {
 		return fmt.Errorf("ipc render: marshal payload: %w", err)
@@ -171,17 +174,21 @@ func (c *IPCClient) Render(ctx context.Context, req RenderRequest) error {
 	if err != nil {
 		return err
 	}
+	// A daemon that refuses an identical plan because it ALREADY rendered it
+	// is answering with a success fact, not a failure. The fact is structured
+	// (status/code "duplicate_completed") and is the only accepted form.
+	// Either way the artifact is reused only when every declared output exists:
+	// an empty or missing output must stay a failure.
+	if isDuplicateCompletedRenderReply(status, message) {
+		if !existingRenderArtifacts(req) {
+			return fmt.Errorf("ipc render: daemon reports an already-completed render but the declared outputs are missing or empty: %s", message)
+		}
+		log.Printf("[chronon ipc WARN] render %s was already completed by the daemon; reusing %s", req.JobID, req.OutputPath)
+		return nil
+	}
 	if status != ipcStatusOk {
-		// A daemon that refuses an identical plan because it ALREADY rendered
-		// it is answering with a success fact wrapped in a BadRequest envelope.
-		// Failing here made the caller burn a whole retry on an artifact that
-		// is on disk and certified (2026-12-03: "RENDER_JOB duplicate
-		// completed job_id ... reuse the artifact" aborted a completed render).
-		// Reuse the artifact, and only when its bytes actually exist: an empty
-		// or missing output must stay a failure.
-		if isDuplicateCompletedRenderReply(status, message) && existingRenderArtifact(req.OutputPath) {
-			log.Printf("[chronon ipc WARN] render %s was already completed by the daemon; reusing %s", req.JobID, req.OutputPath)
-			return nil
+		if legacyDuplicateCompletedRenderBody(message) {
+			return fmt.Errorf("ipc render: daemon reports a duplicate render with the retired text marker; it must answer with status %q: %s", renderStatusDuplicateCompleted, message)
 		}
 		return ipcReplyError("render", status, message)
 	}
@@ -218,29 +225,62 @@ type BatchRenderResult struct {
 	Message string
 }
 
-// RenderBatch sends N RENDER_JOB bodies in one RENDER_BATCH frame.
+// Duplicate-completed render replies.
 //
-// Why it is a separate method instead of a loop of Render calls: the daemon
-// keeps the connection, the render domain and the encoder warm for the whole
-// sequence, and the client pays one dial/teardown instead of N. The daemon
-// still serializes execution per socket (m_render_job_mutex) and still gates
-// VRAM through its own admission, so batching does not multiply GPU sessions.
+// A RENDER_JOB may find an identical plan already rendered by the daemon. The
+// daemon does not stream the artifact back, so the reply alone cannot prove the
+// render: it marks the reuse candidate, and existingRenderArtifacts below
+// decides whether this checkout actually holds every requested output.
 //
-// Results are returned whenever the reply parsed, even when the daemon answered
-// with an error status, because the per-job outcomes are the actionable part.
-// The error then names the failed indices. Transport, validation and body-shape
-// failures return no results.
-// duplicateCompletedRenderMarker is the daemon's refusal text when an identical
-// plan already produced the requested artifact. The daemon does not stream the
-// artifact back, so the marker plus the on-disk output is the whole reuse
+// The marker is structured and is the ONLY accepted form: a reply body with
+//
+//	{"status":"duplicate_completed", "job_id":"...", "message":"..."}
+//
+// (a RENDER_BATCH result entry carries the same value in its "status" field).
+// A JSON body is decided by its fields alone: human-readable text inside it is
+// never parsed.
+//
+// The former plain-text marker is retired. A daemon that still emits it fails
+// with an actionable migration error: accepting it would let a stale engine
+// keep authorizing reuse without ever proving it speaks the structured
 // contract.
-const duplicateCompletedRenderMarker = "duplicate completed job_id"
+const renderStatusDuplicateCompleted = "duplicate_completed"
 
-// isDuplicateCompletedRenderReply reports whether a non-ok reply means "this
-// render already exists" rather than "this render failed".
-func isDuplicateCompletedRenderReply(status uint32, message string) bool {
-	return status == ipcStatusBadRequest &&
-		strings.Contains(strings.ToLower(message), duplicateCompletedRenderMarker)
+// legacyDuplicateCompletedRenderMarker is a DIAGNOSTIC, not an accepted
+// signal. It only turns "old daemon" into an actionable error while the
+// runtime fleet moves to renderStatusDuplicateCompleted; it never authorizes a
+// reuse.
+const legacyDuplicateCompletedRenderMarker = "duplicate completed job_id"
+
+// renderReplySignal is the structured subset shared by the RENDER_JOB reply and
+// one RENDER_BATCH result entry. Code is accepted alongside Status so a daemon
+// can carry the machine-readable code separately from the lifecycle status
+// without another wire revision.
+type renderReplySignal struct {
+	Status string `json:"status"`
+	Code   string `json:"code"`
+}
+
+// isDuplicateCompletedRenderReply reports whether a render reply carries the
+// structured duplicate-completed signal. JSON bodies are structured by
+// contract: a duplicate message inside JSON that does not set the status/code
+// is a failure, and a non-JSON body never authorizes reuse.
+func isDuplicateCompletedRenderReply(status uint32, body string) bool {
+	if status != ipcStatusOk && status != ipcStatusBadRequest {
+		return false
+	}
+	var signal renderReplySignal
+	if err := json.Unmarshal([]byte(body), &signal); err != nil {
+		return false
+	}
+	return signal.Status == renderStatusDuplicateCompleted || signal.Code == renderStatusDuplicateCompleted
+}
+
+// legacyDuplicateCompletedRenderBody reports whether a reply still uses the
+// retired text marker. It exists only to produce an actionable error for an
+// engine that has not migrated; it never authorizes a reuse.
+func legacyDuplicateCompletedRenderBody(body string) bool {
+	return strings.Contains(strings.ToLower(body), legacyDuplicateCompletedRenderMarker)
 }
 
 // existingRenderArtifact is the fail-closed half of the reuse decision: only a
@@ -253,6 +293,35 @@ func existingRenderArtifact(path string) bool {
 	return err == nil && info.Size() > 0
 }
 
+// existingRenderArtifacts requires EVERY output the request names, including
+// each segment. The single-output check used to accept a batch entry whose
+// merged file existed while a segment was missing: the daemon's duplicate
+// marker proves it finished a render, not that this checkout still holds every
+// output the downstream mux is about to read.
+func existingRenderArtifacts(req RenderRequest) bool {
+	if !existingRenderArtifact(req.OutputPath) {
+		return false
+	}
+	for _, seg := range req.OutputSegments {
+		if !existingRenderArtifact(seg.OutputPath) {
+			return false
+		}
+	}
+	return true
+}
+
+// RenderBatch sends N RENDER_JOB bodies in one RENDER_BATCH frame.
+//
+// Why it is a separate method instead of a loop of Render calls: the daemon
+// keeps the connection, the render domain and the encoder warm for the whole
+// sequence, and the client pays one dial/teardown instead of N. The daemon
+// still serializes execution per socket (m_render_job_mutex) and still gates
+// VRAM through its own admission, so batching does not multiply GPU sessions.
+//
+// Results are returned whenever the reply parsed, even when the daemon answered
+// with an error status, because the per-job outcomes are the actionable part.
+// The error then names the failed indices. Transport, validation and body-shape
+// failures return no results.
 func (c *IPCClient) RenderBatch(ctx context.Context, requests []RenderRequest) ([]BatchRenderResult, error) {
 	if len(requests) == 0 {
 		return nil, fmt.Errorf("ipc render batch: at least one request is required")
@@ -312,11 +381,18 @@ func (c *IPCClient) RenderBatch(ctx context.Context, requests []RenderRequest) (
 			Index: entry.Index, Status: entry.Status, Message: entry.Message,
 		})
 		if entry.Status != "ok" {
-			// Same reuse contract as the single-job path: a duplicate-completed
-			// entry whose artifact exists is a success, not a batch failure.
-			if entry.Index >= 0 && entry.Index < len(requests) &&
-				strings.Contains(strings.ToLower(entry.Message), duplicateCompletedRenderMarker) &&
-				existingRenderArtifact(requests[entry.Index].OutputPath) {
+			// Same reuse contract as the single-job path: the structured
+			// duplicate signal is a success only when every declared output is
+			// present and non-empty.
+			if entry.Status == renderStatusDuplicateCompleted && entry.Index >= 0 && entry.Index < len(requests) {
+				if existingRenderArtifacts(requests[entry.Index]) {
+					continue
+				}
+				failures = append(failures, fmt.Sprintf("#%d: daemon reports an already-completed render but the declared outputs are missing or empty: %s", entry.Index, entry.Message))
+				continue
+			}
+			if legacyDuplicateCompletedRenderBody(entry.Message) {
+				failures = append(failures, fmt.Sprintf("#%d: daemon reports a duplicate render with the retired text marker; it must answer with status %q: %s", entry.Index, renderStatusDuplicateCompleted, entry.Message))
 				continue
 			}
 			failures = append(failures, fmt.Sprintf("#%d: %s", entry.Index, entry.Message))

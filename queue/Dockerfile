@@ -1,6 +1,8 @@
 # Central pull-based job queue service.
 FROM golang:1.25 AS builder
 WORKDIR /src
+# Shared content-address grammar, resolved through the local replace in go.mod.
+COPY contentaddress /contentaddress
 COPY queue/go.mod ./
 RUN go mod download
 COPY queue/ ./

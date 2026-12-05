@@ -26,6 +26,30 @@ func TestDeriveExecutionPolicy(t *testing.T) {
 	}
 }
 
+// TestDerivedExecutionPolicy pins the one derivation both the queue model and
+// the worker use for a claimed job: the durable value wins, and an empty value
+// falls back to the legacy RequireGPU interpretation instead of a local
+// default.
+func TestDerivedExecutionPolicy(t *testing.T) {
+	cases := []struct {
+		name string
+		job  Job
+		want ExecutionPolicy
+	}{
+		{name: "empty with omitted require_gpu", job: Job{}, want: ExecutionPolicyGPUPreferred},
+		{name: "empty with require_gpu true", job: Job{RequireGPU: boolPtr(true)}, want: ExecutionPolicyGPUOnly},
+		{name: "empty with require_gpu false", job: Job{RequireGPU: boolPtr(false)}, want: ExecutionPolicyCPUOnly},
+		{name: "explicit durable value wins", job: Job{RequireGPU: boolPtr(true), ExecutionPolicy: ExecutionPolicyCPUOnly}, want: ExecutionPolicyCPUOnly},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := DerivedExecutionPolicy(tc.job); got != tc.want {
+				t.Fatalf("DerivedExecutionPolicy(%+v) = %q, want %q", tc.job, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestResolveExecutionPolicyRejectsContradiction certifies the fail-closed
 // ingress rule: when a body carries both spellings and they disagree, the
 // queue refuses it instead of picking a winner. A caller that meant GPU-only

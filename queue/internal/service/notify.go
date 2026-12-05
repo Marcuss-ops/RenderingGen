@@ -1,6 +1,9 @@
 package service
 
-import "sync"
+import (
+	"container/list"
+	"sync"
+)
 
 // Notifier is the SINGLE wake-up signal for long-poll claims (U2).
 //
@@ -33,15 +36,22 @@ import "sync"
 // times or call Broadcast when n exceeds the parked-waiter count.
 // TestWaitAndClaimConcurrentSubmitWakeDeliversOnce pins the resulting "N
 // waiters, M submits, exactly M claims" invariant.
+//
+// Structure: the doubly-linked list OWNS the queue order, and present is its
+// index (one element per parked channel) so Forget is O(1). There is no second
+// set to keep in sync: a channel is parked iff it has an index entry, and both
+// are updated in the same critical section. The previous shape kept a slice
+// plus a map and scanned BOTH on every Forget, which made N parked waiters
+// re-polling cost O(N²) under the same mutex Notify takes.
 type Notifier struct {
 	mu      sync.Mutex
-	queue   []chan struct{}
-	present map[chan struct{}]struct{}
+	queue   list.List                         // FIFO of parked channels; Value is a chan struct{}
+	present map[<-chan struct{}]*list.Element // index of the same waiters, for O(1) Forget
 }
 
 // NewNotifier creates a ready notifier.
 func NewNotifier() *Notifier {
-	return &Notifier{present: make(map[chan struct{}]struct{})}
+	return &Notifier{present: make(map[<-chan struct{}]*list.Element)}
 }
 
 // Notify wakes a single waiter (FIFO: longest-parked first) and is a no-op
@@ -51,16 +61,14 @@ func NewNotifier() *Notifier {
 func (n *Notifier) Notify() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for len(n.queue) > 0 {
-		ch := n.queue[0]
-		n.queue = n.queue[1:]
-		if _, ok := n.present[ch]; !ok {
-			continue // already abandoned via Forget; skip stale entry
-		}
-		delete(n.present, ch)
-		close(ch)
+	front := n.queue.Front()
+	if front == nil {
 		return
 	}
+	ch := front.Value.(chan struct{})
+	n.queue.Remove(front)
+	delete(n.present, ch)
+	close(ch)
 }
 
 // Broadcast wakes every current waiter. It is the timeout/multi-job fallback
@@ -70,14 +78,12 @@ func (n *Notifier) Notify() {
 func (n *Notifier) Broadcast() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for _, ch := range n.queue {
-		if _, ok := n.present[ch]; !ok {
-			continue
-		}
+	for front := n.queue.Front(); front != nil; front = n.queue.Front() {
+		ch := front.Value.(chan struct{})
+		n.queue.Remove(front)
 		delete(n.present, ch)
 		close(ch)
 	}
-	n.queue = nil
 }
 
 // Done parks the caller in the FIFO waiter queue and returns its private wake
@@ -89,31 +95,22 @@ func (n *Notifier) Done() <-chan struct{} {
 	defer n.mu.Unlock()
 	ch := make(chan struct{})
 	if n.present == nil {
-		n.present = make(map[chan struct{}]struct{})
+		n.present = make(map[<-chan struct{}]*list.Element)
 	}
-	n.queue = append(n.queue, ch)
-	n.present[ch] = struct{}{}
+	n.present[ch] = n.queue.PushBack(ch)
 	return ch
 }
 
 // Forget removes ch from the waiter queue when it was never woken (deadline
-// or cancellation). It is a no-op for already-woken channels.
+// or cancellation). It is a no-op for already-woken channels, and it costs one
+// map lookup plus one list unlink instead of a scan of every parked waiter.
 func (n *Notifier) Forget(ch <-chan struct{}) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for i, q := range n.queue {
-		if (<-chan struct{})(q) == ch {
-			n.queue = append(n.queue[:i], n.queue[i+1:]...)
-			break
-		}
+	element, ok := n.present[ch]
+	if !ok {
+		return
 	}
-	// present is keyed by bidirectional channels; linear scan is avoided by
-	// tracking only queue membership above, but also drop the map entry when
-	// the channel identity matches.
-	for k := range n.present {
-		if (<-chan struct{})(k) == ch {
-			delete(n.present, k)
-			break
-		}
-	}
+	n.queue.Remove(element)
+	delete(n.present, ch)
 }

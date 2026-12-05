@@ -40,6 +40,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Marcuss-ops/RenderingGen/contentaddress"
 )
 
 // ErrNotFound is returned when an object does not exist.
@@ -57,8 +59,9 @@ var ErrInvalidContentAddress = errors.New("invalid content address")
 var ErrContentAddressMismatch = errors.New("content does not match its content address")
 
 // SHA256HexLen is the length of a canonical SHA-256 content address: the full
-// digest, hex encoded, lowercase.
-const SHA256HexLen = 64
+// digest, hex encoded, lowercase. It is an alias of the shared grammar so the
+// queue exporter and this store cannot disagree about the length.
+const SHA256HexLen = contentaddress.SHA256HexLen
 
 // ContentAddressProtocol is the versioned identity of the addressing contract
 // this store implements. It is published on /health so a probe (or a person)
@@ -115,21 +118,11 @@ func New(dir string) *Store {
 	return &Store{dir: dir}
 }
 
-// CanonicalContentAddress reports whether key is a canonical content address:
-// exactly 64 lowercase hex characters. Uppercase hex and prefixed/suffixed
-// spellings are rejected rather than normalised, so that one digest has
-// exactly one on-disk address.
+// CanonicalContentAddress reports whether key is a canonical content address.
+// The grammar itself lives in the shared contentaddress package: the queue
+// ledger exporter and this store must accept exactly the same spellings.
 func CanonicalContentAddress(key string) bool {
-	if len(key) != SHA256HexLen {
-		return false
-	}
-	for i := 0; i < len(key); i++ {
-		c := key[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
+	return contentaddress.IsCanonical(key)
 }
 
 // Put writes object data for key. The data must hash to key; see PutReader.

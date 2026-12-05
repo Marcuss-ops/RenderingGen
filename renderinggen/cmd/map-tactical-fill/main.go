@@ -80,7 +80,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if *render != "" {
-		if err := renderPlan(planPath, *render, *chronon, *assetsRoot, stderr); err != nil {
+		if err := cli.RenderPlan(planPath, *render, *chronon, *assetsRoot, stderr); err != nil {
 			fmt.Fprintf(stderr, "map-tactical-fill: %v\n", err)
 			return 1
 		}
@@ -119,37 +119,6 @@ func pointCount(sample tacticalfill.Sample) int {
 		total += len(region.Points)
 	}
 	return total
-}
-
-func renderPlan(planPath, renderPath, chrononBinary, assetsRoot string, stderr io.Writer) error {
-	binary := cli.ResolveChronon(chrononBinary)
-	if binary == "" {
-		return fmt.Errorf("chronon3d_cli not found; pass -chronon or set CHRONON_BIN")
-	}
-	root := cli.ResolveAssetsRoot(assetsRoot)
-	if root == "" {
-		return fmt.Errorf("ChrononTemplate root not found; pass -assets-root or set CHRONON_TEMPLATE_ROOT")
-	}
-	if dir := filepath.Dir(renderPath); dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("create render directory: %w", err)
-		}
-	}
-	command := exec.Command(binary, "render-plan",
-		"--input", planPath,
-		"--output", renderPath,
-		"--assets-root", root,
-		"--backend", "vulkan",
-		"--rate-control", "crf",
-		"--crf", "14",
-		"--encode-preset", "slow",
-	)
-	command.Stdout = stderr
-	command.Stderr = stderr
-	if err := command.Run(); err != nil {
-		return fmt.Errorf("render failed: %w", err)
-	}
-	return nil
 }
 
 // resolveEmitter owns the command-level build-tree discovery. The tacticalfill

@@ -329,12 +329,20 @@ func main() {
 		if err != nil {
 			log.Fatalf("objectstore gc: read referenced keys: %v", err)
 		}
+		// The one-shot collector shares the pinned contract with the
+		// automatic sweep. Without this set a `-gc -delete` would remove a
+		// shared asset (the canonical fonts) that no ledger row names.
+		pinned, err := loadPinnedKeys()
+		if err != nil {
+			log.Fatalf("objectstore gc: %v", err)
+		}
 		modTime, err := store.ReferenceModTime(*referencedKeys)
 		if err != nil {
 			log.Fatalf("objectstore gc: stat referenced keys: %v", err)
 		}
 		report, err := st.CollectGarbage(store.GCOptions{
 			Referenced:        referenced,
+			Pinned:            pinned,
 			Delete:            *gcDelete,
 			MinAge:            *gcMinAge,
 			ReferencedModTime: modTime,
@@ -350,8 +358,8 @@ func main() {
 		if referenceAge < 0 {
 			referenceAge = 0
 		}
-		log.Printf("gc scan: data-dir=%s mode=%s referenced=%d referenced-age=%s referenced-max-age=%s scanned=%d kept-young=%d orphans=%d orphan-bytes=%d staging=%d deleted=%d deleted-bytes=%d",
-			*dataDir, gcMode(*gcDelete), len(referenced), referenceAge.Round(time.Second), freshness, report.Scanned, report.KeptYoung,
+		log.Printf("gc scan: data-dir=%s mode=%s referenced=%d pinned=%d referenced-age=%s referenced-max-age=%s scanned=%d kept-pinned=%d kept-young=%d orphans=%d orphan-bytes=%d staging=%d deleted=%d deleted-bytes=%d",
+			*dataDir, gcMode(*gcDelete), len(referenced), len(pinned), referenceAge.Round(time.Second), freshness, report.Scanned, report.KeptPinned, report.KeptYoung,
 			len(report.Orphans), report.OrphanBytes, len(report.Staging), report.Deleted, report.DeletedSize)
 		for _, orphan := range report.Orphans {
 			log.Printf("GC ORPHAN key=%s path=%s bytes=%d modified=%s reason=%s",

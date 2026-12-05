@@ -66,6 +66,11 @@ jobs:
           echo "ffmpeg/ffprobe, golden fixtures and geographic catalog present"
       - run: go build ./...
       - run: go vet ./...
+      # Complexity ratchet: quality-report measures the hotspots, this fails on
+      # a NEW violation, a WORSE one, or a baselined function that improved or
+      # disappeared without an explicit baseline refresh. Python 3 is part of
+      # the runner image; the script pins both Go tool versions.
+      - run: python3 ../scripts/complexity_gate.py
       # go vet cannot see an exported function that nobody calls, and internal/
       # overlay carries hundreds of exports. -test includes test binaries, so a
       # symbol kept alive only by a test is not reported: this fails on code

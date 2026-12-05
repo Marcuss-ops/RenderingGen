@@ -33,11 +33,11 @@ func newMemCacheWithObjectCap(max, maxObject int64) *memCache {
 }
 
 // Get returns a COPY of the cached entry. Handing out the cache's own slice
-// made "read-only" a comment Go cannot enforce: one caller writing to the
-// returned buffer silently changed what every later caller saw, and a writer
-// racing a reader was a data race inside the cache itself. The copy is bounded
-// by the L1 per-object cap (8 MiB by default), so the ownership contract is
-// enforced without giving up the cache's bounded-memory guarantee.
+// to a caller that expects ownership made "read-only" a comment Go cannot
+// enforce: one caller writing to the returned buffer silently changed what
+// every later caller saw. This method is the defensive accessor; GetShared is
+// the internal accessor for Client.Get, whose documented contract forbids
+// mutation.
 func (m *memCache) Get(key string) ([]byte, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -46,6 +46,18 @@ func (m *memCache) Get(key string) ([]byte, bool) {
 		return nil, false
 	}
 	return append([]byte(nil), data...), true
+}
+
+// GetShared returns the cache's own slice without copying. The bytes are
+// immutable after Put (Put owns a copy of its input and never mutates an entry),
+// so the slice stays valid even if the entry is later evicted. Only callers
+// that honor the read-only contract may use it: Client.Get does, and exposes
+// that contract to its own callers.
+func (m *memCache) GetShared(key string) ([]byte, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, ok := m.items[key]
+	return data, ok
 }
 
 func (m *memCache) Put(key string, data []byte) {

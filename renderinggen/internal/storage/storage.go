@@ -8,6 +8,8 @@
 //
 //	Get/Put        byte API: L1 first, then L2, then L3. Used by the small
 //	               plan/intent uploads and by backends without streaming.
+//	               Get returns an immutable SHARED slice: callers must not
+//	               mutate it; copy first if ownership is needed.
 //	LocalPath      streaming API used by asset materialization: L2 (a path,
 //	               zero-copy into the workspace), then L1 if the L2 file was
 //	               evicted, then a streaming L3 fetch installed into L2.
@@ -111,8 +113,17 @@ func New(backend Backend, opts Options) *Client {
 	}
 }
 
+// Get returns the bytes for hash as an immutable, shared view. The caller MUST
+// NOT modify the returned slice: it may be the cache's own backing array, and
+// concurrent readers share it. A caller that needs to mutate the bytes must
+// copy them first. The slice may be retained safely; eviction never frees it
+// while a caller still holds it.
+//
+// The shared view is what removes the per-waiter copy on the fan-out path: the
+// bytes are content-addressed and immutable, so copying them for every reader
+// only moved 64 KiB per call through the allocator.
 func (c *Client) Get(ctx context.Context, hash string) ([]byte, error) {
-	if data, ok := c.l1.Get(hash); ok {
+	if data, ok := c.l1.GetShared(hash); ok {
 		c.l1Hits.Add(1)
 		return data, nil
 	}
@@ -128,7 +139,7 @@ func (c *Client) Get(ctx context.Context, hash string) ([]byte, error) {
 			if call.err != nil {
 				return nil, call.err
 			}
-			return append([]byte(nil), call.data...), nil
+			return call.data, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
@@ -292,15 +303,16 @@ func (c *Client) startFetch(hash string) (*fetchCall, bool) {
 }
 
 func (c *Client) finishFetch(hash string, call *fetchCall, data []byte, err error) {
-	// Own the follower copy OUTSIDE the critical section: the copy cost is
-	// proportional to the object size, and holding inflightMu across it made
-	// every other hash's startFetch wait for the largest object in flight.
-	var stored []byte
-	if err == nil {
-		stored = append([]byte(nil), data...)
+	// Adopt the leader's verified bytes instead of copying them for the
+	// followers. Get's read-only contract covers this shared slice; the leader
+	// receives the same backing array, so a caller that violates the contract
+	// can still corrupt it. That is why the contract is stated on Get and the
+	// L1 defensive accessor remains available for ownership-taking callers.
+	if err != nil {
+		data = nil
 	}
 	c.inflightMu.Lock()
-	call.data = stored
+	call.data = data
 	call.err = err
 	delete(c.inflight, hash)
 	close(call.done)
@@ -422,7 +434,7 @@ func (c *Client) LocalPath(ctx context.Context, hash string) (string, int64, err
 	// trip, and it makes the L1 hit counter describe the materialize path
 	// too. This runs only after a confirmed L2 miss: the common case (L2 hit)
 	// pays nothing.
-	if data, ok := c.l1.Get(hash); ok {
+	if data, ok := c.l1.GetShared(hash); ok {
 		c.l1Hits.Add(1)
 		path, size, err := c.l2.PutBytes(hash, data)
 		if err == nil {

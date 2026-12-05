@@ -45,6 +45,49 @@ func TestSerializedLaneIdleTimingIsLocalAndAfterAdmission(t *testing.T) {
 	<-first.lane
 }
 
+func TestSerializedRenderersCanShareOneAdmissionLane(t *testing.T) {
+	release := make(chan struct{})
+	var inflight, peak atomic.Int64
+	inner := RendererFunc(func(context.Context, RenderRequest) error {
+		current := inflight.Add(1)
+		for {
+			old := peak.Load()
+			if current <= old || peak.CompareAndSwap(old, current) {
+				break
+			}
+		}
+		<-release
+		inflight.Add(-1)
+		return nil
+	})
+	lane := make(chan struct{}, 1)
+	first := LimitConcurrencyWithLane(inner, lane)
+	second := LimitConcurrencyWithLane(inner, lane)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); _ = first.Render(context.Background(), RenderRequest{}) }()
+	go func() { defer wg.Done(); _ = second.Render(context.Background(), RenderRequest{}) }()
+	deadline := time.Now().Add(time.Second)
+	for inflight.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if got := inflight.Load(); got != 1 {
+		close(release)
+		wg.Wait()
+		t.Fatalf("shared GPU lane admitted %d simultaneous renders, want one", got)
+	}
+	close(release)
+	wg.Wait()
+	if got := peak.Load(); got != 1 {
+		t.Fatalf("peak shared renderer concurrency=%d, want 1", got)
+	}
+}
+
+type RendererFunc func(context.Context, RenderRequest) error
+
+func (f RendererFunc) Render(ctx context.Context, req RenderRequest) error { return f(ctx, req) }
+
 // TestSpreadAcrossLanesRoundRobinsInOrder pins the distribution: consecutive
 // renders rotate over the lanes, so N sockets each receive ~1/N of the work
 // instead of all of it landing on the first socket.

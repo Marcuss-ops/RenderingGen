@@ -86,6 +86,18 @@ Request (only `id`, `schema`, `version`, `render_plan` and `assets` are used):
   or unverifiable request. Producers must fail closed; a GET after the conflict
   cannot turn it into a replay.
 
+#### Replay idempotente e render duplicato
+
+Un replay identico non produce un secondo render: se il piano è già stato
+renderizzato dal daemon, il worker riceve il segnale IPC strutturato
+`duplicate_completed` e riusa l'artefatto **solo** quando ogni output
+dichiarato (file principale e segmenti) esiste e non è vuoto. Il segnale non è
+testo del daemon: un corpo JSON è deciso dai campi `status`/`code`, mentre il
+vecchio marker testuale è ritirato e produce un errore esplicito se un daemon
+non aggiornato lo emette. Per PipelineGen il contratto osservabile non cambia: il job
+completato espone lo stesso artefatto certificato, e un render già completato
+non può diventare un fallimento né un output parziale un successo.
+
 #### `POST /jobs/batch`
 
 Submits an assembly anchor and its complete ordered chunk family in one

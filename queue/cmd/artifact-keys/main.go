@@ -23,6 +23,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/Marcuss-ops/RenderingGen/contentaddress"
 	"github.com/Marcuss-ops/RenderingGen/queue/internal/migrate"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -36,12 +37,19 @@ type ExportStats struct {
 	SkippedNonCanonical int
 }
 
+// defaultScope is the reference set the CLI exports when -scope is omitted.
+// The wide set is the only safe default: the object store is shared by the
+// render pipeline, the media catalog and the localized-render reuse cache, so
+// a narrow export would let the retention sweeper delete an object another
+// table still owns. The narrow set remains available for diagnostics only.
+const defaultScope = "ledger"
+
 func main() {
 	dbURL := flag.String("db-url", "", "PostgreSQL DSN (defaults to $DATABASE_URL)")
 	out := flag.String("out", "-", "output file, or - for stdout")
 	applyMigrations := flag.Bool("migrate", false, "apply pending migrations before exporting")
-	scope := flag.String("scope", "renderinggen",
-		"which addresses to export: renderinggen (render_artifacts only) or ledger (every ledger table that can name a stored object)")
+	scope := flag.String("scope", defaultScope,
+		"which addresses to export: ledger (every ledger table that can name a stored object) or renderinggen (render_artifacts only; diagnostic, never use for retention)")
 	timeout := flag.Duration("timeout", 2*time.Minute, "export timeout")
 	flag.Parse()
 
@@ -70,13 +78,13 @@ func main() {
 		}
 	}
 
-	exporter := exportReferencedKeys
+	exporter := exportLedgerReferences
 	switch strings.ToLower(strings.TrimSpace(*scope)) {
-	case "", "renderinggen":
-	case "ledger":
-		exporter = exportLedgerReferences
+	case "", "ledger":
+	case "renderinggen":
+		exporter = exportReferencedKeys
 	default:
-		log.Fatalf("artifact-keys: unknown -scope %q (want renderinggen or ledger)", *scope)
+		log.Fatalf("artifact-keys: unknown -scope %q (want ledger or renderinggen)", *scope)
 	}
 
 	var stats ExportStats
@@ -166,55 +174,66 @@ func copyFileSynced(source, dest string) error {
 	return errors.Join(copyErr, syncErr, closeErr)
 }
 
-// exportReferencedKeys writes one canonical content address per line. Both the
-// artifact address and the raw-timing-sidecar address are part of the ledger:
-// a GC that only protected the clip would delete the sidecar it points at.
-// renderArtifactReferenceQuery is the narrow reference set: only the render
-// artifacts the queue published. It is the historical contract of this command.
-const renderArtifactReferenceQuery = `
-		SELECT storage_key FROM render_artifacts
-		 WHERE storage_key IS NOT NULL AND btrim(storage_key) <> ''
-		UNION
-		SELECT chronon_timing_storage_key FROM render_artifacts
-		 WHERE chronon_timing_storage_key IS NOT NULL AND btrim(chronon_timing_storage_key) <> ''
-		ORDER BY 1`
+// referenceColumn is one ledger column that can name a stored object. The list
+// below is the single declaration of the reference set; the SQL is a
+// projection of it. Queue-owned columns are checked against the embedded
+// migrations by TestReferenceColumnsMatchMigrations; the PipelineGen-owned
+// columns are an explicit cross-service contract (that schema is not embedded
+// here), not a second copy of a queue fact.
+type referenceColumn struct {
+	Table  string
+	Column string
+	Owner  string
+}
 
-// ledgerReferenceQuery is the wide reference set: every ledger column that can
-// name a stored object. The object store is shared by the render pipeline, the
-// media catalog and the localized-render reuse cache, so a reference set that
-// only read render_artifacts would let the retention sweeper delete an entity
-// image, a source asset or a reuse record that another table still owns
+// renderArtifactReferenceColumns is the narrow, diagnostic view: only the
+// render artifacts the queue published. It is not the retention contract.
+var renderArtifactReferenceColumns = []referenceColumn{
+	{Table: "render_artifacts", Column: "storage_key", Owner: "queue"},
+	{Table: "render_artifacts", Column: "chronon_timing_storage_key", Owner: "queue"},
+}
+
+// ledgerReferenceColumns is the wide reference set: every ledger column that
+// can name a stored object. The object store is shared by the render pipeline,
+// the media catalog and the localized-render reuse cache, so a reference set
+// that only read render_artifacts would let the retention sweeper delete an
+// entity image, a source asset or a reuse record that another table still owns
 // (measured 2026-12-05: 593 of 3158 stored objects were covered by the narrow
 // set, 836 by this one). Over-inclusion only keeps bytes longer; it never
 // deletes a referenced object.
-const ledgerReferenceQuery = `
-		SELECT storage_key FROM render_artifacts
-		 WHERE storage_key IS NOT NULL AND btrim(storage_key) <> ''
-		UNION SELECT chronon_timing_storage_key FROM render_artifacts
-		 WHERE chronon_timing_storage_key IS NOT NULL AND btrim(chronon_timing_storage_key) <> ''
-		UNION SELECT sha256 FROM render_artifacts
-		 WHERE sha256 IS NOT NULL AND btrim(sha256) <> ''
-		UNION SELECT storage_key FROM clip_render_cache
-		 WHERE storage_key IS NOT NULL AND btrim(storage_key) <> ''
-		UNION SELECT storage_key FROM localized_render_reuse
-		 WHERE storage_key IS NOT NULL AND btrim(storage_key) <> ''
-		UNION SELECT content_sha256 FROM media_assets
-		 WHERE content_sha256 IS NOT NULL AND btrim(content_sha256) <> ''
-		UNION SELECT binary_sha256 FROM media_assets
-		 WHERE binary_sha256 IS NOT NULL AND btrim(binary_sha256) <> ''
-		UNION SELECT content_sha256 FROM media_asset_sources
-		 WHERE content_sha256 IS NOT NULL AND btrim(content_sha256) <> ''
-		UNION SELECT content_sha256 FROM asset_versions
-		 WHERE content_sha256 IS NOT NULL AND btrim(content_sha256) <> ''
-		UNION SELECT content_sha256 FROM asset_locations
-		 WHERE content_sha256 IS NOT NULL AND btrim(content_sha256) <> ''
-		UNION SELECT after_hash FROM registry_events
-		 WHERE after_hash IS NOT NULL AND btrim(after_hash) <> ''
-		UNION SELECT text_hash FROM asset_text_tracks
-		 WHERE text_hash IS NOT NULL AND btrim(text_hash) <> ''
-		UNION SELECT source_text_hash FROM asset_text_tracks
-		 WHERE source_text_hash IS NOT NULL AND btrim(source_text_hash) <> ''
-		ORDER BY 1`
+var ledgerReferenceColumns = []referenceColumn{
+	{Table: "render_artifacts", Column: "storage_key", Owner: "queue"},
+	{Table: "render_artifacts", Column: "chronon_timing_storage_key", Owner: "queue"},
+	{Table: "render_artifacts", Column: "chronon_timing_sha256", Owner: "queue"},
+	{Table: "render_artifacts", Column: "sha256", Owner: "queue"},
+	{Table: "clip_render_cache", Column: "storage_key", Owner: "pipelinegen"},
+	{Table: "localized_render_reuse", Column: "storage_key", Owner: "pipelinegen"},
+	{Table: "media_assets", Column: "content_sha256", Owner: "pipelinegen"},
+	{Table: "media_assets", Column: "binary_sha256", Owner: "pipelinegen"},
+	{Table: "media_asset_sources", Column: "content_sha256", Owner: "pipelinegen"},
+	{Table: "asset_versions", Column: "content_sha256", Owner: "pipelinegen"},
+	{Table: "asset_locations", Column: "content_sha256", Owner: "pipelinegen"},
+	{Table: "registry_events", Column: "after_hash", Owner: "pipelinegen"},
+	{Table: "asset_text_tracks", Column: "text_hash", Owner: "pipelinegen"},
+	{Table: "asset_text_tracks", Column: "source_text_hash", Owner: "pipelinegen"},
+}
+
+// buildReferenceQuery projects the column list onto one ordered UNION. The
+// table and column names are package constants, never user input.
+func buildReferenceQuery(columns []referenceColumn) string {
+	var b strings.Builder
+	for i, c := range columns {
+		if i > 0 {
+			b.WriteString("\n\t\tUNION")
+		}
+		fmt.Fprintf(&b, "\n\t\tSELECT %s FROM %s\n\t\t WHERE %s IS NOT NULL AND btrim(%s) <> ''", c.Column, c.Table, c.Column, c.Column)
+	}
+	b.WriteString("\n\t\tORDER BY 1")
+	return b.String()
+}
+
+var renderArtifactReferenceQuery = buildReferenceQuery(renderArtifactReferenceColumns)
+var ledgerReferenceQuery = buildReferenceQuery(ledgerReferenceColumns)
 
 func exportReferencedKeys(ctx context.Context, db *sql.DB, out io.Writer) (ExportStats, error) {
 	return exportKeys(ctx, db, renderArtifactReferenceQuery,
@@ -267,14 +286,5 @@ func exportKeys(ctx context.Context, db *sql.DB, query, header string, out io.Wr
 }
 
 func isContentAddress(value string) bool {
-	if len(value) != 64 {
-		return false
-	}
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
+	return contentaddress.IsCanonical(value)
 }

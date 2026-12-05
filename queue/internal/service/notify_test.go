@@ -75,6 +75,45 @@ func TestWaitAndClaimTimesOutWithoutWork(t *testing.T) {
 	}
 }
 
+// TestNotifierForgetPreservesFIFOOrder pins the list shape: forgetting a
+// waiter must not reorder the queue, and Notify must still wake exactly one
+// live waiter (the longest parked), never a forgotten one.
+func TestNotifierForgetPreservesFIFOOrder(t *testing.T) {
+	n := NewNotifier()
+	first := n.Done()
+	second := n.Done()
+	third := n.Done()
+	n.Forget(first)
+
+	n.Notify()
+	select {
+	case <-second:
+	default:
+		t.Fatal("Notify did not wake the longest-parked live waiter")
+	}
+	select {
+	case <-third:
+		t.Fatal("Notify woke more than one waiter")
+	default:
+	}
+
+	n.Notify()
+	select {
+	case <-third:
+	default:
+		t.Fatal("the second Notify did not wake the remaining waiter")
+	}
+	if got := n.queue.Len(); got != 0 {
+		t.Fatalf("%d parked waiter(s) left after both wakes", got)
+	}
+
+	// Forgetting an already-woken (or never-parked) channel is a no-op.
+	n.Forget(second)
+	if got := n.queue.Len(); got != 0 {
+		t.Fatalf("Forget of a woken channel re-created state: %d parked", got)
+	}
+}
+
 func TestWaitAndClaimConcurrentSubmitWakeDeliversOnce(t *testing.T) {
 	svc := New(memory.New(30*time.Second, 3))
 	var (

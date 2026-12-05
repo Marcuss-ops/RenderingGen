@@ -38,6 +38,29 @@ func eventVocabulary() map[string]bool {
 	return known
 }
 
+// ipcTransportFrames are the daemon socket commands, not ledger events. They
+// share the RENDER_ prefix with the event vocabulary (`RENDER_JOB`,
+// `RENDER_BATCH`; renderinggen/internal/chronon/ipc.go mirrors the header's
+// command enum), so prose that documents the warm-daemon transport would trip
+// the vocabulary gate below even though no writer ever appends them to
+// render_events.
+//
+// The list is explicit and deliberately narrow. TestIPCFrameExemptionNamesNoLiveEvent
+// fails if one of these names ever becomes a live event, so the exemption
+// cannot silently widen into a hole that hides a genuinely retired event.
+func ipcTransportFrames() map[string]bool {
+	return map[string]bool{
+		"RENDER_JOB":   true, // one render request over the daemon socket
+		"RENDER_BATCH": true, // N RENDER_JOB bodies in one CHN3 frame
+	}
+}
+
+// vocabularyAccepts reports whether a prose carrier may name token: every live
+// ledger event, plus the IPC transport frames documented above.
+func vocabularyAccepts(token string, events map[string]bool) bool {
+	return events[token] || ipcTransportFrames()[token]
+}
+
 // TestEventAliasesMatchWireVocabulary pins the storage layer's aliases to the
 // canonical wire constants, so a local re-declaration can never drift.
 func TestEventAliasesMatchWireVocabulary(t *testing.T) {
@@ -75,8 +98,8 @@ func TestMigrationCommentNamesLiveEvents(t *testing.T) {
 	known := eventVocabulary()
 	token := regexp.MustCompile(`\b(?:JOB|LEASE|RENDER|ATTEMPT)_[A-Z_]+\b`)
 	for _, match := range token.FindAllString(string(raw), -1) {
-		if !known[match] {
-			t.Errorf("%s advertises event %q, which no writer produces (vocabulary: %v)", filepath.Base(path), match, sortedEvents(known))
+		if !vocabularyAccepts(match, known) {
+			t.Errorf("%s advertises %q, which is neither a live event nor a known IPC transport frame (vocabulary: %v)", filepath.Base(path), match, sortedEvents(known))
 		}
 	}
 }
@@ -93,6 +116,9 @@ func TestEndToEndScriptsUseLiveEvents(t *testing.T) {
 		t.Fatalf("read %s: %v", script, err)
 	}
 	known := eventVocabulary()
+	// Unlike the prose carriers, the SQL assertions stay strict: `event_type =
+	// 'RENDER_JOB'` is an executable claim about a ledger row, not documentation
+	// of the transport, so it must never be excused by the IPC frame list.
 	literal := regexp.MustCompile(`event_type\s*=\s*'([A-Z_]+)'`)
 	matches := literal.FindAllStringSubmatch(string(raw), -1)
 	if len(matches) == 0 {
@@ -110,6 +136,40 @@ func TestEndToEndScriptsUseLiveEvents(t *testing.T) {
 	for _, want := range []string{client.EventJobCreated, client.EventJobClaimed, client.EventJobCompleted} {
 		if !seen[want] {
 			t.Errorf("%s no longer asserts %s; the golden canary must certify the created/claimed/completed chain", filepath.Base(script), want)
+		}
+	}
+}
+
+// TestIPCFrameExemptionNamesNoLiveEvent keeps the prose exemption honest: a
+// frame name may never also be a ledger event (otherwise naming it is genuine
+// ledger documentation and the entry must go), and the set may not be empty
+// (an empty set would make the exemption vacuous while pretending to exist).
+func TestIPCFrameExemptionNamesNoLiveEvent(t *testing.T) {
+	frames := ipcTransportFrames()
+	if len(frames) == 0 {
+		t.Fatal("ipcTransportFrames() is empty; the prose exemption would be vacuous")
+	}
+	known := eventVocabulary()
+	for frame := range frames {
+		if known[frame] {
+			t.Errorf("IPC frame %q is also a live ledger event; remove it from ipcTransportFrames so prose naming it cannot be excused", frame)
+		}
+	}
+}
+
+// TestVocabularyAcceptsIPCFramesButNotUnknownNames pins both sides of the
+// helper: the frames are accepted so documenting the transport is legal, and a
+// retired event name is still rejected so the gate keeps failing.
+func TestVocabularyAcceptsIPCFramesButNotUnknownNames(t *testing.T) {
+	known := eventVocabulary()
+	for _, token := range []string{client.EventJobCreated, "RENDER_JOB", "RENDER_BATCH"} {
+		if !vocabularyAccepts(token, known) {
+			t.Errorf("vocabularyAccepts(%q) = false, want true", token)
+		}
+	}
+	for _, token := range []string{"RENDER_STARTED", "RENDER_", "JOB_"} {
+		if vocabularyAccepts(token, known) {
+			t.Errorf("vocabularyAccepts(%q) = true, want false: retired and malformed names must still fail the gate", token)
 		}
 	}
 }
@@ -137,8 +197,8 @@ func TestMigrationsReferOnlyToLiveEvents(t *testing.T) {
 		}
 		for _, match := range token.FindAllString(string(raw), -1) {
 			checked++
-			if !known[match] {
-				t.Errorf("%s names event %q, which no writer produces (vocabulary: %v)", entry.Name(), match, sortedEvents(known))
+			if !vocabularyAccepts(match, known) {
+				t.Errorf("%s names %q, which is neither a live event nor a known IPC transport frame (vocabulary: %v)", entry.Name(), match, sortedEvents(known))
 			}
 		}
 	}
@@ -164,8 +224,8 @@ func TestREADMEsReferOnlyToLiveEvents(t *testing.T) {
 		}
 		for _, match := range token.FindAllString(string(raw), -1) {
 			checked++
-			if !known[match] {
-				t.Errorf("%s documents event %q, which no writer produces (vocabulary: %v)", filepath.Base(path), match, sortedEvents(known))
+			if !vocabularyAccepts(match, known) {
+				t.Errorf("%s documents %q, which is neither a live event nor a known IPC transport frame (vocabulary: %v)", filepath.Base(path), match, sortedEvents(known))
 			}
 		}
 	}

@@ -323,6 +323,11 @@ func (s *Repository) workerProvesGPULocked(workerID string) bool {
 }
 
 func (s *Repository) SubmitIdempotent(_ context.Context, job model.Job) (*model.Job, bool, error) {
+	normalizedType, err := model.NormalizeJobType(job.JobType)
+	if err != nil {
+		return nil, false, err
+	}
+	job.JobType = normalizedType
 	if err := model.ApplyExecutionPolicy(&job); err != nil {
 		return nil, false, err
 	}
@@ -356,6 +361,11 @@ func (s *Repository) SubmitIdempotent(_ context.Context, job model.Job) (*model.
 
 // Submit enqueues a job. The ID is required and must be unique.
 func (s *Repository) Submit(_ context.Context, job model.Job) error {
+	normalizedType, err := model.NormalizeJobType(job.JobType)
+	if err != nil {
+		return err
+	}
+	job.JobType = normalizedType
 	if err := model.ApplyExecutionPolicy(&job); err != nil {
 		return err
 	}
@@ -385,6 +395,16 @@ func (s *Repository) Submit(_ context.Context, job model.Job) error {
 // repository lock. Validation happens before mutation, so a malformed child
 // or duplicate never leaves a partial family behind.
 func (s *Repository) SubmitBatch(_ context.Context, jobs []model.Job) error {
+	for i := range jobs {
+		normalizedType, err := model.NormalizeJobType(jobs[i].JobType)
+		if err != nil {
+			return err
+		}
+		jobs[i].JobType = normalizedType
+		if err := model.ApplyExecutionPolicy(&jobs[i]); err != nil {
+			return err
+		}
+	}
 	if err := model.ValidateJobBatch(jobs); err != nil {
 		return err
 	}
@@ -415,6 +435,16 @@ func (s *Repository) SubmitBatch(_ context.Context, jobs []model.Job) error {
 // SubmitBatchIdempotent creates a family under the write lock or accepts an
 // exact complete replay. Partial families and changed members fail closed.
 func (s *Repository) SubmitBatchIdempotent(_ context.Context, jobs []model.Job) (bool, error) {
+	for i := range jobs {
+		normalizedType, err := model.NormalizeJobType(jobs[i].JobType)
+		if err != nil {
+			return false, err
+		}
+		jobs[i].JobType = normalizedType
+		if err := model.ApplyExecutionPolicy(&jobs[i]); err != nil {
+			return false, err
+		}
+	}
 	if err := model.ValidateJobBatch(jobs); err != nil {
 		return false, err
 	}

@@ -19,7 +19,13 @@ import (
 // never as a misleading 409 ("job X is not running or not owned by ”"), so
 // the guard lives in one place instead of once per handler.
 func decodeRequestBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	// The wire contract is strict at the boundary: a misspelled field used to
+	// be accepted and dropped, so a typo in idempotency_key created a second
+	// job and a typo in execution_policy fell back to the default lane. Fail
+	// with the unknown field named instead of guessing what the producer meant.
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
 		http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
 		return false
 	}

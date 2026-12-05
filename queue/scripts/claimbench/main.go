@@ -40,6 +40,7 @@ import (
 	"strings"
 
 	"github.com/Marcuss-ops/RenderingGen/queue/internal/migrate"
+	"github.com/Marcuss-ops/RenderingGen/queue/internal/repository/postgres"
 	"github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -88,21 +89,21 @@ SELECT
 FROM render_jobs`
 
 // baselineSQL is the production predicate from
-// internal/repository/postgres/claim.go with the four bind parameters inlined:
-// $1 = now, $2 = 1, $3 = 'gpu_only', $4 = false (a worker without GPU proof).
-// Inlining is deliberate: the planner sees constants, as it does on the custom
-// plan the extended protocol builds for the first executions of the claim.
-const baselineSQL = `
+// internal/repository/postgres/claim.go, projected through the canonical
+// builder with the four bind values inlined: $1 = now, $2 = 1, $3 = 'gpu_only',
+// $4 = false (a worker without GPU proof). Inlining is deliberate: the planner
+// sees constants, as it does on the custom plan the extended protocol builds
+// for the first executions of the claim. The predicate text itself is not
+// copied here, so a claim change cannot leave the benchmark behind.
+var baselineSQL = `
 SELECT id FROM render_jobs
-WHERE state IN ('pending', 'rendered')
-  AND (not_before IS NULL OR not_before <= now())
-  AND (execution_policy <> 'gpu_only' OR false)
-  AND NOT EXISTS (
-      SELECT 1 FROM render_jobs AS child
-      WHERE child.parent_job_id = render_jobs.id)
+WHERE ` + stateFilterLiteral + `
+  AND ` + postgres.ClaimPredicateSQL("now()", "'gpu_only'", "false") + `
 ORDER BY queued_at ASC
 FOR UPDATE SKIP LOCKED
 LIMIT 1`
+
+const stateFilterLiteral = `state IN ('pending', 'rendered')`
 
 // nullBranchSQL is the first half of the split: only jobs that are due now.
 const nullBranchSQL = `
