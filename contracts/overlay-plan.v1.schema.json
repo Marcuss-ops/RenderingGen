@@ -1000,6 +1000,233 @@
                 "maximum": 1
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "amount"
+            ],
+            "properties": {
+              "type": {
+                "const": "retro_tv"
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "intensity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 32
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32
+              },
+              "speed": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 120
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "intensity"
+            ],
+            "properties": {
+              "type": {
+                "const": "film_halation"
+              },
+              "intensity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "threshold": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "softness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 64
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "intensity"
+            ],
+            "properties": {
+              "type": {
+                "const": "anamorphic_streak"
+              },
+              "intensity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "threshold": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "softness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 512
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "amount"
+            ],
+            "properties": {
+              "type": {
+                "const": "radial_blur"
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 256
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "amount"
+            ],
+            "properties": {
+              "type": {
+                "const": "bulge"
+              },
+              "amount": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "amount"
+            ],
+            "properties": {
+              "type": {
+                "const": "echo"
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "angle"
+            ],
+            "properties": {
+              "type": {
+                "const": "twirl"
+              },
+              "angle": {
+                "type": "number",
+                "minimum": -3600,
+                "maximum": 3600
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "radius"
+            ],
+            "properties": {
+              "type": {
+                "const": "ripple"
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "speed": {
+                "type": "number"
+              }
+            }
           }
         ]
       }
@@ -1095,7 +1322,10 @@
             "scanlines",
             "lens_distortion",
             "banded_grain",
-            "black_and_white"
+            "black_and_white",
+            "retro_tv",
+            "film_halation",
+            "anamorphic_streak"
           ]
         },
         "params": {

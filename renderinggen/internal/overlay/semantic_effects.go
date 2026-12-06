@@ -139,6 +139,31 @@ func resolveClipEffects(raw []semanticClipEffect) ([]LayerEffect, error) {
 				"amount": math.Min(1, intensity/4), "size": 1.0, "seed": seed,
 				"animated": speed > 0, "color_mode": "monochrome",
 			}})
+		case "retro_tv":
+			out = append(out, LayerEffect{Type: typ, Params: retroTVParams(params)})
+		case "film_halation":
+			out = append(out, LayerEffect{Type: "halation", Params: filmHalationParams(params)})
+		case "anamorphic_streak":
+			out = append(out, LayerEffect{Type: "anamorphic_streak", Params: anamorphicStreakParams(params)})
+		case "radial_blur":
+			mapped := map[string]any{"amount": params["amount"]}
+			copyParam(mapped, "render_samples", params, "size")
+			out = append(out, LayerEffect{Type: typ, Params: mapped})
+		case "bulge":
+			out = append(out, LayerEffect{Type: typ, Params: params})
+		case "echo":
+			mapped := map[string]any{"decay": params["amount"]}
+			copyParam(mapped, "echoes", params, "size")
+			out = append(out, LayerEffect{Type: typ, Params: mapped})
+		case "twirl":
+			mapped := map[string]any{"angle_degrees": params["angle"]}
+			copyParam(mapped, "radius", params, "radius")
+			out = append(out, LayerEffect{Type: typ, Params: mapped})
+		case "ripple":
+			mapped := map[string]any{"radius": params["radius"]}
+			copyParam(mapped, "wave_height", params, "amount")
+			copyParam(mapped, "wave_speed", params, "speed")
+			out = append(out, LayerEffect{Type: typ, Params: mapped})
 		case "sharpen":
 			out = append(out, LayerEffect{Type: typ, Params: map[string]any{"amount": params["amount"]}})
 		default:
@@ -146,6 +171,44 @@ func resolveClipEffects(raw []semanticClipEffect) ([]LayerEffect, error) {
 		}
 	}
 	return out, nil
+}
+
+// copyParam moves one optional wire parameter to the renderer's native name.
+// An omitted wire field stays omitted, so the renderer's documented default
+// applies instead of an explicit zero.
+func copyParam(dst map[string]any, nativeKey string, src map[string]any, wireKey string) {
+	if value, present := src[wireKey]; present {
+		dst[nativeKey] = value
+	}
+}
+
+func retroTVParams(params map[string]any) map[string]any {
+	mapped := map[string]any{}
+	copyParam(mapped, "bleed_strength", params, "amount")
+	copyParam(mapped, "luma_noise", params, "intensity")
+	copyParam(mapped, "smear_px", params, "radius")
+	copyParam(mapped, "jitter_px", params, "size")
+	copyParam(mapped, "jitter_speed", params, "speed")
+	copyParam(mapped, "seed", params, "seed")
+	return mapped
+}
+
+func filmHalationParams(params map[string]any) map[string]any {
+	mapped := map[string]any{}
+	copyParam(mapped, "intensity", params, "intensity")
+	copyParam(mapped, "threshold", params, "threshold")
+	copyParam(mapped, "softness", params, "softness")
+	copyParam(mapped, "radius_px", params, "radius")
+	return mapped
+}
+
+func anamorphicStreakParams(params map[string]any) map[string]any {
+	mapped := map[string]any{}
+	copyParam(mapped, "intensity", params, "intensity")
+	copyParam(mapped, "threshold", params, "threshold")
+	copyParam(mapped, "softness", params, "softness")
+	copyParam(mapped, "streak_length_px", params, "radius")
+	return mapped
 }
 
 // clipEffectParams projects the clip wire's flat typed fields onto the shared
@@ -429,6 +492,12 @@ func lowerPseudoEffect(effType string, params map[string]any) ([]LayerEffect, bo
 		return []LayerEffect{{Type: "noise", Params: map[string]any{"amount": math.Min(1, intensity/4), "size": 1.0, "seed": seed, "animated": speed > 0, "color_mode": "monochrome"}}}, true
 	case "black_and_white":
 		return []LayerEffect{blackAndWhiteEffect(effectFloat(params, "amount", 1))}, true
+	case "retro_tv":
+		return []LayerEffect{{Type: "retro_tv", Params: retroTVParams(params)}}, true
+	case "film_halation":
+		return []LayerEffect{{Type: "halation", Params: filmHalationParams(params)}}, true
+	case "anamorphic_streak":
+		return []LayerEffect{{Type: "anamorphic_streak", Params: anamorphicStreakParams(params)}}, true
 	case "chromatic_aberration":
 		// `amount` is the shorthand for a symmetric split; an explicit
 		// red_offset keeps full control and is lowered as authored.
@@ -670,17 +739,88 @@ var effectDefinitions = map[string]effectDefinition{
 	"light_rays":         {layer: true},
 	"threshold":          {layer: true},
 	"lut_3d":             {layer: true},
-	"echo":               {layer: true},
 	"keying":             {layer: true},
 	"directional_blur":   {layer: true},
-	"radial_blur":        {layer: true},
 	"turbulent_displace": {layer: true},
 	"wave_warp":          {layer: true},
-	"ripple":             {layer: true},
 	"displacement_map":   {layer: true},
 	"corner_pin":         {layer: true},
-	"twirl":              {layer: true},
-	"bulge":              {layer: true},
 	"mesh_warp":          {layer: true},
 	"catalog":            {layer: true},
+	// Cinematic film looks exposed to clips. The wire parameter names are
+	// translated to the renderer's native names in resolveClipEffects; the
+	// bounds below mirror Chronon's decoders.
+	"retro_tv": {
+		layer: true, clip: true,
+		params: map[string]effectParamSpec{
+			"amount":    effectBounded(0, 1),
+			"intensity": effectBounded(0, 1),
+			"radius":    effectBounded(0, 32),
+			"size":      effectInteger(0, 32),
+			"speed":     effectBounded(0, 120),
+			"seed":      effectSeed(),
+		},
+		clipRequired: []string{"amount"},
+	},
+	"film_halation": {
+		layer: true, clip: true,
+		params: map[string]effectParamSpec{
+			"intensity": effectBounded(0, 8),
+			"threshold": effectBounded(0, 1),
+			"softness":  effectBounded(0, 1),
+			"radius":    effectBounded(0, 64),
+		},
+		clipRequired: []string{"intensity"},
+	},
+	"anamorphic_streak": {
+		layer: true, clip: true,
+		params: map[string]effectParamSpec{
+			"intensity": effectBounded(0, 8),
+			"threshold": effectBounded(0, 1),
+			"softness":  effectBounded(0, 1),
+			"radius":    effectBounded(0, 512),
+		},
+		clipRequired: []string{"intensity"},
+	},
+	"radial_blur": {
+		layer: true, clip: true,
+		params: map[string]effectParamSpec{
+			"amount": effectBounded(0, 10),
+			"size":   effectInteger(0, 256),
+		},
+		clipRequired: []string{"amount"},
+	},
+	"bulge": {
+		layer: true, clip: true,
+		params: map[string]effectParamSpec{
+			"amount": effectBounded(-1, 1),
+			"radius": effectBounded(0, 2),
+		},
+		clipRequired: []string{"amount"},
+	},
+	"echo": {
+		layer: true, clip: true,
+		params: map[string]effectParamSpec{
+			"amount": effectBounded(0, 1),
+			"size":   effectInteger(0, 8),
+		},
+		clipRequired: []string{"amount"},
+	},
+	"twirl": {
+		layer: true, clip: true,
+		params: map[string]effectParamSpec{
+			"angle":  effectBounded(-3600, 3600),
+			"radius": effectBounded(0, 2),
+		},
+		clipRequired: []string{"angle"},
+	},
+	"ripple": {
+		layer: true, clip: true,
+		params: map[string]effectParamSpec{
+			"radius": effectBounded(0, 2),
+			"amount": effectBounded(0, 1),
+			"speed":  effectNumber(),
+		},
+		clipRequired: []string{"radius"},
+	},
 }

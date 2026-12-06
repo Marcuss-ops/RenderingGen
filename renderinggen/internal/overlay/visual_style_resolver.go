@@ -32,6 +32,10 @@ type styleBlock struct {
 	Stroke       *strokeBlock     `json:"stroke,omitempty"`
 	Shadow       *shadowBlock     `json:"shadow,omitempty"`
 	TransitionIn *transitionBlock `json:"transition_in,omitempty"` // parsed only to reject fail-closed
+	// Background is the optional rounded plate behind the text run. The
+	// decoder sets LiftToShape so the plan-level pass lowers it to a native
+	// shape instead of leaving the unrendered text box_style.
+	Background *LayerBackground `json:"background,omitempty"`
 }
 
 type shadowBlock struct {
@@ -107,6 +111,13 @@ func parseStyleBlock(raw map[string]any) (*styleBlock, error) {
 			return nil, err
 		}
 		out.Shadow = shadow
+	}
+	if v, ok := raw["background"]; ok && v != nil {
+		background, err := decodeRuntimeTextBackground(v)
+		if err != nil {
+			return nil, err
+		}
+		out.Background = background
 	}
 	if _, ok := raw["transition_in"]; ok {
 		return nil, fmt.Errorf("overlay: style.transition_in is not supported by the Chronon lowering; render transitions via PipelineGen keyframes instead")

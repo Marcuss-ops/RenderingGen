@@ -155,8 +155,8 @@ func TestEntityCaptionLowersPayloadCardBackground(t *testing.T) {
 		t.Fatalf("plate size = %v, want caption size %v plus padding", plateLayer.Size, caption.Size)
 	}
 	if len(plateLayer.Position) != 2 || len(caption.Position) != 2 ||
-		math.Abs(plateLayer.Position[0]-(caption.Position[0]-plateLayer.Size[0]/2)) > 1e-9 ||
-		math.Abs(plateLayer.Position[1]-(caption.Position[1]-plateLayer.Size[1]/2)) > 1e-9 {
+		math.Abs(plateLayer.Position[0]-caption.Position[0]) > 1e-9 ||
+		math.Abs(plateLayer.Position[1]-caption.Position[1]) > 1e-9 {
 		t.Fatalf("plate top-left = %v, want caption centre %v minus half plate %v", plateLayer.Position, caption.Position, plateLayer.Size)
 	}
 }

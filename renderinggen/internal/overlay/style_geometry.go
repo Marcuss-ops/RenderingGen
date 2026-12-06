@@ -44,6 +44,9 @@ func layerStyleFromBlock(s *styleBlock, fontPath string, role string) (*LayerSty
 			Offset:  []float64{s.Shadow.OffsetX, s.Shadow.OffsetY},
 		}
 	}
+	if s.Background != nil {
+		style.Background = s.Background
+	}
 	return style, nil
 }
 

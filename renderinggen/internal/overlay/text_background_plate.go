@@ -21,6 +21,7 @@ package overlay
 import (
 	"math"
 	"strconv"
+	"strings"
 )
 
 func liftTextBackgroundPlates(plan *Plan) {
@@ -81,12 +82,13 @@ func textBackgroundPlate(layer *Layer, canvas Canvas, usedIDs map[string]struct{
 	if maxRadius := math.Min(width, height) / 2; radius > maxRadius {
 		radius = maxRadius
 	}
-	// Text positions are canvas-absolute centres; shape positions are
-	// canvas-absolute top-left corners. Convert once here. Subtracting half the
-	// canvas instead lands the plate on the left edge (r18).
+	// Text and shape positions are both canvas-absolute centres. Copy the
+	// text centre verbatim: treating the shape position as a top-left corner
+	// shifted the plate half its size left and up (caught by the GPU caption
+	// plate render).
 	position := []float64{0, 0}
 	if len(layer.Position) >= 2 {
-		position = []float64{layer.Position[0] - width/2, layer.Position[1] - height/2}
+		position = []float64{layer.Position[0], layer.Position[1]}
 	}
 	opacity := 1.0
 	if background.Opacity != nil && finite(*background.Opacity) && *background.Opacity >= 0 && *background.Opacity <= 1 {
@@ -104,7 +106,7 @@ func textBackgroundPlate(layer *Layer, canvas Canvas, usedIDs map[string]struct{
 		shapeType = "rounded_rect"
 	}
 	plate := Layer{
-		ID:             uniquePlateID(layer.ID+":plate", usedIDs),
+		ID:             uniquePlateID(plateIDBase(*layer), usedIDs),
 		Type:           "shape",
 		Size:           []float64{width, height},
 		Position:       position,
@@ -157,10 +159,54 @@ func applyTextPlateMotion(plate, layer *Layer, background *LayerBackground, plat
 }
 
 func textPlateBox(layer Layer) (float64, float64) {
+	// Burned subtitle cues carry the full safe-area box as their layer size.
+	// Sizing the plate from that box would paint a full-width black bar; the
+	// classic caption plate hugs the glyph run instead. Every other text layer
+	// keeps its authored box.
+	if strings.HasPrefix(layer.ID, "subtitle_cue_") {
+		if width, height, ok := subtitleTextPlateBox(layer); ok {
+			return width, height
+		}
+	}
 	if len(layer.Size) == 2 && finite(layer.Size[0]) && finite(layer.Size[1]) {
 		return layer.Size[0], layer.Size[1]
 	}
 	return float64(layer.BoxWidth), float64(layer.BoxHeight)
+}
+
+// subtitleTextPlateBox measures the actual cue text so the plate hugs the
+// longest line and the real line count. Clamped to the cue's safe-area box so
+// an unexpectedly long line never escapes the authored subtitle area.
+func subtitleTextPlateBox(layer Layer) (float64, float64, bool) {
+	if layer.Style == nil || layer.Style.FontSize <= 0 {
+		return 0, 0, false
+	}
+	lines := strings.Split(strings.TrimSpace(layer.Text), "\n")
+	width := 0.0
+	for _, line := range lines {
+		if measured := estimatedTextWidth(strings.TrimSpace(line), layer.Style.FontSize); measured > width {
+			width = measured
+		}
+	}
+	if width <= 0 {
+		return 0, 0, false
+	}
+	height := float64(len(lines)) * layer.Style.FontSize * 1.25
+	if len(layer.Size) == 2 {
+		// textBackgroundPlate adds the padding AFTER this measurement; reserve
+		// it here so the final plate still fits inside the safe-area box.
+		padX, padY := 0.0, 0.0
+		if layer.Style.Background != nil {
+			padX, padY = textPlatePadding(layer.Style.Background.Padding)
+		}
+		if maxWidth := layer.Size[0] - 2*padX; maxWidth > 0 && width > maxWidth {
+			width = maxWidth
+		}
+		if maxHeight := layer.Size[1] - 2*padY; maxHeight > 0 && height > maxHeight {
+			height = maxHeight
+		}
+	}
+	return width, height, true
 }
 
 func textPlatePadding(padding []float64) (float64, float64) {
@@ -202,6 +248,16 @@ func cloneAnimationTracks(tracks []AnimationTrack) []AnimationTrack {
 		out[i].Keyframes = append([]AnimationKeyframe(nil), track.Keyframes...)
 	}
 	return out
+}
+
+// plateIDBase keeps subtitle plates out of the `subtitle_cue_` namespace:
+// the burn pass counts and idempotency-check cue layers by that prefix, so a
+// plate named `subtitle_cue_0:plate` would be counted as a second cue.
+func plateIDBase(layer Layer) string {
+	if strings.HasPrefix(layer.ID, "subtitle_cue_") {
+		return "subtitle_plate_" + strings.TrimPrefix(layer.ID, "subtitle_cue_")
+	}
+	return layer.ID + ":plate"
 }
 
 func uniquePlateID(base string, used map[string]struct{}) string {

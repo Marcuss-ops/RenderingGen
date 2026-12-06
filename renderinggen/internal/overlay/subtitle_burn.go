@@ -208,6 +208,10 @@ func appendSubtitleLayers(plan *Plan, assBytes []byte, fontPath string, style *L
 			StartFrame: cue.StartFrame, DurationFrames: cue.EndFrame - cue.StartFrame,
 		})
 	}
+	// The caller's subtitle style may carry the classic rounded caption plate.
+	// Lower it now that every cue exists: the pass inserts one native shape
+	// behind each cue and is a no-op for plate-free styles.
+	liftTextBackgroundPlates(plan)
 	count := 0
 	for _, layer := range plan.Layers {
 		if strings.HasPrefix(layer.ID, "subtitle_cue_") {
