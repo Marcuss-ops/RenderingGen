@@ -91,6 +91,76 @@ func TestJobEnvelopeContractFile(t *testing.T) {
 	}
 }
 
+// The renderer produces artifacts, not publications. Social delivery lives in
+// the Master, which resolves destinations, holds provider credentials and knows
+// which channel a video goes to. If any of that vocabulary appeared in this
+// contract the renderer would have to learn about OAuth, per-platform formats
+// and channel identity — the coupling the queue boundary exists to prevent.
+//
+// publication_policy is deliberately NOT social vocabulary: it only decides
+// whether the artifact is also written to the worker's own Drive destination.
+func TestJobEnvelopeCarriesNoSocialDeliveryVocabulary(t *testing.T) {
+	path := filepath.Join("..", "..", "contracts", "renderinggen.job.v1.schema.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read job envelope contract: %v", err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatalf("decode job envelope contract: %v", err)
+	}
+	if closed, ok := schema["additionalProperties"].(bool); !ok || closed {
+		t.Fatalf("job envelope must stay closed (additionalProperties: false), got %v", schema["additionalProperties"])
+	}
+
+	forbidden := []string{"destination", "channel", "platform", "privacy", "oauth", "credential", "social", "publishing", "post_target"}
+	for _, name := range collectPropertyNames(schema) {
+		lower := strings.ToLower(name)
+		if lower == "publication_policy" {
+			continue
+		}
+		for _, word := range forbidden {
+			if strings.Contains(lower, word) {
+				t.Errorf("renderer job contract carries social field %q (matched %q); social delivery belongs to the Master", name, word)
+			}
+		}
+	}
+}
+
+// collectPropertyNames walks a decoded JSON schema and returns every property
+// name it declares, at any depth.
+func collectPropertyNames(node any) []string {
+	var names []string
+	switch typed := node.(type) {
+	case map[string]any:
+		if properties, ok := typed["properties"].(map[string]any); ok {
+			for name, child := range properties {
+				names = append(names, name)
+				names = append(names, collectPropertyNames(child)...)
+			}
+		}
+		for key, child := range typed {
+			if key == "properties" {
+				continue
+			}
+			if key == "$defs" || key == "definitions" {
+				if definitions, ok := child.(map[string]any); ok {
+					for _, definition := range definitions {
+						names = append(names, collectPropertyNames(definition)...)
+					}
+				}
+				continue
+			}
+			names = append(names, collectPropertyNames(child)...)
+		}
+	case []any:
+		for _, item := range typed {
+			names = append(names, collectPropertyNames(item)...)
+		}
+	}
+	return names
+}
+
 // collectRefs walks a decoded JSON document and returns every "$ref" value.
 func collectRefs(v any) []string {
 	var refs []string

@@ -17,4 +17,8 @@ services:
       # ledger owns. The export is written atomically by
       # renderinggen-artifact-keys.timer (30m) and the sweeper refuses a pass
       # whose export is older than OBJECTSTORE_REFERENCED_MAX_AGE.
-      - /var/lib/renderinggen/objectstore-refs/referenced-keys.txt:/etc/objectstore/referenced-keys.txt:ro
+      # Mount the DIRECTORY, not the single file: the wrapper publishes the
+      # export with an atomic rename, which replaces the inode. A file bind
+      # mount would keep pointing at the old inode after the first refresh and
+      # the sweeper would refuse every pass as stale.
+      - /var/lib/renderinggen/objectstore-refs:/etc/objectstore:ro
