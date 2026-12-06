@@ -140,11 +140,11 @@ func resolveClipEffects(raw []semanticClipEffect) ([]LayerEffect, error) {
 				"animated": speed > 0, "color_mode": "monochrome",
 			}})
 		case "retro_tv":
-			out = append(out, LayerEffect{Type: typ, Params: retroTVParams(params)})
+			out = append(out, retroTvStack(params)...)
 		case "film_halation":
 			out = append(out, LayerEffect{Type: "halation", Params: filmHalationParams(params)})
 		case "anamorphic_streak":
-			out = append(out, LayerEffect{Type: "anamorphic_streak", Params: anamorphicStreakParams(params)})
+			out = append(out, anamorphicStreakStack(params)...)
 		case "radial_blur":
 			mapped := map[string]any{"amount": params["amount"]}
 			copyParam(mapped, "render_samples", params, "size")
@@ -182,15 +182,58 @@ func copyParam(dst map[string]any, nativeKey string, src map[string]any, wireKey
 	}
 }
 
-func retroTVParams(params map[string]any) map[string]any {
-	mapped := map[string]any{}
-	copyParam(mapped, "bleed_strength", params, "amount")
-	copyParam(mapped, "luma_noise", params, "intensity")
-	copyParam(mapped, "smear_px", params, "radius")
-	copyParam(mapped, "jitter_px", params, "size")
-	copyParam(mapped, "jitter_speed", params, "speed")
-	copyParam(mapped, "seed", params, "seed")
-	return mapped
+// retroTvStack lowers the analog-video look to native primitives. Chronon
+// ships no Vulkan kernel for stylize.retro_tv: the scene materializer drops
+// the kind, so authoring it as one effect was a silent no-op on the strict GPU
+// lane. The look fans out into the three native degradations it stands for —
+// chroma fringe, luma interference and scanline modulation — the same way
+// glitch and banded_grain lower to primitives the renderer actually executes.
+func retroTvStack(params map[string]any) []LayerEffect {
+	bleed := effectFloat(params, "amount", 0)
+	lumaNoise := effectFloat(params, "intensity", 0)
+	smearPx := effectFloat(params, "radius", 0)
+	speed := effectFloat(params, "speed", 0)
+	seed := effectSeedValue(params)
+	out := make([]LayerEffect, 0, 3)
+	if smearPx > 0 && bleed > 0 {
+		offset := math.Min(32, smearPx) * bleed
+		out = append(out, LayerEffect{Type: "chromatic_aberration", Params: map[string]any{
+			"red_offset": offset, "blue_offset": -offset}})
+	}
+	if lumaNoise > 0 {
+		out = append(out, LayerEffect{Type: "noise", Params: map[string]any{
+			"amount": math.Min(1, lumaNoise), "size": 1.0, "seed": seed,
+			"animated": speed > 0, "color_mode": "monochrome"}})
+	}
+	out = append(out, LayerEffect{Type: "scanlines", Params: map[string]any{
+		"axis": "horizontal", "spacing_px": 2.0,
+		"amount": math.Min(0.35, bleed*0.5), "phase": 0.0}})
+	return out
+}
+
+// anamorphicStreakStack lowers the horizontal highlight striature to Chronon's
+// native lens flare with only its streak wing enabled (halo and ghost off).
+// light.anamorphic_streak has no Vulkan kernel and fails the strict native
+// policy; the lens flare streak is the native primitive that draws the same
+// horizontal smear. LensFlareParams.radius is a fraction of the frame's
+// min(width, height), so the authored pixel length is expressed against the
+// same 1080p reference the scanline lowering uses.
+func anamorphicStreakStack(params map[string]any) []LayerEffect {
+	threshold := effectFloat(params, "threshold", 0.85)
+	intensity := effectFloat(params, "intensity", 0.35)
+	lengthPx := effectFloat(params, "radius", 128)
+	radius := math.Max(0.001, math.Min(1, lengthPx/scanlineReferenceHeightPx))
+	return []LayerEffect{{Type: "catalog", Params: map[string]any{
+		"effect_id": "light.lens_flare",
+		"params": []map[string]any{
+			{"param": "threshold", "value": threshold},
+			{"param": "intensity", "value": intensity},
+			{"param": "radius", "value": radius},
+			{"param": "halo", "value": 0.0},
+			{"param": "ghost", "value": 0.0},
+			{"param": "streak", "value": 1.0},
+		},
+	}}}
 }
 
 func filmHalationParams(params map[string]any) map[string]any {
@@ -199,15 +242,6 @@ func filmHalationParams(params map[string]any) map[string]any {
 	copyParam(mapped, "threshold", params, "threshold")
 	copyParam(mapped, "softness", params, "softness")
 	copyParam(mapped, "radius_px", params, "radius")
-	return mapped
-}
-
-func anamorphicStreakParams(params map[string]any) map[string]any {
-	mapped := map[string]any{}
-	copyParam(mapped, "intensity", params, "intensity")
-	copyParam(mapped, "threshold", params, "threshold")
-	copyParam(mapped, "softness", params, "softness")
-	copyParam(mapped, "streak_length_px", params, "radius")
 	return mapped
 }
 
@@ -493,11 +527,11 @@ func lowerPseudoEffect(effType string, params map[string]any) ([]LayerEffect, bo
 	case "black_and_white":
 		return []LayerEffect{blackAndWhiteEffect(effectFloat(params, "amount", 1))}, true
 	case "retro_tv":
-		return []LayerEffect{{Type: "retro_tv", Params: retroTVParams(params)}}, true
+		return retroTvStack(params), true
 	case "film_halation":
 		return []LayerEffect{{Type: "halation", Params: filmHalationParams(params)}}, true
 	case "anamorphic_streak":
-		return []LayerEffect{{Type: "anamorphic_streak", Params: anamorphicStreakParams(params)}}, true
+		return anamorphicStreakStack(params), true
 	case "chromatic_aberration":
 		// `amount` is the shorthand for a symmetric split; an explicit
 		// red_offset keeps full control and is lowered as authored.

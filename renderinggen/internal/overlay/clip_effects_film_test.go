@@ -16,28 +16,11 @@ func TestResolveClipEffectsFilmSet(t *testing.T) {
 		want     map[string]any
 	}{
 		{
-			name:     "retro tv",
-			effect:   semanticClipEffect{Type: "retro_tv", Amount: floatPtr(0.4), Intensity: floatPtr(0.1), Radius: floatPtr(8), Size: intPtr(3), Speed: floatPtr(24), Seed: uint32Ptr(7)},
-			wantType: "retro_tv",
-			want: map[string]any{
-				"bleed_strength": 0.4, "luma_noise": 0.1, "smear_px": 8.0,
-				"jitter_px": 3, "jitter_speed": 24.0, "seed": 7,
-			},
-		},
-		{
 			name:     "film halation",
 			effect:   semanticClipEffect{Type: "film_halation", Intensity: floatPtr(0.5), Threshold: floatPtr(0.85), Softness: floatPtr(0.15), Radius: floatPtr(12)},
 			wantType: "halation",
 			want: map[string]any{
 				"intensity": 0.5, "threshold": 0.85, "softness": 0.15, "radius_px": 12.0,
-			},
-		},
-		{
-			name:     "anamorphic streak",
-			effect:   semanticClipEffect{Type: "anamorphic_streak", Intensity: floatPtr(0.35), Threshold: floatPtr(0.85), Softness: floatPtr(0.1), Radius: floatPtr(128)},
-			wantType: "anamorphic_streak",
-			want: map[string]any{
-				"intensity": 0.35, "threshold": 0.85, "softness": 0.1, "streak_length_px": 128.0,
 			},
 		},
 		{
@@ -86,6 +69,56 @@ func TestResolveClipEffectsFilmSet(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestResolveClipEffectsRetroTvLowersToNativePrimitives proves the analog-video
+// look reaches effects the Vulkan lane executes. Chronon has no stylize.retro_tv
+// kernel, so emitting it directly was a silent no-op.
+func TestResolveClipEffectsRetroTvLowersToNativePrimitives(t *testing.T) {
+	out, err := resolveClipEffects([]semanticClipEffect{{
+		Type: "retro_tv", Amount: floatPtr(0.4), Intensity: floatPtr(0.1),
+		Radius: floatPtr(8), Size: intPtr(3), Speed: floatPtr(24), Seed: uint32Ptr(7),
+	}})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	wantTypes := []string{"chromatic_aberration", "noise", "scanlines"}
+	if len(out) != len(wantTypes) {
+		t.Fatalf("effects = %+v, want %d native stages", out, len(wantTypes))
+	}
+	for i, want := range wantTypes {
+		if out[i].Type != want {
+			t.Fatalf("effects[%d].type = %q, want %q", i, out[i].Type, want)
+		}
+	}
+	if got := out[0].Params["red_offset"]; got != 3.2 {
+		t.Fatalf("red_offset = %v, want 3.2", got)
+	}
+	if got := out[1].Params["amount"]; got != 0.1 {
+		t.Fatalf("noise amount = %v, want 0.1", got)
+	}
+	if got := out[2].Params["amount"]; got != 0.2 {
+		t.Fatalf("scanline amount = %v, want 0.2", got)
+	}
+}
+
+// TestResolveClipEffectsAnamorphicStreakLowersToLensFlare pins the native
+// substitute: the lens flare streak wing, with halo and ghost disabled so the
+// look stays a horizontal highlight smear.
+func TestResolveClipEffectsAnamorphicStreakLowersToLensFlare(t *testing.T) {
+	out, err := resolveClipEffects([]semanticClipEffect{{
+		Type: "anamorphic_streak", Intensity: floatPtr(0.35), Threshold: floatPtr(0.85),
+		Softness: floatPtr(0.1), Radius: floatPtr(128),
+	}})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if len(out) != 1 || out[0].Type != "catalog" {
+		t.Fatalf("effects = %+v, want one catalog effect", out)
+	}
+	if got := out[0].Params["effect_id"]; got != "light.lens_flare" {
+		t.Fatalf("effect_id = %v, want light.lens_flare", got)
 	}
 }
 
