@@ -470,8 +470,12 @@ func attachEditorialEntityData(src *semanticPlan, composition editorialCompositi
 	if member.StartUS < parentStartUS || member.StartUS+member.DurationUS > parentEndUS {
 		return fmt.Errorf("entity attachment member %q escapes its parent image timing", member.MemberID)
 	}
-	if len(parent.Assets) == 0 && len(parent.ImageLayers) == 0 {
-		return fmt.Errorf("entity attachment member %q has no image parent", member.MemberID)
+	// A verified image is the preferred parent, but a text-only entity card
+	// (no portrait was acquired) is still a typed entity layer and can carry
+	// its date/metric beside its own text box. The lowering picks the card's
+	// text layer as the parent when there is no image layer.
+	if len(parent.Assets) == 0 && len(parent.ImageLayers) == 0 && strings.TrimSpace(parent.Text) == "" {
+		return fmt.Errorf("entity attachment member %q has no image or text parent", member.MemberID)
 	}
 	if src.editorialAttachments == nil {
 		src.editorialAttachments = make(map[string][]editorialAttachmentWire)

@@ -26,7 +26,7 @@ func appendEditorialAttachmentLayersWithParent(ri resolvedItem, src *semanticPla
 		return layers, nil
 	}
 	if !isImageKind(ri.Kind) && !isEntityKind(ri.Kind) && !isGroupKind(ri.Kind) {
-		return nil, fmt.Errorf("overlay: editorial attachments on %q require an image item", ri.Item.ID)
+		return nil, fmt.Errorf("overlay: editorial attachments on %q require an image or entity item", ri.Item.ID)
 	}
 	parent := Layer{}
 	if parentOverride != nil {
@@ -34,11 +34,11 @@ func appendEditorialAttachmentLayersWithParent(ri resolvedItem, src *semanticPla
 	} else {
 		index := editorialAttachmentParentIndex(layers)
 		if index < 0 {
-			return nil, fmt.Errorf("overlay: editorial attachments on %q have no sized parent image", ri.Item.ID)
+			return nil, fmt.Errorf("overlay: editorial attachments on %q have no sized parent layer", ri.Item.ID)
 		}
 		parent = layers[index]
 	}
-	parentBounds := EntityCardImageBoundsFromCenter(src.Width, src.Height, parent.Position, parent.Size[0], parent.Size[1])
+	parentBounds := editorialAttachmentParentBounds(src.Width, src.Height, parent)
 	if parentBounds.Width <= 0 || parentBounds.Height <= 0 {
 		return nil, fmt.Errorf("overlay: editorial attachment parent %q has invalid final bounds", parent.ID)
 	}
@@ -141,15 +141,37 @@ func appendEditorialAttachmentLayersWithParent(ri resolvedItem, src *semanticPla
 	return layers, nil
 }
 
-// editorialAttachmentParentIndex finds the image an attachment hangs from: the
-// first image layer whose box is already resolved.
+// editorialAttachmentParentIndex finds the layer an attachment hangs from: the
+// first image layer whose box is already resolved, or — for a text-only entity
+// card — the card's own text layer. Image first keeps the historical placement
+// unchanged whenever a portrait exists.
 func editorialAttachmentParentIndex(layers []Layer) int {
 	for index := range layers {
 		if layers[index].Type == "image" && len(layers[index].Size) >= 2 && layers[index].Size[0] > 0 && layers[index].Size[1] > 0 {
 			return index
 		}
 	}
+	for index := range layers {
+		if layers[index].Type == "text" && len(layers[index].Size) >= 2 && layers[index].Size[0] > 0 && layers[index].Size[1] > 0 {
+			return index
+		}
+	}
 	return -1
+}
+
+// editorialAttachmentParentBounds is the box the attachment is placed around.
+// An image is a rendered portrait with the historical entity-card padding; a
+// text parent is its own measured text box, so a date sits below/above the
+// sentence instead of around an imaginary portrait.
+func editorialAttachmentParentBounds(canvasW, canvasH int, parent Layer) editoriallayers.Rect {
+	if parent.Type == "text" && len(parent.Size) >= 2 && len(parent.Position) >= 2 {
+		return editoriallayers.Rect{
+			X: parent.Position[0] - parent.Size[0]/2, Y: parent.Position[1] - parent.Size[1]/2,
+			Width: parent.Size[0], Height: parent.Size[1],
+		}
+	}
+	bounds := EntityCardImageBoundsFromCenter(canvasW, canvasH, parent.Position, parent.Size[0], parent.Size[1])
+	return editoriallayers.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: bounds.Height}
 }
 
 func editorialAttachmentFontSize(width, height int) float64 {

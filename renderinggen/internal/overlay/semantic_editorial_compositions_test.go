@@ -36,6 +36,35 @@ func validEditorialSummaryComposition() map[string]any {
 	}
 }
 
+func TestCompileSemanticSummaryHostItemDoesNotDrawTheHost(t *testing.T) {
+	plan := editorialSummaryPlan(validEditorialSummaryComposition())
+	plan["duration_ms"] = 5000
+	plan["items"] = []any{map[string]any{
+		"id": "scene-1-micro-summary", "scene_id": "scene-1", "kind": "summary",
+		"template_id": "SUMMARY", "start_ms": 1000, "end_ms": 4000,
+	}}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := CompileSemantic(raw)
+	if err != nil {
+		t.Fatalf("compile a summary host item: %v", err)
+	}
+	textLayers := 0
+	for _, layer := range result.Plan.Layers {
+		if strings.Contains(layer.ID, "scene-1-micro-summary") {
+			t.Fatalf("the summary host must not draw its own layer: %+v", layer)
+		}
+		if layer.Type == "text" {
+			textLayers++
+		}
+	}
+	if textLayers != 2 {
+		t.Fatalf("summary text layers = %d, want the two progressive points", textLayers)
+	}
+}
+
 func TestCompileSemanticEditorialSummaryUsesProgressiveRevealAndSourceTiming(t *testing.T) {
 	raw, err := json.Marshal(editorialSummaryPlan(validEditorialSummaryComposition()))
 	if err != nil {
@@ -74,6 +103,55 @@ func TestCompileSemanticEditorialSummaryUsesProgressiveRevealAndSourceTiming(t *
 		if layer.Animation == nil && len(layer.TextAnimators) == 0 {
 			t.Fatalf("summary layer %q has no resolved progressive motion", layer.ID)
 		}
+	}
+}
+
+func TestCompileSemanticTextEntityCardPlacesItsDateBelowTheCard(t *testing.T) {
+	composition := map[string]any{
+		"schema_version": "editorial_composition.v1", "composition_id": "entity-text-date",
+		"scene_id": "scene-1", "window": map[string]any{"start_us": 0, "duration_us": 5_000_000},
+		"members": []any{map[string]any{
+			"member_id": "entity-text", "kind": "entity", "entity_id": "person:trump",
+			"start_us": 0, "duration_us": 5_000_000,
+			"attachments": []any{
+				map[string]any{"attachment_id": "date-2025", "role": "date", "value": "2025", "position": "below", "motion_id": "date_calendar_flip"},
+			},
+		}},
+	}
+	plan := editorialSummaryPlan(composition)
+	plan["duration_ms"] = 5000
+	plan["items"] = []any{map[string]any{
+		"id": "entity-text", "scene_id": "scene-1", "entity_id": "person:trump", "kind": "entity_card",
+		"template_id": "PERSON", "preset_id": "phrase_default", "text": "2025 Donald Trump",
+		"start_ms": 0, "end_ms": 5000, "duration_ms": 5000,
+		"params": map[string]any{"width": 640, "height": 140, "position_x": 960, "position_y": 480},
+	}}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := CompileSemantic(raw)
+	if err != nil {
+		t.Fatalf("compile a text-only entity card with a date: %v", err)
+	}
+	var parent, date *Layer
+	for index := range result.Plan.Layers {
+		layer := &result.Plan.Layers[index]
+		if layer.Type != "text" {
+			continue
+		}
+		switch layer.Text {
+		case "2025 Donald Trump":
+			parent = layer
+		case "2025":
+			date = layer
+		}
+	}
+	if parent == nil || date == nil {
+		t.Fatalf("text parent and date layers missing: %+v", result.Plan.Layers)
+	}
+	if date.Position[1] <= parent.Position[1] {
+		t.Fatalf("below date y=%v is not below the card text y=%v", date.Position[1], parent.Position[1])
 	}
 }
 

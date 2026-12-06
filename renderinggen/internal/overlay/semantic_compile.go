@@ -203,6 +203,16 @@ func resolveSemanticItems(src *semanticPlan) ([]resolvedItem, error) {
 		if err != nil {
 			return nil, err
 		}
+		if isSummaryHostItem(item) {
+			// The host has no visual contract to resolve: the summary sidecar
+			// owns its content, and compileItem emits no layer for it. Keep the
+			// timeline envelope so the child plan still has a valid item.
+			out = append(out, resolvedItem{
+				Item: item, Kind: ItemKind("summary"),
+				Start: envelope.Start, End: envelope.End, Params: item.Params,
+			})
+			continue
+		}
 		spec, kind, err := classifyItem(item)
 		if err != nil {
 			return nil, err
@@ -259,6 +269,12 @@ func resolveItemEnvelope(item semanticItem, src *semanticPlan) (itemEnvelope, er
 		return itemEnvelope{}, err
 	}
 	return itemEnvelope{Start: start, End: end}, nil
+}
+
+// isSummaryHostItem reports PipelineGen's progressive-summary host. It is a
+// clip window, not content: the sidecar expands into the phrase items.
+func isSummaryHostItem(item semanticItem) bool {
+	return strings.EqualFold(strings.TrimSpace(item.Kind), "summary")
 }
 
 // classifyItem resolves the template registry row and the authoritative kind.
@@ -398,6 +414,12 @@ func resolveItemMap(item semanticItem, kind ItemKind, src *semanticPlan, envelop
 // image asset.
 func compileItem(ri resolvedItem, src *semanticPlan, registry *assetRegistry, geoRegistry *geofeatures.Registry) ([]Layer, error) {
 	switch {
+	case strings.EqualFold(strings.TrimSpace(string(ri.Kind)), "summary"):
+		// The summary host is PipelineGen's render unit for the sidecar: it
+		// owns the clip window so the final-job manifest can replace it, while
+		// expandEditorialCompositions already lowered the points into phrase
+		// items. Rendering the host would duplicate the summary.
+		return nil, nil
 	case isChainKind(ri.Kind):
 		return compileChainItem(ri, src, registry, geoRegistry)
 	case isGroupKind(ri.Kind):

@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/color"
+	"image/png"
 	"io"
 	"math"
 	"os"
@@ -366,6 +368,14 @@ func TestEditorialMapCalloutVulkanCanary(t *testing.T) {
 	if err := os.WriteFile(planPath, planBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if destination := os.Getenv("CHRONON_MAP_CALLOUT_EVIDENCE_DIR"); destination != "" {
+		if err := os.MkdirAll(destination, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(destination, "editorial-map-callout-plan.json"), planBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	videoPath := filepath.Join(t.TempDir(), "editorial-map-callout.rgba")
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
@@ -383,7 +393,9 @@ func TestEditorialMapCalloutVulkanCanary(t *testing.T) {
 		t.Fatalf("map callout raw bytes=%d, want %d (60 RGBA frames)", info.Size(), want)
 	}
 	cardSamples := make(map[string]int)
-	for _, frame := range []int64{0, 30, 59} {
+	// Frame 0 is the choreography's pre-entry: the card is still transparent
+	// there, so the visibility sample starts once its entrance has completed.
+	for _, frame := range []int64{30, 45, 59} {
 		pixels := readCanaryRGBAFrame(t, videoPath, frame, frameBytes)
 		cardSamples[fmt.Sprint(frame)] = countRGBAColor(pixels, 1280, int(card.Position[0]+640), int(card.Position[1]+360), 12, func(r, g, b byte) bool { return r > 130 && g < 100 && b < 100 })
 		if cardSamples[fmt.Sprint(frame)] < 40 {
@@ -402,8 +414,37 @@ func TestEditorialMapCalloutVulkanCanary(t *testing.T) {
 	if math.Hypot(frame59X-frame30X, frame59Y-frame30Y) < 12 {
 		t.Fatalf("camera-sampled leader anchor did not move at least 12px: frame30=(%.1f,%.1f), frame59=(%.1f,%.1f)", frame30X, frame30Y, frame59X, frame59Y)
 	}
+	// The native pin must sit under the camera-projected endpoint, not at the
+	// unprojected canvas offset. Count the contract ring colour; the white core
+	// is indistinguishable from a light basemap.
+	pinSamples := make(map[string]int)
+	pinProjected := make(map[string][]float64)
+	for _, frame := range []int64{30, 45, 59} {
+		pixels := readCanaryRGBAFrame(t, videoPath, frame, frameBytes)
+		if destination := os.Getenv("CHRONON_MAP_CALLOUT_EVIDENCE_DIR"); destination != "" {
+			if err := os.MkdirAll(destination, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeCanaryDebugPNG(t, pixels, 1280, 720, filepath.Join(destination, fmt.Sprintf("debug-frame-%02d.png", frame)))
+		}
+		projectedX, projectedY := projectMapPin(pin, *mapMove, compiled.Plan.CameraSamples[frame].Camera, 1280, 720)
+		pinProjected[fmt.Sprint(frame)] = []float64{projectedX, projectedY}
+		pinSamples[fmt.Sprint(frame)] = countRGBAColor(pixels, 1280, int(projectedX), int(projectedY), 14, func(r, g, b byte) bool {
+			return r > 35 && int(r) > int(g)+15 && int(r) > int(b)+15
+		})
+		if pinSamples[fmt.Sprint(frame)] < 20 {
+			redCount, redBounds := canaryColorBounds(pixels, 1280, 720, func(r, g, b byte) bool {
+				return r > 35 && int(r) > int(g)+15 && int(r) > int(b)+15
+			})
+			basemapCount, _ := canaryColorBounds(pixels, 1280, 720, func(r, g, b byte) bool {
+				return r < 45 && g >= 35 && g < 75 && b >= 65 && b < 115
+			})
+			t.Fatalf("camera-projected pin marker has only %d ring pixels at frame %d (projected %.1f,%.1f); whole-frame red pixels=%d bounds=%v basemap pixels=%d",
+				pinSamples[fmt.Sprint(frame)], frame, projectedX, projectedY, redCount, redBounds, basemapCount)
+		}
+	}
 	leaderPixels := make(map[string]int)
-	for _, frame := range []int64{0, 30, 59} {
+	for _, frame := range []int64{30, 45, 59} {
 		pixels := readCanaryRGBAFrame(t, videoPath, frame, frameBytes)
 		point := [2]float64{sampleTrack(leader.Animation.Tracks[0].Keyframes, frame) + 640, sampleTrack(leader.Animation.Tracks[1].Keyframes, frame) + 360}
 		leaderPixels[fmt.Sprint(frame)] = countRGBAColor(pixels, 1280, int(point[0]), int(point[1]), 5, func(r, g, b byte) bool { return r > 180 && g > 170 && b > 150 })
@@ -442,7 +483,7 @@ func TestEditorialMapCalloutVulkanCanary(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(destination, "editorial-map-callout.timing.json"), timingBytes, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		report := map[string]any{"schema": "editorial_map_callout_vulkan.v1", "certification": "pass", "backend": timing.Job.GPU.EffectiveBackend, "gpu_submissions": timing.Job.GPU.Submissions, "execution_downgrade_count": timing.Job.ExecutionDowngradeCount, "expected_frames": 60, "actual_frames": timing.FramesTotal, "allowed_frame_tolerance": 0, "raw_rgba_bytes": info.Size(), "raw_rgba_sha256": hashCanaryFile(t, videoPath), "chronon_cli_sha256": hashCanaryFile(t, bin), "fixed_card_photo_pixels": cardSamples, "leader_anchor_pixels": leaderPixels, "camera_projected_pin_start": []float64{startX, startY}, "camera_projected_pin_end": []float64{endX, endY}, "camera_projected_pin_frame30": []float64{frame30X, frame30Y}, "camera_projected_pin_frame59": []float64{frame59X, frame59Y}}
+		report := map[string]any{"schema": "editorial_map_callout_vulkan.v1", "certification": "pass", "backend": timing.Job.GPU.EffectiveBackend, "gpu_submissions": timing.Job.GPU.Submissions, "execution_downgrade_count": timing.Job.ExecutionDowngradeCount, "expected_frames": 60, "actual_frames": timing.FramesTotal, "allowed_frame_tolerance": 0, "raw_rgba_bytes": info.Size(), "raw_rgba_sha256": hashCanaryFile(t, videoPath), "chronon_cli_sha256": hashCanaryFile(t, bin), "fixed_card_photo_pixels": cardSamples, "leader_anchor_pixels": leaderPixels, "camera_projected_pin_start": []float64{startX, startY}, "camera_projected_pin_end": []float64{endX, endY}, "camera_projected_pin_frame30": []float64{frame30X, frame30Y}, "camera_projected_pin_frame59": []float64{frame59X, frame59Y}, "pin_marker_pixels": pinSamples, "pin_projected_screen": pinProjected}
 		reportBytes, err := json.MarshalIndent(report, "", "  ")
 		if err != nil {
 			t.Fatal(err)
@@ -451,6 +492,255 @@ func TestEditorialMapCalloutVulkanCanary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// TestAnimationGroupSequenceRenderCanary is the opt-in Vulkan proof for ED-25:
+// one sequence_v1 group owns three image members, each with its own window, and
+// the decoded frames are checked at every member's pre-entry, entrance gate,
+// hold and post-exit boundary. The declared tolerance is the authored six-frame
+// entrance window; the blank boundaries allow no drift.
+func TestAnimationGroupSequenceRenderCanary(t *testing.T) {
+	bin := chrononBinFor(t)
+	assetsRoot := groupCanaryAssetsRoot(t)
+	assetPath := filepath.Join(assetsRoot, "assets", "semantic", "member-a.png")
+	assetHash := fixtureSHA256(t, assetPath)
+
+	type sequenceMember struct {
+		id                            string
+		offsetMS, endMS               int64
+		startFrame, endFrame, centerX int
+	}
+	members := []sequenceMember{
+		{id: "sequence-a", offsetMS: 250, endMS: 1250, startFrame: 6, endFrame: 30, centerX: 160},
+		{id: "sequence-b", offsetMS: 750, endMS: 1750, startFrame: 18, endFrame: 42, centerX: 320},
+		{id: "sequence-c", offsetMS: 1250, endMS: 2000, startFrame: 30, endFrame: 48, centerX: 480},
+	}
+	const entranceFrames = 6
+	items := make([]any, 0, len(members))
+	groupMembers := make([]any, 0, len(members))
+	for _, member := range members {
+		items = append(items, map[string]any{
+			"id": member.id, "scene_id": "scene-1", "kind": "image",
+			"template_id": "IMAGE_OVERLAY", "preset_id": "image_focus_in",
+			"start_ms": 0, "end_ms": 2500,
+			"asset_refs": []any{map[string]any{
+				"asset_id": "sequence-asset", "sha256": assetHash,
+				"url": "assets/semantic/member-a.png", "media_type": "image/png",
+			}},
+			"params": map[string]any{"width": 120, "height": 90, "position_x": member.centerX - 320, "position_y": 0},
+		})
+		groupMembers = append(groupMembers, map[string]any{
+			"item_id": member.id, "role": AnimationGroupRoleImage,
+			"offset_ms": member.offsetMS, "end_offset_ms": member.endMS,
+			"motion_id":     "image_focus_reveal",
+			"motion_params": map[string]any{"enter_frames": entranceFrames},
+		})
+	}
+	plan := map[string]any{
+		"schema_version": "renderinggen.overlay-plan.v1",
+		"plan_id":        "sequence-group-canary", "video_id": "sequence-group-canary",
+		"width": 640, "height": 360, "fps_num": 24, "fps_den": 1, "duration_ms": 2500,
+		"background": map[string]any{"kind": "color", "color": []any{0.04, 0.05, 0.07, 1}},
+		"items":      items,
+		"animation_groups": []any{map[string]any{
+			"id": "sequence-group", "start_ms": 0, "end_ms": 2000,
+			"choreography_id": AnimationGroupChoreographySequenceV1,
+			"members":         groupMembers,
+		}},
+	}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiled, err := CompileSemantic(raw)
+	if err != nil {
+		t.Fatalf("compile sequence_v1 canary: %v", err)
+	}
+	for _, member := range members {
+		var layer *Layer
+		for index := range compiled.Plan.Layers {
+			candidate := &compiled.Plan.Layers[index]
+			if candidate.Type == "image" && (candidate.ID == member.id || strings.HasPrefix(candidate.ID, member.id+":")) {
+				layer = candidate
+				break
+			}
+		}
+		if layer == nil {
+			t.Fatalf("sequence member %q has no image layer: %+v", member.id, compiled.Plan.Layers)
+		}
+		if layer.StartFrame != int64(member.startFrame) || layer.StartFrame+layer.DurationFrames != int64(member.endFrame) {
+			t.Fatalf("sequence member %q window = [%d,%d), want [%d,%d)", member.id,
+				layer.StartFrame, layer.StartFrame+layer.DurationFrames, member.startFrame, member.endFrame)
+		}
+	}
+	planBytes, err := json.Marshal(compiled.Plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planPath := filepath.Join(t.TempDir(), "sequence-group-plan.json")
+	if err := os.WriteFile(planPath, planBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	videoPath := filepath.Join(t.TempDir(), "sequence-group-canary.rgba")
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	command := exec.CommandContext(ctx, bin, "render", "--plan", planPath, "--assets-root", assetsRoot,
+		"--backend", "vulkan", "--video-sink", "raw", "--hardware", "none",
+		"--gpu-hot-path-mode", "require_gpu_native", "-o", videoPath)
+	command.Dir = assetsRoot
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("Chronon sequence_v1 Vulkan render failed: %v\n%s", err, tailBytes(output))
+	}
+	const frameBytes = int64(640 * 360 * 4)
+	info, err := os.Stat(videoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := frameBytes * 60; info.Size() != want {
+		t.Fatalf("sequence_v1 raw bytes=%d, want %d (60 RGBA frames)", info.Size(), want)
+	}
+	const visibilityThreshold = 40
+	visibility := make(map[string]map[string]int, len(members))
+	tolerance := make(map[string]int, len(members))
+	for _, member := range members {
+		box := [4]int{member.centerX - 60, member.centerX + 60, 135, 225}
+		preEntry := countCanaryImagePixels(t, videoPath, int64(member.startFrame-1), frameBytes, box)
+		if preEntry > 8 {
+			t.Fatalf("sequence member %q has %d pixels before its entrance at frame %d", member.id, preEntry, member.startFrame-1)
+		}
+		entry := countCanaryImagePixels(t, videoPath, int64(member.startFrame+entranceFrames), frameBytes, box)
+		if entry < visibilityThreshold {
+			t.Fatalf("sequence member %q has only %d pixels at its entrance gate frame %d", member.id, entry, member.startFrame+entranceFrames)
+		}
+		holdFrame := int64((member.startFrame + member.endFrame) / 2)
+		hold := countCanaryImagePixels(t, videoPath, holdFrame, frameBytes, box)
+		if hold < visibilityThreshold {
+			t.Fatalf("sequence member %q has only %d pixels at its hold frame %d", member.id, hold, holdFrame)
+		}
+		postExit := countCanaryImagePixels(t, videoPath, int64(member.endFrame), frameBytes, box)
+		if postExit > 8 {
+			t.Fatalf("sequence member %q has %d pixels after its exit at frame %d", member.id, postExit, member.endFrame)
+		}
+		visibility[member.id] = map[string]int{
+			"pre_entry": preEntry, "entry_gate": entry, "hold": hold, "post_exit": postExit,
+		}
+		tolerance[member.id] = entranceFrames
+	}
+	timingPath := videoPath + ".timing.json"
+	timingBytes, err := os.ReadFile(timingPath)
+	if err != nil {
+		t.Fatalf("read sequence canary timing sidecar: %v", err)
+	}
+	var timing struct {
+		FramesTotal int `json:"frames_total"`
+		Job         struct {
+			ExecutionDowngradeCount int `json:"execution_downgrade_count"`
+			GPU                     struct {
+				EffectiveBackend string `json:"effective_backend"`
+				Submissions      int    `json:"gpu_submissions"`
+			} `json:"gpu"`
+		} `json:"job"`
+	}
+	if err := json.Unmarshal(timingBytes, &timing); err != nil {
+		t.Fatalf("decode sequence canary timing sidecar: %v", err)
+	}
+	if timing.FramesTotal != 60 || timing.Job.GPU.EffectiveBackend != "vulkan" ||
+		timing.Job.GPU.Submissions <= 0 || timing.Job.ExecutionDowngradeCount != 0 {
+		t.Fatalf("sequence canary telemetry is not GPU-certified: %+v", timing)
+	}
+	destination := os.Getenv("CHRONON_SEQUENCE_EVIDENCE_DIR")
+	if destination == "" {
+		return
+	}
+	if err := os.MkdirAll(destination, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(destination, "sequence-group-plan.json"), planBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(destination, "sequence-group.timing.json"), timingBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report := map[string]any{
+		"schema": "editorial_sequence_render_canary.v1", "certification": "pass",
+		"choreography": AnimationGroupChoreographySequenceV1,
+		"backend":      timing.Job.GPU.EffectiveBackend, "gpu_submissions": timing.Job.GPU.Submissions,
+		"execution_downgrade_count": timing.Job.ExecutionDowngradeCount,
+		"expected_frames":           60, "actual_frames": timing.FramesTotal,
+		"canvas":         map[string]int{"width": 640, "height": 360, "fps": 24},
+		"raw_rgba_bytes": info.Size(), "raw_rgba_sha256": hashCanaryFile(t, videoPath),
+		"chronon_cli_sha256":              hashCanaryFile(t, bin),
+		"plan_sha256":                     fmt.Sprintf("%x", sha256.Sum256(planBytes)),
+		"visibility_threshold_pixels":     visibilityThreshold,
+		"entrance_window_frames":          entranceFrames,
+		"allowed_frame_tolerance":         tolerance,
+		"member_visibility_pixels":        visibility,
+		"member_windows":                  [][2]int64{{6, 30}, {18, 42}, {30, 48}},
+		"blank_boundaries_allowed_pixels": 8,
+	}
+	reportBytes, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(destination, "report.json"), append(reportBytes, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeCanaryDebugPNG(t *testing.T, pixels []byte, width, height int, path string) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			i := (y*width + x) * 4
+			img.SetRGBA(x, y, color.RGBA{R: pixels[i], G: pixels[i+1], B: pixels[i+2], A: pixels[i+3]})
+		}
+	}
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, img); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func canaryColorBounds(pixels []byte, width, height int, match func(byte, byte, byte) bool) (int, [4]int) {
+	count := 0
+	bounds := [4]int{width, height, -1, -1}
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			i := (y*width + x) * 4
+			if !match(pixels[i], pixels[i+1], pixels[i+2]) {
+				continue
+			}
+			count++
+			bounds[0] = min(bounds[0], x)
+			bounds[1] = min(bounds[1], y)
+			bounds[2] = max(bounds[2], x)
+			bounds[3] = max(bounds[3], y)
+		}
+	}
+	return count, bounds
+}
+
+func countCanaryImagePixels(t *testing.T, path string, frame, frameBytes int64, box [4]int) int {
+	t.Helper()
+	pixels := readCanaryRGBAFrame(t, path, frame, frameBytes)
+	count := 0
+	for y := box[2]; y < box[3]; y++ {
+		for x := box[0]; x < box[1]; x++ {
+			i := (y*640 + x) * 4
+			if pixels[i] > 120 && pixels[i+1] < 90 && pixels[i+2] < 90 {
+				count++
+			}
+		}
+	}
+	return count
 }
 
 func readCanaryRGBAFrame(t *testing.T, path string, frame, frameBytes int64) []byte {

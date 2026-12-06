@@ -40,6 +40,31 @@ func TestModernMap1UnifiesPinsAboveVectorPlate(t *testing.T) {
 	}
 }
 
+// A camera-following pin is a 3D layer: its position is screen-absolute, the
+// space the camera pose is applied in. A centre-relative point put the decoded
+// marker in the top-left corner instead of the projected endpoint (ED-21).
+func TestMapPinCameraPositionIsScreenAbsolute(t *testing.T) {
+	move := SemanticMapCameraMove{StartZoom: 3, From: SemanticMapPoint{Latitude: 0, Longitude: 0}}
+	resolved := resolvedMap{Zoom: 3, Camera: &move}
+	pin := resolvedMapPin{
+		Contract: SemanticMapPin{Latitude: 0, Longitude: 0.2},
+		RasterX:  640, RasterY: 360,
+		LabelTopLeft: [2]float64{700, 300}, LabelWidth: 100, LabelHeight: 40,
+	}
+	marker, label := Layer{ID: "pin"}, Layer{ID: "label"}
+	positionMapPinForCamera(&marker, &label, pin, &semanticPlan{Width: 1280, Height: 720}, &resolved)
+	worldX, worldY := mapWorldPoint(pin.Contract.Latitude, pin.Contract.Longitude, resolved.Zoom, move.From)
+	wantX, wantY := worldX+640, worldY+360
+	if len(marker.Position) != 3 || marker.Position[0] != wantX || marker.Position[1] != wantY {
+		t.Fatalf("marker position = %v, want the screen-absolute world point (%.1f,%.1f)", marker.Position, wantX, wantY)
+	}
+	wantLabelX := wantX + (pin.LabelTopLeft[0] + pin.LabelWidth/2) - pin.RasterX
+	wantLabelY := wantY - ((pin.LabelTopLeft[1] + pin.LabelHeight/2) - pin.RasterY)
+	if len(label.Position) != 3 || label.Position[0] != wantLabelX || label.Position[1] != wantLabelY {
+		t.Fatalf("label position = %v, want its camera-relative offset (%.1f,%.1f)", label.Position, wantLabelX, wantLabelY)
+	}
+}
+
 // Static routes project through the vector fit without camera LODs.
 func TestModernMap1UnifiesStaticRoutes(t *testing.T) {
 	pins := []any{

@@ -221,11 +221,21 @@ func TestEditorialEntityAttachmentIsCharacterized(t *testing.T) {
 			wantErr: `entity attachment member "photo" escapes its parent image timing`,
 		},
 		{
-			name: "parent has no image",
+			name: "text-only entity card is a valid parent",
 			mutate: func(plan *semanticPlan, _ *editorialCompositionWire) {
-				entityAttachmentParent(plan).Assets = nil
+				parent := entityAttachmentParent(plan)
+				parent.Assets = nil
+				parent.Text = "2025 Donald Trump"
 			},
-			wantErr: `entity attachment member "photo" has no image parent`,
+		},
+		{
+			name: "parent has neither image nor text",
+			mutate: func(plan *semanticPlan, _ *editorialCompositionWire) {
+				parent := entityAttachmentParent(plan)
+				parent.Assets = nil
+				parent.Text = ""
+			},
+			wantErr: `entity attachment member "photo" has no image or text parent`,
 		},
 		{
 			name: "second composition for the same entity",

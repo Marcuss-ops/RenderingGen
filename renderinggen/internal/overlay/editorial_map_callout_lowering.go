@@ -42,6 +42,9 @@ func appendEditorialMapCalloutLayers(plan *Plan, src *semanticPlan, registry *as
 			if err != nil {
 				return err
 			}
+			if err := pinScreenSpaceCalloutPin(plan, item, callout, src, projections); err != nil {
+				return err
+			}
 			layerID := fmt.Sprintf("%s:callout:%s", item.Item.ID, callout.PinID)
 			declaration := editoriallayers.Layer{LayerID: layerID, Role: editoriallayers.RoleMapCallout, AnchorPinID: callout.PinID, Position: callout.Placement, MotionID: callout.MotionID, StartUS: 0, DurationUS: 1, Asset: &editoriallayers.AssetRef{AssetID: callout.Asset.AssetID, SHA256: callout.Asset.SHA256, MediaType: "image/jpeg"}}
 			layoutPlan := &editoriallayers.Plan{
@@ -91,6 +94,81 @@ func mapCalloutFrameWindow(item resolvedItem, callout editorialMapCallout, src *
 		return 0, 0, fmt.Errorf("overlay: map callout %q window is shorter than one frame", callout.PinID)
 	}
 	return startFrame, endFrame - startFrame, nil
+}
+
+// pinScreenSpaceCalloutPin moves the camera-moved pin marker and its label onto
+// the screen-space path used by the card and leader. Chronon does not draw
+// 2.5D-projected shapes or text surfaces on this path, so a pin left as an
+// enable_3d ellipse is simply absent from decoded frames while the basemap
+// image renders. One sampled position track per frame keeps the marker on the
+// same projection the leader ends at.
+func pinScreenSpaceCalloutPin(plan *Plan, item resolvedItem, callout editorialMapCallout, src *semanticPlan, projections []editoriallayers.PinProjection) error {
+	if item.Map == nil || item.Map.Camera == nil || len(projections) == 0 {
+		return nil
+	}
+	resolvedPin, ok := mapResolvedPinByID(item.Map, callout.PinID)
+	if !ok {
+		return fmt.Errorf("overlay: map callout pin %q is missing after map resolution", callout.PinID)
+	}
+	markerID := mapPinLayerID(item.Item.ID, callout.PinID)
+	labelID := mapPinLabelLayerID(item.Item.ID, callout.PinID)
+	fullProjections, err := mapCalloutPinProjections(item, callout, plan, src, item.Start, item.End-item.Start)
+	if err != nil {
+		return err
+	}
+	labelDX := resolvedPin.LabelTopLeft[0] + resolvedPin.LabelWidth/2 - resolvedPin.RasterX
+	labelDY := resolvedPin.LabelTopLeft[1] + resolvedPin.LabelHeight/2 - resolvedPin.RasterY
+	for index := range plan.Layers {
+		layer := &plan.Layers[index]
+		var positionX, positionY float64
+		switch layer.ID {
+		case markerID:
+			// Screen-space shapes are placed by the absolute top-left of their
+			// box; the marker's sampled projection is its centre.
+			positionX = fullProjections[0].X - layer.Size[0]/2
+			positionY = fullProjections[0].Y - layer.Size[1]/2
+		case labelID:
+			// Screen-space text uses the absolute centre of its box.
+			positionX = fullProjections[0].X + labelDX
+			positionY = fullProjections[0].Y + labelDY
+		default:
+			continue
+		}
+		tracks := mapPinScreenTracks(fullProjections, layer.StartFrame)
+		layer.ScreenSpace = true
+		layer.Enable3D = false
+		if layer.Animation == nil {
+			layer.Animation = &LayerAnimation{}
+		}
+		kept := layer.Animation.Tracks[:0]
+		for _, track := range layer.Animation.Tracks {
+			if track.Property != "position_x" && track.Property != "position_y" {
+				kept = append(kept, track)
+			}
+		}
+		layer.Animation.Tracks = append(kept, tracks...)
+		layer.Position = []float64{positionX, positionY}
+	}
+	return nil
+}
+
+// mapPinScreenTracks bakes one position delta per sampled camera frame. The
+// screen-space renderer applies these tracks relative to the layer's static
+// position, which is why the caller stores the frame-zero absolute box there
+// and every key here is a delta from that first sample.
+func mapPinScreenTracks(projections []editoriallayers.PinProjection, startFrame int64) []AnimationTrack {
+	xKeys := make([]AnimationKeyframe, len(projections))
+	yKeys := make([]AnimationKeyframe, len(projections))
+	originX, originY := projections[0].X, projections[0].Y
+	for index, projection := range projections {
+		frame := int64(math.Round(projection.Frame)) - startFrame
+		xKeys[index] = AnimationKeyframe{Frame: frame, Value: projection.X - originX}
+		yKeys[index] = AnimationKeyframe{Frame: frame, Value: projection.Y - originY}
+	}
+	return []AnimationTrack{
+		{Property: "position_x", Easing: "linear", Keyframes: xKeys},
+		{Property: "position_y", Easing: "linear", Keyframes: yKeys},
+	}
 }
 
 // mapCalloutPinProjections is one screen-space anchor per callout frame. A

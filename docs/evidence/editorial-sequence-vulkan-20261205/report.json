@@ -1,0 +1,61 @@
+{
+  "actual_frames": 60,
+  "allowed_frame_tolerance": {
+    "sequence-a": 6,
+    "sequence-b": 6,
+    "sequence-c": 6
+  },
+  "backend": "vulkan",
+  "blank_boundaries_allowed_pixels": 8,
+  "canvas": {
+    "fps": 24,
+    "height": 360,
+    "width": 640
+  },
+  "certification": "pass",
+  "choreography": "sequence_v1",
+  "chronon_cli_sha256": "bd4c134fa8b2b834cdfec29b4ec1318ec5d42a1b031865045ebb80d1d87b45a1",
+  "entrance_window_frames": 6,
+  "execution_downgrade_count": 0,
+  "expected_frames": 60,
+  "gpu_submissions": 123,
+  "member_visibility_pixels": {
+    "sequence-a": {
+      "entry_gate": 8100,
+      "hold": 8100,
+      "post_exit": 0,
+      "pre_entry": 0
+    },
+    "sequence-b": {
+      "entry_gate": 8100,
+      "hold": 8100,
+      "post_exit": 0,
+      "pre_entry": 0
+    },
+    "sequence-c": {
+      "entry_gate": 8100,
+      "hold": 8100,
+      "post_exit": 0,
+      "pre_entry": 0
+    }
+  },
+  "member_windows": [
+    [
+      6,
+      30
+    ],
+    [
+      18,
+      42
+    ],
+    [
+      30,
+      48
+    ]
+  ],
+  "plan_sha256": "2c58963c423512c8c1f6a0a42da887d89482f2d441a9e68e3cb7457adf724b1e",
+  "raw_rgba_bytes": 55296000,
+  "raw_rgba_sha256": "fcfe7e5f23b91bdc0b49cf699a7a42ad0f8c40c4b67f7304d5b253ba7cb290ca",
+  "schema": "editorial_sequence_render_canary.v1",
+  "visibility_threshold_pixels": 40
+}

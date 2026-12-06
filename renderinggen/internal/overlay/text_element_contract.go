@@ -21,6 +21,14 @@ func validateTextElementContract(item semanticItem) error {
 	if isChainKind(ItemKind(strings.ToLower(strings.TrimSpace(item.Kind)))) {
 		return nil
 	}
+	// The summary host is PipelineGen's render unit for a progressive-summary
+	// sidecar, not content: expandEditorialCompositions owns the phrase text,
+	// timing and layout, and compileItem deliberately emits no layer for the
+	// host. Requiring producer text here would force a placeholder string into
+	// the wire for an item that must never draw.
+	if strings.EqualFold(strings.TrimSpace(item.Kind), "summary") {
+		return nil
+	}
 	templateID := strings.TrimSpace(item.Template)
 	styleID := strings.TrimSpace(item.StyleID)
 	text := strings.TrimSpace(item.Text)
