@@ -2,7 +2,8 @@
 
 - **Priorità:** P2
 - **Stato:** implementato offline il 2026-12-07; resta aperto il replay di 3 job
-  reali (criterio 6).
+  reali (criterio 6), non eseguibile finché il worker aggiornato non riceve
+  traffico (verificato 2026-12-07 15:00Z: zero `render_segment` dal deploy).
 - **Owner canonico:** `renderinggen/internal/processor/finalize_job.go` +
   `renderinggen/internal/processor/segments.go`
 - **Origine:** analisi job 2026-12-04
@@ -79,8 +80,13 @@ l'ordine e i fatti, non due.
 - [ ] Replay di 3 job reali: wall del post, numero di passate per artefatto e
       quota di `worker_decode_us` allegati. Se il numero di passate non scende,
       il ticket resta aperto con il motivo (il collo di bottiglia è altrove).
-      **Bloccato:** richiede 3 run reali e la finestra del worker; il checkout
-      non le contiene.
+      **Bloccato (verificato 2026-12-07 15:00Z):** il worker live esegue il
+      binario nuovo da `12:57:53Z` (`/usr/local/bin/renderinggen` mtime
+      `12:25:01Z`, `gpu_lanes=1 admission_lookahead=1`), ma da allora il
+      journal non contiene **nessun** `render_segment`: senza traffico non
+      esiste la finestra con `artifact_decode_passes` che il criterio chiede.
+      Serve una run del Producer (uno `script.generate` con overlay) dopo il
+      deploy, non una modifica al repository.
 
 ## Implementazione offline (2026-12-07)
 

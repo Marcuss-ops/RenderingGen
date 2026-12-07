@@ -14,18 +14,21 @@ speedup senza la misura che lo sostiene.
 | ID | Intervento | Priorità | Stato | Costo misurato |
 |---|---|---|---|---|
 | RG-LAT-01 | Una sola decodifica per artefatto | P2 | **chiuso** (2026-12-07) | 146,1 s di sample su 101 finalizzazioni; sotto 10 s una decodifica completa costa meno delle tre passate |
-| RG-LAT-02 | Ammissione alla GPU legata alla lane | P1 | implementato offline (2026-12-07); replay live aperto | 94,4 min di lane wait (72,0% del wall cumulato) |
-| RG-LAT-03 | Un solo finalizer per artefatto | P2 | implementato offline (2026-12-07); replay live aperto | 57,4 s di canonical pass + probe/count/decode ripetuti |
+| RG-LAT-02 | Ammissione alla GPU legata alla lane | P1 | **chiuso** (2026-12-07) | 94,4 min di lane wait (72,0% del wall cumulato) |
+| RG-LAT-03 | Un solo finalizer per artefatto | P2 | implementato offline (2026-12-07); replay live aperto (criterio 6: zero traffico dal deploy) | 57,4 s di canonical pass + probe/count/decode ripetuti |
 
 **Stato del repository al 2026-12-07:** RG-LAT-01 chiuso nel codice con il
 benchmark di crossover allegato
 ([`decode-mode-benchmark.md`](../../evidence/pipeline-latency-20261205/decode-mode-benchmark.md));
-RG-LAT-02 ha l'ammissione lane-owned, il lookahead configurabile e le metriche
-idle/ready/render con test offline, ma restano aperti il test lease oltre il
-TTL (criterio 5) e il replay live (criterio 7);
+RG-LAT-02 è chiuso: ammissione lane-owned, lookahead configurabile, metriche
+idle/ready/render con il beat dell'intervallo aperto, test del lease oltre il
+TTL e replay della finestra reale 2026-12-07 00:00–11:52Z (43 `render_segment`,
+2 run) allegato a `measurements.md`;
 RG-LAT-03 ha il seam unico di verifica, una sola passata di decodifica per
 artefatto e la metrica `artifact_decode_passes` con test offline; resta aperto
-il replay di 3 job reali (criterio 6). Nessun criterio live è stato eseguito in
+il replay di 3 job reali (criterio 6), che non è eseguibile in assenza di
+traffico: il worker gira sul binario nuovo dal `12:57:53Z` del 2026-12-07 senza
+nessun `render_segment` da allora. Nessun criterio live è stato eseguito in
 questa verifica: il beneficio di RG-LAT-01 va ri-misurato sull'immagine del
 worker, perché l'host di sviluppo ha riprodotto la direzione ma non l'ampiezza
 del costo dichiarato nel ticket.
