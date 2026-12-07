@@ -103,3 +103,35 @@ richiesto da `RG-LAT-01`.
 - Microbenchmark e clip sintetica non sostituiscono un A/B su job reali.
 - Il journal non registra il numero di processi ffmpeg: il conteggio delle
   passate viene dal codice, non dalla telemetria.
+
+## Replay RG-LAT-02 — finestra reale 2026-12-07
+
+**Origine:** `journalctl -u renderinggen-worker --since '2026-12-07 00:00'
+--until '2026-12-07 11:52' -o cat`, cioè la finestra reale più recente prima del
+restart del worker alle 11:52 UTC. Stesse righe JSON per job della sezione
+precedente (`lane_wait_ms` da `job_state=waiting_gpu`, `render_ms` da
+`item_metrics`).
+
+**Popolazione:** 43 job `render_segment`, 2 parent
+(`albano-romina-20261207-deployed-validation` e `…-r1`), `gpu_lanes=1`,
+`pipeline_workers=3` — la configurazione live dell'host.
+
+| fase | p50 | p90 | max | somma |
+|---|---:|---:|---:|---:|
+| lane wait | 9,1 s | 15,6 s | 17,3 s | 7,0 min |
+| render | 4,8 s | 6,6 s | 10,5 s | 3,6 min |
+
+**Span per run:** 1465 s (run principale, 42 figli), 1 s (`…-r1`, un figlio).
+Finestra osservata: 3137 s.
+
+**Conclusione sul numero di lane:** `p50(lane_wait) = 9,1 s` contro
+`p50(render) = 4,8 s`, quindi la regola di `internal/config/lane_parity.go`
+(`p50(lane_wait) >= p50(render)` → non alzare le lane) **scatta anche in questa
+finestra**. `gpu_lanes` resta 1; il seguito è il numero di daemon o il lookahead.
+
+**Limite di questa finestra.** È stata registrata dal binario precedente, che non
+espone `renderinggen_worker_lane_state_seconds_total`: il riparto idle / ready /
+render esiste solo dal deploy di `00be410` in poi. Le quote di lane occupata
+vanno quindi lette da quella serie su una finestra successiva, non da qui. Con
+`gpu_lanes=1` non c'è nemmeno parallelismo di lane da separare: `ready` misura
+l'hand-off, non la contesa tra lane.

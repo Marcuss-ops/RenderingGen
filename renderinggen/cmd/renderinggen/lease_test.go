@@ -33,13 +33,23 @@ type fakeQueue struct {
 	// status answers attempt n (1-based); the last entry repeats forever. A
 	// nil status means 200.
 	status []int
-	server *httptest.Server
+	// progress counts the frames=0 liveness ticks the worker published while
+	// a claimed job waited for admission.
+	progress int
+	server   *httptest.Server
 }
 
 func newFakeQueue(t *testing.T, statuses ...int) *fakeQueue {
 	t.Helper()
 	f := &fakeQueue{status: statuses}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/progress") {
+			f.mu.Lock()
+			f.progress++
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		if !strings.HasSuffix(r.URL.Path, "/renew") {
 			t.Errorf("unexpected queue request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -74,6 +84,12 @@ func (f *fakeQueue) renewAttempts() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.attempts
+}
+
+func (f *fakeQueue) progressTicks() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.progress
 }
 
 // timingsFor builds the renewal budget under test. Attempts/backoff are explicit

@@ -235,55 +235,11 @@ func runPrepPool(ctx context.Context, q *queue.Client, proc *processor.Processor
 		// withLeaseVoid so renewal never stops while the job waits.
 		var prepared *processor.PreparedJob
 		handoffErr := withLeaseVoid(ctx, job, q, timings, func(jobCtx context.Context) error {
-			// Admission is not a stall: the job is claimed and already RUNNING
-			// while it waits for a token or a queue slot. Start the frames=0
-			// heartbeat before the token wait (not only before the enqueue) so
-			// a full admission budget cannot age the claim into a false stall.
-			// withLeaseVoid renews the lease over the same interval.
-			heartbeatCtx, stopHeartbeat := context.WithCancel(jobCtx)
-			defer stopHeartbeat()
-			go func() {
-				ticker := time.NewTicker(gpuLaneWaitHeartbeatInterval)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-heartbeatCtx.Done():
-						return
-					case <-ticker.C:
-						if err := q.ReportProgress(heartbeatCtx, job.ID, job.LeaseGeneration, 0, 0); err != nil {
-							workerlog.ByJobID(job.ID).Warnf("gpu lane wait heartbeat: %v", err)
-						}
-					}
-				}
-			}()
-			if err := admission.acquire(jobCtx); err != nil {
-				return err
-			}
-			tokenHeld := true
-			defer func() {
-				if tokenHeld {
-					admission.release()
-				}
-			}()
 			var err error
-			prepared, err = proc.PrepareJob(jobCtx, job)
-			if err != nil {
-				return err
-			}
-			// The interval from here to the dequeue is this job's admission
-			// wait on the GPU. The lane records it after dequeuing, before
-			// RunGPU starts writing the job metrics; recording it here after
-			// the enqueue races with the GPU lane on PreparedJob.Metrics.
-			laneWaitStart := time.Now()
-			if err := admission.enqueue(jobCtx, &preppedJob{job: job, prepared: prepared, laneWaitStarted: laneWaitStart}); err != nil {
-				cleanupPreparedWorkspace(prepared, job.ID)
-				return err
-			}
-			// Ownership of the token passes to the GPU lane, which releases it
-			// after the render (not at dequeue: the rendering job still counts
-			// against the admission budget).
-			tokenHeld = false
-			return nil
+			prepared, err = handoffPrepared(jobCtx, q, job, admission, gpuLaneWaitHeartbeatInterval, func(ctx context.Context) (*processor.PreparedJob, error) {
+				return proc.PrepareJob(ctx, job)
+			})
+			return err
 		})
 		if handoffErr != nil {
 			if ctx.Err() != nil {
@@ -306,6 +262,69 @@ func runPrepPool(ctx context.Context, q *queue.Client, proc *processor.Processor
 			continue
 		}
 	}
+}
+
+// runAdmissionHeartbeat publishes the frames=0 liveness tick while a claimed
+// job waits for admission. The native Vulkan renderer reports no frame
+// milestones, so without this tick the queue would see silence from claim to
+// first artifact and could age a perfectly healthy queued job into a stall.
+func runAdmissionHeartbeat(ctx context.Context, q *queue.Client, job *queue.Job, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := q.ReportProgress(ctx, job.ID, job.LeaseGeneration, 0, 0); err != nil {
+				workerlog.ByJobID(job.ID).Warnf("gpu lane wait heartbeat: %v", err)
+			}
+		}
+	}
+}
+
+// handoffPrepared runs the admission-aware hand-off for one claimed render
+// job: heartbeat, then a preparation token, then PrepareJob, then the enqueue.
+//
+// It MUST be called inside withLeaseVoid. Admission is not a stall — the job is
+// claimed and RUNNING while it waits for a token or a queue slot — so the
+// frames=0 heartbeat starts before the token wait, not only before the enqueue,
+// and the lease is renewed across the whole interval. Without that, a full
+// admission budget could outlive the lease, the queue would requeue the job and
+// this worker would render a duplicate.
+//
+// The preparation token is returned on every failure path here. On success it
+// is NOT returned: ownership passes to the GPU lane, which releases it after
+// the render, because a job occupying the GPU still counts against the budget.
+func handoffPrepared(ctx context.Context, q *queue.Client, job *queue.Job, admission *admissionQueue, heartbeatEvery time.Duration, prepare func(context.Context) (*processor.PreparedJob, error)) (*processor.PreparedJob, error) {
+	heartbeatCtx, stopHeartbeat := context.WithCancel(ctx)
+	defer stopHeartbeat()
+	go runAdmissionHeartbeat(heartbeatCtx, q, job, heartbeatEvery)
+
+	if err := admission.acquire(ctx); err != nil {
+		return nil, err
+	}
+	tokenHeld := true
+	defer func() {
+		if tokenHeld {
+			admission.release()
+		}
+	}()
+
+	prepared, err := prepare(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The interval from here to the dequeue is this job's admission wait on the
+	// GPU. The lane records it after dequeuing, before RunGPU starts writing the
+	// job metrics; recording it here after the enqueue would race with the GPU
+	// lane on PreparedJob.Metrics.
+	if err := admission.enqueue(ctx, &preppedJob{job: job, prepared: prepared, laneWaitStarted: time.Now()}); err != nil {
+		cleanupPreparedWorkspace(prepared, job.ID)
+		return nil, err
+	}
+	tokenHeld = false
+	return prepared, nil
 }
 
 // runGPULane is the only stage that invokes Chronon. One goroutine runs per

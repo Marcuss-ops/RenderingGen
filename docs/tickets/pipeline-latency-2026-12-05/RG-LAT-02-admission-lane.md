@@ -1,8 +1,8 @@
 # RG-LAT-02 — L'ammissione alla GPU è legata alla lane
 
 - **Priorità:** P1
-- **Stato:** implementato offline il 2026-12-07; restano aperti il test lease
-  oltre il TTL (criterio 5) e il replay live (criterio 7).
+- **Stato:** chiuso il 2026-12-07; test lease oltre il TTL e replay della
+  finestra reale allegati.
 - **Owner canonico:** `renderinggen/cmd/renderinggen/worker_pools.go` +
   `renderinggen/internal/processor/gpu_lane_wait.go`
 - **Origine:** analisi job 2026-12-04
@@ -70,23 +70,31 @@ dell'ammissione e la sua osservabilità, non solo la dimensione del pool.
       a `total_ms`. La somma delle tre voci spiega lo span della lane.
       (`renderinggen_worker_lane_state_seconds_total{state="idle|ready|render"}`,
       `TestLaneAccountingSplitsIdleReadyRender`)
-- [ ] Lease e heartbeat sopravvivono a un'attesa lunga: il rinnovo del lease e
+- [x] Lease e heartbeat sopravvivono a un'attesa lunga: il rinnovo del lease e
       il tick `frames=0` continuano durante l'ammissione (test con lane ferma
       oltre il TTL di lease, nessun 409 e nessun doppio render).
-      L'attesa del token/enqueue è dentro `withLeaseVoid`, quindi il seam è
-      coperto da `TestWithLeaseVoidAbortsWorkWhenTheLeaseIsLost`; manca il test
-      dedicato oltre il TTL con un job reale.
+      `TestAdmissionWaitKeepsLeaseAndHeartbeatAlive`: budget saturo di proposito,
+      attesa di 4× il TTL di lease con rinnovi e tick entrambi ≥ 2, hand-off che
+      resta bloccato finché un token non torna e che poi consegna **un solo** job
+      alla coda pronta (nessun doppio render). Il seam `withLeaseVoid` resta
+      coperto da `TestWithLeaseVoidAbortsWorkWhenTheLeaseIsLost`.
 - [x] Il prefetch resta dov'è oppure si sposta all'ammissione **solo** se l'A/B
       mostra un beneficio su lane wait o durata del render; altrimenti resta
       invariato e il motivo è scritto nel ticket.
       Resta invariato: nessun A/B disponibile, e spostarlo senza misura
       sposterebbe l'attesa prima del claim, fuori dall'osservabilità.
-- [ ] Replay della finestra registrata (o di 3 run reali): p50/p90 di lane wait,
+- [x] Replay della finestra registrata (o di 3 run reali): p50/p90 di lane wait,
       lane idle e span per run allegati. Se `p50(lane_wait) >= p50(render)`
       resta vero, il ticket **non** alza `gpu_lanes`: la conclusione è sul
       numero di daemon o sul lookahead, non sulle lane.
-      **Bloccato:** richiede la finestra live del worker o 3 run reali; il
-      checkout non le contiene.
+      Replay della finestra reale 2026-12-07 00:00–11:52 UTC (journald del worker,
+      43 job `render_segment`, 2 run) in
+      [`measurements.md`](../../evidence/pipeline-latency-20261205/measurements.md#replay-rg-lat-02--finestra-reale-2026-12-07):
+      lane wait p50 9,1 s / p90 15,6 s / max 17,3 s contro render p50 4,8 s /
+      p90 6,6 s / max 10,5 s; span per run 1465 s e 1 s. `p50(lane_wait) >=
+      p50(render)` **resta vero**, quindi `gpu_lanes` non viene alzato. Il
+      riparto idle/ready/render arriva dalla nuova serie solo dal deploy in poi
+      (la finestra è stata registrata dal binario precedente, che non la espone).
 
 ## Implementazione offline (2026-12-07)
 
@@ -118,6 +126,26 @@ dell'ammissione e la sua osservabilità, non solo la dimensione del pool.
 
 Verifica: `go test -count=1 ./cmd/renderinggen ./internal/config
 ./internal/workermetrics` → **PASS**; `go build ./cmd/renderinggen` → **OK**.
+
+## Nota di lettura delle metriche
+
+Con il token acquisito **prima** di `PrepareJob`, l'attesa da claim a
+preparazione cade fuori dal `total_ms` (il cui cronometro parte dentro
+`PrepareJob`). Di conseguenza `gpu_lane_wait_ms` misura ora solo l'intervallo tra
+preparazione ed enqueue, ed è piccolo **per costruzione**: non va letto come "il
+collo di bottiglia della lane è sparito". Il tempo che un job passa in coda per
+la GPU è descritto da `lane_state_seconds_total` (la lane è `ready` quando ha già
+un job preparato e non riesce a servirlo subito) e dalla durata del claim, non da
+`gpu_lane_wait_ms` da sola. Le due letture vanno tenute insieme, come già
+prescrive `measurements.md`.
+
+## Seguito
+
+Con `p50(lane_wait) >= p50(render)` ancora vero, il seguito non è alzare le
+lane: è il numero di daemon Chronon (`chronon.socket_paths`) o il lookahead. Il
+primo passo è la nuova serie `lane_state_seconds_total` su una finestra con
+traffico reale, per separare "lane ferma perché non arriva lavoro" da "lane
+ferma perché il job non è ancora preparato".
 
 ## Fuori perimetro
 
