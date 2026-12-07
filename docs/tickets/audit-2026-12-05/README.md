@@ -19,7 +19,7 @@ Ticket aperti dalla campagna di bonifica. Un ticket per finding; lo stato è agg
 | P2-5 | `Service.SubmitBatch` è morto | P2 | risolto |
 | P2-6 | `storage.Get` copia i byte per ogni waiter | P2 | risolto |
 | P2-7 | Claim PostgreSQL: 4 statement per job in una transazione con lock | P2 | chiuso (documentato) |
-| P2-8 | Il pin del backend pubblicato salta in CI | P2 | bloccato |
+| P2-8 | Il pin del backend pubblicato salta in CI | P2 | risolto (2026-12-07) |
 | P2-9 | `check_gpu_lane_profiles.py` hardcodes la topologia | P2 | risolto |
 | P2-10 | Il reuse IPC si basa sul testo del daemon e sull'esistenza del file | P2 | risolto |
 | P2-11 | `prepare_asset_resolve_ms` somma durate concorrenti e supera il totale | P2 | risolto |
@@ -36,7 +36,7 @@ Ticket aperti dalla campagna di bonifica. Un ticket per finding; lo stato è agg
 | P3-6 | Allowlist deadcode con alternative stale | P3 | risolto |
 | P3-7 | Binari untracked/ignorati | P3 | risolto |
 | P3-8 | Il test CI duplica i comandi esatti | P3 | risolto |
-| P3-9 | Il test di sync del corpus salta senza sibling | P3 | bloccato |
+| P3-9 | Il test di sync del corpus salta senza sibling | P3 | risolto (2026-12-07) |
 | P3-10 | `Service.SubmitIdempotent` mantiene un secondo percorso di idempotenza non atomico | P3 | risolto |
 | P3-11 | Il blur della catena cumulativa è letto solo dal primo layer | P3 | risolto |
 
@@ -50,9 +50,10 @@ misurato con `BenchmarkSinkLog`: ~4,6 µs/op, 368 B/op, 5 alloc/op), **P3-4** e
 **P3-5** (decisioni accettate, con la finestra di protezione del GC verificata
 contro il timer da 30m).
 
-Restano **bloccati** P2-8 (serve il checkout sibling PipelineGen) e P3-9 (serve
-il workspace multi-repo del corpus): chiuderli senza la prova violerebbe la
-regola della campagna, quindi il motivo resta scritto nel ticket.
+P2-8 e P3-9 non sono più bloccati: nel workspace multi-repo il sibling
+PipelineGen e il corpus sono presenti, e i due test girano e passano
+(2026-12-07). Restano bloccati solo i criteri live che richiedono infrastruttura
+non presente nel checkout.
 
 ## Seconda passata — 2026-12-05 (audit read-only)
 

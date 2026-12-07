@@ -8,13 +8,19 @@ import (
 	"testing"
 )
 
-// findWorkspaceRoot walks up from start until it finds the go.work that joins
-// PipelineGen, RenderingGen and Chronon3d; ok=false when there is none.
+// findWorkspaceRoot walks up from start until it finds a directory that holds
+// a sibling PipelineGen checkout (whichever name it has locally). The workspace
+// does not require a go.work: this checkout joins the repositories by layout,
+// and requiring a file that does not exist would keep the pin permanently
+// skipped (ticket P2-8).
 func findWorkspaceRoot(start string) (string, bool) {
 	dir := start
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.work")); err == nil {
-			return dir, true
+		for _, sibling := range []string{"refactored", "PipelineGen"} {
+			root := filepath.Join(dir, sibling)
+			if info, err := os.Stat(filepath.Join(root, "go.mod")); err == nil && !info.IsDir() {
+				return dir, true
+			}
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -23,6 +29,40 @@ func findWorkspaceRoot(start string) (string, bool) {
 		dir = parent
 	}
 }
+
+// findBackendDeclaration returns the first Go file under root that declares
+// BackendChrononVulkan with a string literal. The owner is free to move the
+// constant between packages (cliprender re-exports kernel/media today); what
+// the pin forbids is the value drifting from the worker's published identity.
+func findBackendDeclaration(root string) (string, []byte, error) {
+	var foundPath string
+	var found []byte
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || filepath.Ext(path) != ".go" || len(found) > 0 {
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if declPattern.Match(raw) {
+			foundPath, found = path, raw
+		}
+		return nil
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	if len(found) == 0 {
+		return "", nil, os.ErrNotExist
+	}
+	return foundPath, found, nil
+}
+
+var declPattern = regexp.MustCompile(`BackendChrononVulkan\s+RenderBackend\s*=\s*"([^"]+)"`)
 
 // TestPublishedBackendMatchesPipelineGenContract pins the one published
 // identity value this worker emits to the enum that OWNS it. `chronon_vulkan`
@@ -44,15 +84,26 @@ func TestPublishedBackendMatchesPipelineGenContract(t *testing.T) {
 	if !found {
 		t.Skip("go.work / sibling repositories not checked out; skipping cross-repo backend contract (standalone RenderingGen checkout)")
 	}
-	backendFile := filepath.Join(root, "refactored", "internal", "capabilities", "cliprender", "backend.go")
-	raw, err := os.ReadFile(backendFile)
-	if err != nil {
-		t.Skipf("PipelineGen backend vocabulary not checked out (%v); skipping", err)
+	siblingRoot := ""
+	for _, sibling := range []string{"refactored", "PipelineGen"} {
+		candidate := filepath.Join(root, sibling)
+		if info, err := os.Stat(filepath.Join(candidate, "go.mod")); err == nil && !info.IsDir() {
+			siblingRoot = candidate
+			break
+		}
 	}
-	decl := regexp.MustCompile(`BackendChrononVulkan\s+RenderBackend\s*=\s*"([^"]+)"`)
-	match := decl.FindSubmatch(raw)
+	if siblingRoot == "" {
+		t.Skip("PipelineGen is not checked out beside RenderingGen; skipping cross-repo backend contract")
+	}
+	backendFile, raw, err := findBackendDeclaration(siblingRoot)
+	if err != nil {
+		// The owner IS checked out: a missing declaration is drift, not an
+		// absent dependency. A rename must break this pin.
+		t.Fatalf("scan %s for the published backend contract: %v", siblingRoot, err)
+	}
+	match := declPattern.FindSubmatch(raw)
 	if match == nil {
-		t.Fatalf("%s no longer declares BackendChrononVulkan; the published backend identity is now owned elsewhere — re-point this pin", backendFile)
+		t.Fatalf("%s no longer declares BackendChrononVulkan with a literal; the published backend identity is now owned elsewhere — re-point this pin", backendFile)
 	}
 	if got := string(match[1]); got != PublishedBackendChrononVulkan {
 		t.Fatalf("published backend identity drift: the worker emits %q, PipelineGen's contract declares %q", PublishedBackendChrononVulkan, got)
