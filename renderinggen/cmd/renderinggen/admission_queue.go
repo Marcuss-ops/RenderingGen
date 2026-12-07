@@ -249,6 +249,16 @@ func (a *laneAccounting) SetState(state laneState) {
 // Flush accounts the interval that is still open. Calling it twice is safe:
 // the second call sees a zero-length interval.
 func (a *laneAccounting) Flush() {
+	a.Beat()
+}
+
+// Beat closes and reopens the interval the lane is currently in, so a scrape
+// sees the time ALREADY spent in that state instead of only the intervals that
+// ended in a transition. Without it an idle lane exports nothing at all: the
+// counter for its current state exists only once the state changes, and the
+// three states then fail to sum to the lane span — which is exactly the
+// question these series exist to answer.
+func (a *laneAccounting) Beat() {
 	a.mu.Lock()
 	state := a.state
 	a.mu.Unlock()

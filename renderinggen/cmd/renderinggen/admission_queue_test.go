@@ -235,6 +235,28 @@ func TestAdmissionWaitKeepsLeaseAndHeartbeatAlive(t *testing.T) {
 	}
 }
 
+// An open interval must reach the counter without waiting for a state change:
+// otherwise an idle lane exports nothing, and a scrape cannot tell "the lane
+// has been idle for an hour" from "the lane never started". Repeated beats must
+// also not account the same time twice.
+func TestLaneAccountingBeatExportsAnOpenInterval(t *testing.T) {
+	now := time.Unix(100, 0)
+	accounting := newLaneAccounting(func() time.Time { return now }, nil)
+
+	accounting.SetState(laneIdle)
+	now = now.Add(2 * time.Second)
+	accounting.Beat()
+	if got := accounting.Snapshot()[laneIdle]; got != 2*time.Second {
+		t.Fatalf("idle after one beat = %v, want 2s", got)
+	}
+
+	now = now.Add(time.Second)
+	accounting.Beat()
+	if got := accounting.Snapshot()[laneIdle]; got != 3*time.Second {
+		t.Fatalf("idle after two beats = %v, want 3s (the first interval must not be counted twice)", got)
+	}
+}
+
 // The three lane states must sum to the measured span. The fake clock keeps
 // this assertion deterministic.
 func TestLaneAccountingSplitsIdleReadyRender(t *testing.T) {

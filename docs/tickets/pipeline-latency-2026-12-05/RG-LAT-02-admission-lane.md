@@ -69,7 +69,11 @@ dell'ammissione e la sua osservabilità, non solo la dimensione del pool.
       lane che renderizza. `gpu_lane_wait` resta per job e **non** viene sommato
       a `total_ms`. La somma delle tre voci spiega lo span della lane.
       (`renderinggen_worker_lane_state_seconds_total{state="idle|ready|render"}`,
-      `TestLaneAccountingSplitsIdleReadyRender`)
+      `TestLaneAccountingSplitsIdleReadyRender`). L'intervallo **aperto** viene
+      riversato nel counter ogni `laneStateBeatInterval` (15 s): senza il beat
+      una lane ferma non esporta nulla, perché il counter esiste solo quando lo
+      stato cambia, e i tre stati non sommano allo span. Il beat non conta due
+      volte lo stesso tempo (`TestLaneAccountingBeatExportsAnOpenInterval`).
 - [x] Lease e heartbeat sopravvivono a un'attesa lunga: il rinnovo del lease e
       il tick `frames=0` continuano durante l'ammissione (test con lane ferma
       oltre il TTL di lease, nessun 409 e nessun doppio render).

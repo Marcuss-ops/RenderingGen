@@ -22,6 +22,11 @@ import (
 // nor a renderer without frame milestones can age into a false stall.
 const gpuLaneWaitHeartbeatInterval = 30 * time.Second
 
+// laneStateBeatInterval is how often the lane's open state interval is folded
+// into its counter, so a scrape of an idle or long-rendering lane sees the time
+// it has already spent in that state rather than only the finished intervals.
+const laneStateBeatInterval = 15 * time.Second
+
 // livenessQueue is the queue surface the render heartbeat needs. A tick is a
 // liveness timestamp even when the frame values are unchanged; the IPC
 // watchdog remains the authority on whether a render is actually stalled.
@@ -337,7 +342,26 @@ func runGPULane(ctx context.Context, q *queue.Client, proc *processor.Processor,
 	accounting := newLaneAccounting(time.Now, func(state string, d time.Duration) {
 		metrics.ObserveLaneState(state, d)
 	})
-	defer accounting.Flush()
+	// Export the time spent in the CURRENT state periodically: without this an
+	// idle lane publishes no lane_state series at all, because the open
+	// interval is only accounted when the state changes.
+	beatDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(laneStateBeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-beatDone:
+				return
+			case <-ticker.C:
+				accounting.Beat()
+			}
+		}
+	}()
+	defer func() {
+		close(beatDone)
+		accounting.Flush()
+	}()
 	for {
 		select {
 		case <-ctx.Done():
