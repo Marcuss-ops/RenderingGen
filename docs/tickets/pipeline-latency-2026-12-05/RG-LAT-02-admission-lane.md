@@ -1,8 +1,8 @@
 # RG-LAT-02 — L'ammissione alla GPU è legata alla lane
 
 - **Priorità:** P1
-- **Stato:** implementato offline il 2026-12-07; resta aperto il replay live
-  (criterio 7).
+- **Stato:** implementato offline il 2026-12-07; restano aperti il test lease
+  oltre il TTL (criterio 5) e il replay live (criterio 7).
 - **Owner canonico:** `renderinggen/cmd/renderinggen/worker_pools.go` +
   `renderinggen/internal/processor/gpu_lane_wait.go`
 - **Origine:** analisi job 2026-12-04

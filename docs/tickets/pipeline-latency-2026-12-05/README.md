@@ -21,7 +21,8 @@ speedup senza la misura che lo sostiene.
 benchmark di crossover allegato
 ([`decode-mode-benchmark.md`](../../evidence/pipeline-latency-20261205/decode-mode-benchmark.md));
 RG-LAT-02 ha l'ammissione lane-owned, il lookahead configurabile e le metriche
-idle/ready/render con test offline, ma resta aperto il replay live (criterio 7);
+idle/ready/render con test offline, ma restano aperti il test lease oltre il
+TTL (criterio 5) e il replay live (criterio 7);
 RG-LAT-03 resta aperto. Nessun criterio live è stato eseguito in questa
 verifica: il beneficio di RG-LAT-01 va ri-misurato sull'immagine del worker,
 perché l'host di sviluppo ha riprodotto la direzione ma non l'ampiezza del
