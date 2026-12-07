@@ -96,12 +96,40 @@ func (p *Processor) verifyArtifactReceipt(ctx context.Context, outputPath string
 // sample tier uses. A zero duration means "unknown" and keeps the sampled gate,
 // which is the pre-existing behaviour for callers that carry no probe facts.
 func (p *Processor) verifyArtifactReceiptOfDuration(ctx context.Context, outputPath string, receipt chronon.MediaReceipt, receiptErr error, metrics map[string]float64, durationUS int64, jobIDParts ...string) (receiptOutcome, error) {
+	if err := p.verifyArtifactReceiptGates(ctx, outputPath, receipt, receiptErr, metrics, durationUS, true, jobIDParts...); err != nil {
+		return receiptOutcome{}, err
+	}
+	return p.verifyArtifactReceiptOutcome(outputPath, receipt, receiptErr, metrics)
+}
+
+// verifyArtifactReceiptWithoutDecode is the shared receipt/identity seam for a
+// caller that has its own stronger decode gate. A per-segment frame count is a
+// complete decode: running the policy decode first and then counting the same
+// bytes again was two passes for one artifact. The caller must still make good
+// on the decode promise itself (segments do it with the count) — this function
+// only skips the duplicate gate, never the receipt policy or the identity rule.
+func (p *Processor) verifyArtifactReceiptWithoutDecode(ctx context.Context, outputPath string, receipt chronon.MediaReceipt, receiptErr error, metrics map[string]float64, jobIDParts ...string) (receiptOutcome, error) {
+	if err := p.verifyArtifactReceiptGates(ctx, outputPath, receipt, receiptErr, metrics, 0, false, jobIDParts...); err != nil {
+		return receiptOutcome{}, err
+	}
+	return p.verifyArtifactReceiptOutcome(outputPath, receipt, receiptErr, metrics)
+}
+
+// verifyArtifactReceiptGates is the one place the receipt policy and (when the
+// caller has not already paid for a decode) the decode promise are enforced.
+func (p *Processor) verifyArtifactReceiptGates(ctx context.Context, outputPath string, receipt chronon.MediaReceipt, receiptErr error, metrics map[string]float64, durationUS int64, decode bool, jobIDParts ...string) error {
 	if err := p.enforceReceiptVerificationDirect(receipt, receiptErr, metrics, jobIDParts...); err != nil {
-		return receiptOutcome{}, err
+		return err
 	}
-	if err := p.enforceDecodableOutput(ctx, outputPath, receipt, receiptErr, metrics, durationUS, jobIDParts...); err != nil {
-		return receiptOutcome{}, err
+	if decode {
+		if err := p.enforceDecodableOutput(ctx, outputPath, receipt, receiptErr, metrics, durationUS, jobIDParts...); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+func (p *Processor) verifyArtifactReceiptOutcome(outputPath string, receipt chronon.MediaReceipt, receiptErr error, metrics map[string]float64) (receiptOutcome, error) {
 	identity, err := p.resolveArtifactIdentity(outputPath, receipt, receiptErr, metrics)
 	if err != nil {
 		return receiptOutcome{}, err

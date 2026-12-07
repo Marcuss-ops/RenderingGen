@@ -29,6 +29,7 @@ import (
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/chronon"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/hashio"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/media"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/metricnames"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/workerlog"
@@ -185,6 +186,12 @@ func (p *Processor) finalizeSegments(ctx context.Context, prepared *PreparedJob)
 	for _, outcome := range outcomes {
 		if metrics != nil {
 			for name, value := range outcome.metrics {
+				if name == metricnames.ArtifactDecodePasses {
+					// A batch artifact is the sum of its segments: an assignment
+					// would keep only the last segment's decode count.
+					metrics[name] += value
+					continue
+				}
 				metrics[name] = value
 			}
 		}
@@ -317,7 +324,11 @@ func segmentFrameCountIsCertified(receipt chronon.MediaReceipt, receiptErr error
 // segment's independent identity on success.
 func (p *Processor) verifySegmentOutput(ctx context.Context, jobID, itemID string, segment chronon.OutputSegment, metrics map[string]float64, metadata planMetadata) (SegmentArtifact, error) {
 	receipt, receiptErr := chronon.ReadMediaReceipt(segment.OutputPath)
-	outcome, err := p.verifyArtifactReceipt(ctx, segment.OutputPath, receipt, receiptErr, metrics, jobID)
+	// The frame-count gate below is a complete decode. Running the policy
+	// decode here first and then counting the same bytes again was two passes
+	// for one artifact; the receipt/identity seam is shared, the decode is
+	// paid exactly once by whichever branch below needs it.
+	outcome, err := p.verifyArtifactReceiptWithoutDecode(ctx, segment.OutputPath, receipt, receiptErr, metrics, jobID)
 	if err != nil {
 		return SegmentArtifact{}, err
 	}
@@ -357,13 +368,25 @@ func (p *Processor) verifySegmentOutput(ctx context.Context, jobID, itemID strin
 	}
 	// A receipt can already prove the decoded count; only then is the full
 	// -count_frames scan skipped. Fast receipts and metadata-only probes do not
-	// prove how many frames actually decode, so they still pay it.
+	// prove how many frames actually decode, so they still pay it. When the
+	// count runs it IS this artifact's decode pass, so the policy gate must not
+	// decode the same segment a second time.
 	if !segmentFrameCountIsCertified(receipt, receiptErr, probed) {
 		count, err := p.decodeFrameCounter()(ctx, segment.OutputPath)
 		if err != nil {
 			return SegmentArtifact{}, err
 		}
 		probed.FrameCount = count
+		if metrics != nil {
+			metrics[metricnames.ArtifactDecodePasses] += 1
+			if p.receiptVerifyLevel() != renderVerifyFast {
+				// The count is a complete decode: it makes good on the
+				// normal/certify promise and is stronger than the sample tier.
+				metrics[metricnames.WorkerDecodeVerified] = 1
+			}
+		}
+	} else if err := p.enforceDecodableOutput(ctx, segment.OutputPath, receipt, receiptErr, metrics, probed.DurationUS, jobID); err != nil {
+		return SegmentArtifact{}, fmt.Errorf("processor: segment decode gate: %w", err)
 	}
 	if expected := segment.EndFrame - segment.StartFrame; expected <= 0 || probed.FrameCount != int(expected) {
 		return SegmentArtifact{}, fmt.Errorf("processor: segment %s decoded %d frames, want %d (its declared window)", segment.OutputPath, probed.FrameCount, expected)

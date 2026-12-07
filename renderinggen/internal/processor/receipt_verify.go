@@ -175,6 +175,11 @@ func (p *Processor) enforceDecodableOutput(ctx context.Context, outputPath strin
 		return nil
 	}
 	if receiptErr == nil && receiptProvesDecode(receipt) {
+		if metrics != nil {
+			if _, present := metrics[metricnames.ArtifactDecodePasses]; !present {
+				metrics[metricnames.ArtifactDecodePasses] = 0
+			}
+		}
 		return nil
 	}
 	jobID := ""
@@ -198,6 +203,7 @@ func (p *Processor) enforceDecodableOutput(ctx context.Context, outputPath strin
 		}
 		if metrics != nil {
 			metrics[metricnames.WorkerDecodeVerified] = 1
+			metrics[metricnames.ArtifactDecodePasses] += 1
 		}
 		workerlog.ByJobID(jobID).Infof("post-lane decode gate passed (policy=%s, mode=full for a %s artifact): one complete decode, no sampled passes, %.0fms", policy, time.Duration(durationUS)*time.Microsecond, decodeUS/1000)
 		return nil
@@ -212,6 +218,7 @@ func (p *Processor) enforceDecodableOutput(ctx context.Context, outputPath strin
 				metrics[metricnames.WorkerDecodeMS] = decodeUS / 1000
 				metrics[metricnames.WorkerDecodeSampled] = 1
 				metrics[metricnames.WorkerDecodeVerified] = 1
+				metrics[metricnames.ArtifactDecodePasses] += 1
 			}
 			workerlog.ByJobID(jobID).Infof("post-lane sampled decode gate passed (policy=%s, worker-sampled in %.0fms): no complete decode needed", policy, decodeUS/1000)
 			return nil
@@ -233,6 +240,13 @@ func (p *Processor) enforceDecodableOutput(ctx context.Context, outputPath strin
 	}
 	if metrics != nil {
 		metrics[metricnames.WorkerDecodeVerified] = 1
+		// The full decode is the second pass only when a failed sample was the
+		// first; without an escalation it is the artifact's only pass.
+		if metrics[metricnames.WorkerDecodeEscalated] > 0 {
+			metrics[metricnames.ArtifactDecodePasses] += 2
+		} else {
+			metrics[metricnames.ArtifactDecodePasses] += 1
+		}
 	}
 	workerlog.ByJobID(jobID).Infof("post-lane decode gate passed (policy=%s, worker-decoded in %.0fms): the receipt proved no in-daemon decode", policy, decodeUS/1000)
 	return nil

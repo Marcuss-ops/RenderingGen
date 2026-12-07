@@ -7,6 +7,7 @@ import (
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/chronon"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/media"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/metricnames"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/testenv"
 )
 
@@ -121,5 +122,51 @@ func TestVerifySegmentOutputSkipsTheFullDecodeForACanonicalReceipt(t *testing.T)
 	}
 	if entry.FrameCount != 24 {
 		t.Fatalf("FrameCount = %d, want the certified 24", entry.FrameCount)
+	}
+}
+
+// TestVerifySegmentOutputPaysOneDecodeWhenTheCountIsNotCertified pins the
+// other half of RG-LAT-03: a receipt that does not certify the decoded count
+// must lead to EXACTLY ONE full decode, not the policy decode followed by the
+// count. The full count is the decode pass and makes good on normal/certify.
+func TestVerifySegmentOutputPaysOneDecodeWhenTheCountIsNotCertified(t *testing.T) {
+	testenv.RequireTools(t, "ffmpeg", "ffprobe")
+	ctx := context.Background()
+	proc, _, _ := newProcessor(t)
+	proc.receiptVerify = renderVerifyNormal
+	output := filepath.Join(t.TempDir(), "segment-000.mp4")
+	writeNonCanonicalMP4(t, output, 24)
+	// A passing receipt that describes the bytes but does NOT certify the
+	// decoded frame count: the segment gate must still count the frames.
+	writeTierReceipt(t, output, chronon.ReceiptVerifyFast, "skip")
+
+	countCalls := 0
+	proc.countDecodedFrames = func(context.Context, string) (int, error) {
+		countCalls++
+		return 24, nil
+	}
+	proc.validateDecode = func(context.Context, string) error {
+		t.Fatal("the full count is the decode pass; the policy gate must not decode the same segment again")
+		return nil
+	}
+
+	metadata := planMetadata{Width: 1920, Height: 1080, FPSNum: 24, FPSDen: 1, FrameCount: 24}
+	metrics := map[string]float64{}
+	entry, err := proc.verifySegmentOutput(ctx, "job-one-decode-pass", "item-0",
+		chronon.OutputSegment{OutputPath: output, StartFrame: 0, EndFrame: 24}, metrics, metadata)
+	if err != nil {
+		t.Fatalf("verifySegmentOutput: %v", err)
+	}
+	if entry.FrameCount != 24 {
+		t.Fatalf("FrameCount = %d, want 24", entry.FrameCount)
+	}
+	if countCalls != 1 {
+		t.Fatalf("full count calls = %d, want exactly 1", countCalls)
+	}
+	if got := metrics[metricnames.ArtifactDecodePasses]; got != 1 {
+		t.Fatalf("%s = %v, want 1: %v", metricnames.ArtifactDecodePasses, got, metrics)
+	}
+	if metrics[metricnames.WorkerDecodeVerified] != 1 {
+		t.Fatalf("the full count must record %s=1: %v", metricnames.WorkerDecodeVerified, metrics)
 	}
 }

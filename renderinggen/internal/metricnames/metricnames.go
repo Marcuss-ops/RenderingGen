@@ -208,6 +208,13 @@ const (
 	ReceiptIdentityUnusable   = "receipt_identity_unusable"
 	ReceiptSizeMismatch       = "receipt_size_mismatch"
 
+	// ArtifactDecodePasses counts how many decode passes the worker actually
+	// spent on one ledger artifact: 0 when the receipt proves Chronon decoded
+	// it, 1 for a sampled or complete worker gate, 2 when a failed sample
+	// escalated to the complete decode. It is the per-artifact total; the
+	// escalation is ALSO counted by WorkerDecodeEscalated, never hidden here.
+	ArtifactDecodePasses = "artifact_decode_passes"
+
 	// WorkerDecodeVerified counts an artifact whose promised full decode was
 	// performed by the WORKER's post-lane gate (and passed). Its absence under
 	// normal/certify means the receipt proved Chronon ran the decode in-daemon;
@@ -327,6 +334,7 @@ var vocab = map[string]string{
 	CompositionPredictionDivergence: UnitCount, CompositionPredictionUnverifiable: UnitCount,
 	ReceiptIdentityUnverified: UnitCount, ReceiptIdentityMismatch: UnitCount,
 	ReceiptIdentityUnusable: UnitCount, ReceiptSizeMismatch: UnitCount,
+	ArtifactDecodePasses:  UnitCount,
 	WorkerDecodeVerified:  UnitCount,
 	WorkerDecodeSampled:   UnitCount,
 	WorkerDecodeEscalated: UnitCount,

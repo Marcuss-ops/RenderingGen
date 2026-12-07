@@ -1,7 +1,8 @@
 # RG-LAT-03 — Un solo finalizer per artefatto
 
 - **Priorità:** P2
-- **Stato:** aperto
+- **Stato:** implementato offline il 2026-12-07; resta aperto il replay di 3 job
+  reali (criterio 6).
 - **Owner canonico:** `renderinggen/internal/processor/finalize_job.go` +
   `renderinggen/internal/processor/segments.go`
 - **Origine:** analisi job 2026-12-04
@@ -43,26 +44,62 @@ l'ordine e i fatti, non due.
 
 ## Criteri di accettazione
 
-- [ ] Esiste un solo finalizer per artefatto; il path single-output e quello
+- [x] Esiste un solo finalizer per artefatto; il path single-output e quello
       per-segmento passano dalla stessa funzione (o dallo stesso seam), non da
       due orchestrazioni parallele.
-- [ ] Il finalizer porta con sé i fatti già provati (identità, probe, frame
+      Il seam unico è `verifyArtifactReceiptGates`: il path single-output lo
+      usa con `decode=true`, il path per-segmento con `decode=false` e paga il
+      proprio conteggio come unica passata. Lo store resta per-artefatto per
+      contratto (un MP4 per item).
+- [x] Il finalizer porta con sé i fatti già provati (identità, probe, frame
       count, esito receipt) e non li ricalcola: un artefatto accettato ha
       **una** passata di decodifica, zero se il receipt prova la decodifica.
       Un test con seam di conteggio lo asserisce.
-- [ ] La metrica `artifact_decode_passes` (nome da concordare con
+      Single: `TestArtifactDecodePassesCountsTheDecodeActuallyRun` (0/1/2).
+      Segmento: `TestVerifySegmentOutputPaysOneDecodeWhenTheCountIsNotCertified`
+      (un solo count, policy decode mai chiamata) e
+      `TestVerifySegmentOutputSkipsTheFullDecodeForACanonicalReceipt` (zero
+      count quando il receipt certifica).
+- [x] La metrica `artifact_decode_passes` (nome da concordare con
       `metricnames`) è registrata per artefatto e proiettata nel ledger; il
       path di escalation è contato a parte, non nascosto nel totale.
-- [ ] Il canonical pass resta **post-lane** e **prima** di hash/store; il test
+      `metricnames.ArtifactDecodePasses` è nella vocabulary; il valore vive in
+      `artifact.Metrics`, la stessa mappa che il ledger e
+      `processing_metrics` consumano. L'escalation resta
+      `worker_decode_escalated`.
+- [x] Il canonical pass resta **post-lane** e **prima** di hash/store; il test
       di placement esistente (`TestFinalizeJobRunsCanonicalPassAfterTheGpuLane`)
       resta verde.
-- [ ] Il numero di encode canonical per batch resta N+1 e il concat packet-copy
+- [x] Il numero di encode canonical per batch resta N+1 e il concat packet-copy
       resta rifiutato: il ticket non cambia il contratto di cadenza GOP. Se in
       futuro lo si vuole rimuovere, serve un ticket separato con la decisione
       downstream.
+      Nessuna modifica al canonical pass o al muxer in questo intervento; la
+      suite del processor resta verde.
 - [ ] Replay di 3 job reali: wall del post, numero di passate per artefatto e
       quota di `worker_decode_us` allegati. Se il numero di passate non scende,
       il ticket resta aperto con il motivo (il collo di bottiglia è altrove).
+      **Bloccato:** richiede 3 run reali e la finestra del worker; il checkout
+      non le contiene.
+
+## Implementazione offline (2026-12-07)
+
+- `verifyArtifactReceiptGates` è l'unico punto che applica receipt policy e
+  decode promise; `verifyArtifactReceiptWithoutDecode` espone lo stesso seam
+  senza il decode per chi ha già un gate più forte.
+- Il path per-segmento usa il conteggio `CountDecodedFrames` come **unica**
+  passata quando il receipt non certifica il frame count: prima pagava il gate
+  policy (sample o full) e poi lo stesso conteggio. Quando il receipt certifica
+  il count, il gate policy resta l'unica passata (o zero se il receipt prova la
+  decodifica).
+- `artifact_decode_passes` conta 0 (receipt prova), 1 (sample o full) o 2
+  (sample fallito + full); l'escalation resta anche in
+  `worker_decode_escalated`. In un batch i valori dei segmenti sono sommati in
+  `prepared.Metrics` e la passata del clip specchio viene aggiunta, così il
+  ledger del job è il totale reale.
+
+Verifica: `go test -count=1 ./internal/processor ./internal/metricnames` →
+**PASS** (59,5 s).
 
 ## Note di implementazione (non vincolanti)
 
