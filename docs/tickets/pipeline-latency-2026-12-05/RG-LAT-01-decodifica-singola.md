@@ -1,7 +1,11 @@
 # RG-LAT-01 — Una sola decodifica per artefatto
 
 - **Priorità:** P2
-- **Stato:** aperto
+- **Stato:** CHIUSO (2026-12-07) — la modalità segue l'artefatto tramite
+  `media.DecodeModeFor`; soglia a 10 s, calibrata e documentata in
+  [`evidence/decode-mode-benchmark.md`](../../../evidence/pipeline-latency-20261205/decode-mode-benchmark.md),
+  con script riproducibile accanto. Verifiche: `go test ./internal/media/
+  ./internal/processor/ -count=1` verdi.
 - **Owner canonico:** `renderinggen/internal/media/decode.go` +
   `renderinggen/internal/processor/receipt_verify.go`
 - **Origine:** analisi job 2026-12-04
@@ -37,25 +41,81 @@ spostare la scelta, non eliminare una delle due modalità.
 
 ## Criteri di accettazione
 
-- [ ] Una sola funzione di decisione (una costante/table in un punto) sceglie
+- [x] Una sola funzione di decisione (una costante/table in un punto) sceglie
       `full` o `sampled` a partire da fatti dell'artefatto (durata e, se serve,
       dimensione), con una tabella di test che copre i bordi della soglia.
-- [ ] Per un artefatto nella classe `full`: **un solo processo ffmpeg**, e
+      `media.DecodeModeFor(durationUS)` + `media.FullDecodeMaxDuration`;
+      `decode_mode_test.go` copre 0, negativo, 1 µs, 9 s, soglia−1 µs, soglia,
+      soglia+1 µs, 20 s, 1 h e `MaxInt64` (nessun overflow che trasformi una
+      timeline lunga in classe `full`).
+- [x] Per un artefatto nella classe `full`: **un solo processo ffmpeg**, e
       `worker_decode_sampled` non viene scritto.
-- [ ] Per un artefatto nella classe `sampled`: restano le tre passate; un
+      `TestSampleTierDecodesAShortArtifactOnce` (1 chiamata al gate completo,
+      0 passate sample, `worker_decode_sampled` assente).
+- [x] Per un artefatto nella classe `sampled`: restano le tre passate; un
       fallimento del sample escala a **una** decodifica completa e solo quella
       può rifiutare l'artefatto (nessun rifiuto su un verdetto sample).
-- [ ] Il path di escalation può aggiungere la decodifica completa: è il prezzo
+      Comportamento preesistente, ancora pinnato da
+      `TestSamplePolicyEscalatesToTheCompleteDecodeWhenTheSampleFails` e
+      `TestSamplePolicyRejectsOnlyWhenTheEscalatedDecodeFails`.
+- [x] Il path di escalation può aggiungere la decodifica completa: è il prezzo
       del fail-closed, non il caso normale, e viene registrato in
       `worker_decode_escalated`.
-- [ ] Un test con seam di conteggio (tool finto) asserisce il numero di processi
+- [x] Un test con seam di conteggio (tool finto) asserisce il numero di processi
       per classe e per esito (accettato/rifiutato); `decode_test.go` e
       `receipt_verify_test.go` restano verdi.
-- [ ] `worker_decode_us` resta la somma di **tutte** le decodifiche
-      dell'artefatto (sample + eventuale full), non solo l'ultima.
-- [ ] La soglia è calibrata con un benchmark su tre durate (≤10 s, ~20 s,
-      ≥60 s) e l'evidenza è allegata al ticket. Se il crossover non è stabile,
-      la soglia non viene introdotta e il ticket resta aperto con il motivo.
+      `TestSampleTierDecodesALongArtifactSampled` (1 sample, 0 full) e
+      `TestFullClassRejectionNeedsTheCompleteDecode` (1 full, 0 sample, rifiuto).
+- [x] `worker_decode_us` resta la somma di **tutte** le decodifiche
+      dell'artefatto (sample + eventuale full), non solo l'ultima. Nella classe
+      `full` l'unica decodifica è quella completa; nel ramo `sampled`
+      `decodeUS` accumula sample + escalation.
+- [x] La soglia è calibrata con un benchmark su tre durate (≤10 s, ~20 s,
+      ≥60 s) e l'evidenza è allegata al ticket. Il crossover misurato è a
+      13–14 s, dentro il rumore: la soglia è stata messa a 10 s, due secondi
+      sotto la banda ambigua, non al crossover.
+
+## Implementazione e misure (2026-12-07)
+
+- `internal/media/decode_mode.go` — `DecodeModeFor(durationUS)` è l'unico punto
+  di decisione; `FullDecodeMaxDuration = 10 s` porta la tabella misurata nel
+  proprio commento. Durata ignota (`<= 0`) → `sampled`: un artefatto senza fatti
+  non deve poter pagare una decodifica completa su una timeline lunga.
+- `internal/processor/receipt_verify.go` — nella classe `full` il ramo `sample`
+  esegue **una** decodifica completa, non scrive `worker_decode_sampled` e
+  registra solo `worker_decode_us`/`worker_decode_verified`.
+- `internal/processor/receipt_identity.go` — `verifyArtifactReceiptOfDuration`
+  è lo stesso corpo di `verifyArtifactReceipt`, con la durata in più: nessuna
+  seconda autorità, cambia solo quale gate usa il tier `sample`.
+- `internal/processor/finalize_job.go` — la durata arriva dal probe che il job
+  ha già eseguito (`probe.DurationUS`), quindi la decisione non costa un
+  processo in più. I job senza probe strutturale restano su `sampled`.
+- `internal/media/decode_mode_test.go`,
+  `internal/processor/receipt_verify_decode_mode_test.go` — bordi della soglia e
+  conteggio dei processi per classe ed esito.
+
+Costo misurato sul cluster di riferimento (host 24 vCPU, ffmpeg 7.0.2-static,
+1080p30, mediana di 9 giri alternati):
+
+| durata | decodifica completa | sample (3 passate) | differenza |
+|---|---:|---:|---:|
+| 9 s | 727 ms | 853 ms | full −15% |
+| 20 s | 1180 ms | 856 ms | sample −27% |
+| 60 s | 2862 ms | 1189 ms | sample −58% |
+
+Il crossover cade a 13–14 s, dove le due mediane si incrociano dentro la
+variabilità della macchina (a 13 s il massimo del full è 1045 ms, il minimo del
+sample 831 ms). Da qui la soglia a 10 s: nel tratto non ambiguo il full vince di
+11–16%, e sopra 16 s vince il sample di 17–27%.
+
+**Limite da leggere prima di quotare un risparmio:** la premessa del ticket
+(3,1–4,0 s per il sample contro 1,6–2,2 s per il full su un clip di 9 s, rapporto
+~2×) **non si è riprodotta** su questo host: con il binario statico le tre
+passate costano circa quanto una decodifica completa, e il guadagno della
+decisione è 85–125 ms per artefatto breve. La direzione è confermata, l'ampiezza
+no. Va rifatto il benchmark sull'immagine del worker
+(`DURATIONS="9 20 60" evidence/pipeline-latency-20261205/decode-mode-benchmark.sh <clip>`)
+prima di dichiarare un risparmio in produzione.
 
 ## Note di implementazione (non vincolanti)
 

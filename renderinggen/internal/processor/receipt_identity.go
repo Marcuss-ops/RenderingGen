@@ -86,10 +86,20 @@ func outputSize(path string) (int64, error) {
 // store phase consumes the verdict instead of recomputing part of it. It runs
 // in the post pool (FinalizeJob), never on the GPU lane.
 func (p *Processor) verifyArtifactReceipt(ctx context.Context, outputPath string, receipt chronon.MediaReceipt, receiptErr error, metrics map[string]float64, jobIDParts ...string) (receiptOutcome, error) {
+	return p.verifyArtifactReceiptOfDuration(ctx, outputPath, receipt, receiptErr, metrics, 0, jobIDParts...)
+}
+
+// verifyArtifactReceiptOfDuration is verifyArtifactReceipt plus the artifact
+// fact the decode-mode decision needs. It exists so the mode can follow the
+// artifact (see media.DecodeModeFor) without a second verification authority:
+// both entry points run this body, and the duration only selects WHICH gate the
+// sample tier uses. A zero duration means "unknown" and keeps the sampled gate,
+// which is the pre-existing behaviour for callers that carry no probe facts.
+func (p *Processor) verifyArtifactReceiptOfDuration(ctx context.Context, outputPath string, receipt chronon.MediaReceipt, receiptErr error, metrics map[string]float64, durationUS int64, jobIDParts ...string) (receiptOutcome, error) {
 	if err := p.enforceReceiptVerificationDirect(receipt, receiptErr, metrics, jobIDParts...); err != nil {
 		return receiptOutcome{}, err
 	}
-	if err := p.enforceDecodableOutput(ctx, outputPath, receipt, receiptErr, metrics, jobIDParts...); err != nil {
+	if err := p.enforceDecodableOutput(ctx, outputPath, receipt, receiptErr, metrics, durationUS, jobIDParts...); err != nil {
 		return receiptOutcome{}, err
 	}
 	identity, err := p.resolveArtifactIdentity(outputPath, receipt, receiptErr, metrics)

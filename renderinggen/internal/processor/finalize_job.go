@@ -205,7 +205,15 @@ func (p *Processor) FinalizeJob(ctx context.Context, prepared *PreparedJob) (art
 	// the render lane. One gate, three verdicts: the receipt policy, the
 	// promised decode AND the artifact's byte identity. The store phase below
 	// consumes them rather than repeating any decision.
-	outcome, err := p.verifyArtifactReceipt(ctx, outputPath, receipt, receiptErr, metrics, job.ID)
+	// The probe (when this job needed one) already read the artifact's
+	// duration; handing it to the gate is what lets the decode mode follow the
+	// artifact instead of the policy. A job that skipped the probe has no
+	// duration and keeps the sampled gate.
+	durationUS := int64(0)
+	if probe != nil {
+		durationUS = probe.DurationUS
+	}
+	outcome, err := p.verifyArtifactReceiptOfDuration(ctx, outputPath, receipt, receiptErr, metrics, durationUS, job.ID)
 	if err != nil {
 		return queue.Artifact{}, err
 	}
