@@ -105,6 +105,12 @@ pipeline:
   workspace_lease_ttl: 2h
   lease_renew_attempts: 3 # renewal retries per tick before aborting the job
   lease_renew_backoff: 2s # first retry delay (doubles, capped at lease/2)
+  # GPU admission lookahead. The lane owns the ready queue: with gpu_lanes=L
+  # and admission_lookahead=A at most L*A prepared jobs wait for a lane (and
+  # at most L*(A+1) are prepared including the rendering ones), independently
+  # of pipeline_workers. 1 keeps each lane fed without growing a tmpfs
+  # workspace backlog.
+  admission_lookahead: 1
   # Output-verification policy the worker enforces on every rendered output:
   # sample (production) verifies each artifact with a SAMPLED decode — three
   # deterministic ffmpeg passes: whole-bitstream keyframe traversal, head,

@@ -187,6 +187,9 @@ func applyPipelineDefaults(p *PipelineConfig) {
 	if p.LeaseRenewBackoff == 0 {
 		p.LeaseRenewBackoff = 2 * time.Second
 	}
+	if p.AdmissionLookahead == 0 {
+		p.AdmissionLookahead = 1
+	}
 }
 func defaultWorkspaceRoot() string {
 	const shmRoot = "/dev/shm"

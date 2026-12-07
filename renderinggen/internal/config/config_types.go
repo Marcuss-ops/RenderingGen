@@ -93,6 +93,13 @@ type PipelineConfig struct {
 	// half the lease interval.
 	LeaseRenewBackoff time.Duration `yaml:"lease_renew_backoff"`
 
+	// AdmissionLookahead is how many prepared-but-not-yet-admitted jobs each
+	// GPU lane may keep ready. The lane owns admission: with gpu_lanes=L and
+	// admission_lookahead=A the worker prepares at most L*(A+1) jobs (one
+	// rendering per lane plus A waiting per lane), independent of
+	// pipeline_workers. Zero keeps the shipped default of 1.
+	AdmissionLookahead int `yaml:"admission_lookahead"`
+
 	// ReceiptVerify is the output-verification POLICY the worker requests from
 	// Chronon and enforces from its receipt: "" (fast), "fast", "normal" or
 	// "certify". It is a setting because it decides whether the worker demands

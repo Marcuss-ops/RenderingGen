@@ -139,3 +139,33 @@ func TestEmptyPhaseIsNotRecorded(t *testing.T) {
 		t.Errorf("an empty phase name must not become a series:\n%s", body)
 	}
 }
+
+// TestExpositionCarriesLaneStates pins the RG-LAT-02 decomposition: idle, ready
+// and render are three counters whose sum is the lane span. A negative interval
+// clamps to zero and an unknown state folds into one bounded label.
+func TestExpositionCarriesLaneStates(t *testing.T) {
+	m := New()
+	m.ObserveLaneState("idle", 2*time.Second)
+	m.ObserveLaneState("ready", time.Second)
+	m.ObserveLaneState("render", 3*time.Second)
+	m.ObserveLaneState("render", -time.Second)
+	m.ObserveLaneState("typo", time.Second)
+
+	body := scrape(t, m)
+	for _, want := range []string{
+		`renderinggen_worker_lane_state_seconds_total{state="idle"} 2`,
+		`renderinggen_worker_lane_state_seconds_total{state="ready"} 1`,
+		`renderinggen_worker_lane_state_seconds_total{state="render"} 3`,
+		`renderinggen_worker_lane_state_seconds_total{state="unknown"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("exposition is missing %q\n---\n%s", want, body)
+		}
+	}
+}
+
+// TestNilLaneStateIsSafe pins the unwired contract for the lane decomposition.
+func TestNilLaneStateIsSafe(t *testing.T) {
+	var m *Metrics
+	m.ObserveLaneState("render", time.Second)
+}

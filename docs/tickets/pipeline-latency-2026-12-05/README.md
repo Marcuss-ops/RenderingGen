@@ -14,16 +14,18 @@ speedup senza la misura che lo sostiene.
 | ID | Intervento | Priorità | Stato | Costo misurato |
 |---|---|---|---|---|
 | RG-LAT-01 | Una sola decodifica per artefatto | P2 | **chiuso** (2026-12-07) | 146,1 s di sample su 101 finalizzazioni; sotto 10 s una decodifica completa costa meno delle tre passate |
-| RG-LAT-02 | Ammissione alla GPU legata alla lane | P1 | aperto | 94,4 min di lane wait (72,0% del wall cumulato) |
+| RG-LAT-02 | Ammissione alla GPU legata alla lane | P1 | implementato offline (2026-12-07); replay live aperto | 94,4 min di lane wait (72,0% del wall cumulato) |
 | RG-LAT-03 | Un solo finalizer per artefatto | P2 | aperto | 57,4 s di canonical pass + probe/count/decode ripetuti |
 
 **Stato del repository al 2026-12-07:** RG-LAT-01 chiuso nel codice con il
 benchmark di crossover allegato
 ([`decode-mode-benchmark.md`](../../evidence/pipeline-latency-20261205/decode-mode-benchmark.md));
-RG-LAT-02 e RG-LAT-03 restano aperti. Nessun criterio live è stato eseguito in
-questa verifica: il beneficio di RG-LAT-01 va ri-misurato sull'immagine del
-worker, perché l'host di sviluppo ha riprodotto la direzione ma non l'ampiezza
-del costo dichiarato nel ticket.
+RG-LAT-02 ha l'ammissione lane-owned, il lookahead configurabile e le metriche
+idle/ready/render con test offline, ma resta aperto il replay live (criterio 7);
+RG-LAT-03 resta aperto. Nessun criterio live è stato eseguito in questa
+verifica: il beneficio di RG-LAT-01 va ri-misurato sull'immagine del worker,
+perché l'host di sviluppo ha riprodotto la direzione ma non l'ampiezza del
+costo dichiarato nel ticket.
 
 ## Ordine consigliato
 

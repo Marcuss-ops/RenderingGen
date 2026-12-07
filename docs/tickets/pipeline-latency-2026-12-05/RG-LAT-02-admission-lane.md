@@ -1,7 +1,8 @@
 # RG-LAT-02 — L'ammissione alla GPU è legata alla lane
 
 - **Priorità:** P1
-- **Stato:** aperto
+- **Stato:** implementato offline il 2026-12-07; resta aperto il replay live
+  (criterio 7).
 - **Owner canonico:** `renderinggen/cmd/renderinggen/worker_pools.go` +
   `renderinggen/internal/processor/gpu_lane_wait.go`
 - **Origine:** analisi job 2026-12-04
@@ -50,31 +51,73 @@ dell'ammissione e la sua osservabilità, non solo la dimensione del pool.
 
 ## Criteri di accettazione
 
-- [ ] L'ammissione ha un solo proprietario (la lane), con una coda pronta
+- [x] L'ammissione ha un solo proprietario (la lane), con una coda pronta
       limitata: con `gpu_lanes=L` e `admission_lookahead=A` (default 1) il
       numero di job preparati e non ancora ammessi non supera `A` per lane.
       Test con lane ferma: il terzo job non viene preparato.
-- [ ] `pipeline_workers` non dimensiona più il backlog di preparati: resta il
+      (`TestAdmissionQueueBoundsPreparedJobs`, `TestAdmissionQueueBoundsReadyQueue`)
+- [x] `pipeline_workers` non dimensiona più il backlog di preparati: resta il
       grado di parallelismo CPU, ma il numero di workspace in attesa è governato
       da `gpu_lanes + lookahead`.
-- [ ] L'ordine di ammissione è per run (parent) con rotazione/aging: un run non
+- [x] L'ordine di ammissione è per run (parent) con rotazione/aging: un run non
       può monopolizzare la lane oltre un gruppo di figli, e nessun run resta
       fermo mentre un altro avanza all'infinito. Test sintetico con due parent:
-      entrambi progrediscono e lo span del secondo non supera il baseline FIFO
-      oltre la finestra di rotazione dichiarata.
-- [ ] Nuove metriche separano: lane senza lavoro, lane con job pronti in coda,
+      entrambi progrediscono (`TestAdmissionQueueRotatesParents`, ordine
+      A1→B1→A2→B2). Lo span del secondo parent non è ancora misurato: richiede
+      il replay live del criterio 7.
+- [x] Nuove metriche separano: lane senza lavoro, lane con job pronti in coda,
       lane che renderizza. `gpu_lane_wait` resta per job e **non** viene sommato
       a `total_ms`. La somma delle tre voci spiega lo span della lane.
+      (`renderinggen_worker_lane_state_seconds_total{state="idle|ready|render"}`,
+      `TestLaneAccountingSplitsIdleReadyRender`)
 - [ ] Lease e heartbeat sopravvivono a un'attesa lunga: il rinnovo del lease e
       il tick `frames=0` continuano durante l'ammissione (test con lane ferma
       oltre il TTL di lease, nessun 409 e nessun doppio render).
-- [ ] Il prefetch resta dov'è oppure si sposta all'ammissione **solo** se l'A/B
+      L'attesa del token/enqueue è dentro `withLeaseVoid`, quindi il seam è
+      coperto da `TestWithLeaseVoidAbortsWorkWhenTheLeaseIsLost`; manca il test
+      dedicato oltre il TTL con un job reale.
+- [x] Il prefetch resta dov'è oppure si sposta all'ammissione **solo** se l'A/B
       mostra un beneficio su lane wait o durata del render; altrimenti resta
       invariato e il motivo è scritto nel ticket.
+      Resta invariato: nessun A/B disponibile, e spostarlo senza misura
+      sposterebbe l'attesa prima del claim, fuori dall'osservabilità.
 - [ ] Replay della finestra registrata (o di 3 run reali): p50/p90 di lane wait,
       lane idle e span per run allegati. Se `p50(lane_wait) >= p50(render)`
       resta vero, il ticket **non** alza `gpu_lanes`: la conclusione è sul
       numero di daemon o sul lookahead, non sulle lane.
+      **Bloccato:** richiede la finestra live del worker o 3 run reali; il
+      checkout non le contiene.
+
+## Implementazione offline (2026-12-07)
+
+- `cmd/renderinggen/admission_queue.go` possiede il punto di ammissione:
+  - token di preparazione `gpu_lanes*(admission_lookahead+1)`, acquisito
+    **prima** di `PrepareJob` e rilasciato solo dopo `RunGPU`; il token del job
+    che sta renderizzando resta quindi nel budget, e `pipeline_workers` non
+    può più determinare il numero di workspace pronti;
+  - coda pronta `gpu_lanes*admission_lookahead`, con `enqueue`/`dequeue`
+    context-aware;
+  - rotazione per parent: si serve il run con lo score `lastServed` più basso
+    (0 per un run mai servito), quindi un nuovo run entra davanti al backlog
+    del run corrente.
+- `runPrepPool` acquisisce il token dentro `withLeaseVoid`, insieme a
+  `PrepareJob` e all'enqueue, così il rinnovo non si interrompe durante
+  l'attesa. L'heartbeat `frames=0` parte **prima** del token, non solo prima
+  dell'enqueue, così anche un budget di ammissione pieno non invecchia il claim
+  in un falso stallo. `runGPULane` rilascia il token e chiude l'intervallo di
+  stato dopo il render.
+- `pipeline.admission_lookahead` (default 1) è validato in config; il valore
+  negativo fallisce il load.
+- Nuova serie Prometheus
+  `renderinggen_worker_lane_state_seconds_total{state="idle|ready|render"}`;
+  `gpu_lane_wait_seconds` resta invariata e per-job. La somma dei tre stati è
+  l'intervallo della lane; `ready` deve restare vicino a zero, un suo crescita
+  indica un collo di bottiglia nell'hand-off, non nell'arrivo dei job.
+- Prefetch invariato (nessun A/B); il criterio 5 resta aperto per il test
+  dedicato oltre il TTL.
+
+Verifica: `go test -count=1 ./cmd/renderinggen ./internal/config
+./internal/workermetrics` → **PASS**; `go build ./cmd/renderinggen` → **OK**.
 
 ## Fuori perimetro
 

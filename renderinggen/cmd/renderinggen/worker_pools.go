@@ -13,6 +13,7 @@ import (
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/processor"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/workerlog"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/workermetrics"
 )
 
 // gpuLaneWaitHeartbeatInterval is how often a job reports liveness to the
@@ -102,7 +103,7 @@ type renderOutcome struct {
 // jobs complete here without touching the GPU lane. A rendered job observed
 // by the prep pool (worker restart / stage hand-off) is forwarded straight to
 // the post pool: its artifact is already durable and must never re-render.
-func runPrepPool(ctx context.Context, q *queue.Client, proc *processor.Processor, prepCh chan<- *preppedJob, timings config.PipelineConfig) {
+func runPrepPool(ctx context.Context, q *queue.Client, proc *processor.Processor, admission *admissionQueue, timings config.PipelineConfig) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -225,35 +226,22 @@ func runPrepPool(ctx context.Context, q *queue.Client, proc *processor.Processor
 			continue
 		}
 
-		// CPU preparation for a render job. The lease renewal must be
-		// continuous from PrepareJob through hand-off to the GPU lane:
-		// prepCh dwell with a buffered channel and a lease scoped only to
-		// PrepareJob would let renewal stop while the job waits for a GPU
-		// lane — under backlog >10 min the lease expires, the job is
-		// requeued and double-rendered. Wrap PrepareJob + rendezvous send
-		// in one withLeaseVoid so renewal never stops in channel dwell.
+		// CPU preparation for a render job. Admission is owned by the lane
+		// queue: acquire a preparation token BEFORE PrepareJob so a worker
+		// never materializes a workspace the admission budget cannot hold.
+		// The lease renewal must stay continuous from the token wait through
+		// PrepareJob and the enqueue: a backlog that outlives the lease would
+		// expire the claim and double-render the job. Wrap all three in one
+		// withLeaseVoid so renewal never stops while the job waits.
 		var prepared *processor.PreparedJob
 		handoffErr := withLeaseVoid(ctx, job, q, timings, func(jobCtx context.Context) error {
-			var err error
-			prepared, err = proc.PrepareJob(jobCtx, job)
-			if err != nil {
-				return err
-			}
-			// prepCh is a rendezvous, so the send below completes only when a
-			// GPU lane is free: the interval around it IS this job's admission
-			// wait on the GPU. The lane records it after receiving the job,
-			// before RunGPU starts writing the job metrics; recording it here
-			// after the send races with the GPU lane on PreparedJob.Metrics.
-			laneWaitStart := time.Now()
-			// Admission is not a stall. The job is already RUNNING on the queue
-			// (the claim set started_at) while it waits here for a free GPU lane,
-			// and it has no frames to report. Publish a frames=0 liveness
-			// heartbeat until the rendezvous admits it, so the producer's
-			// progress watchdog measures the WAIT instead of the claim and does
-			// not abort a healthy queue. Once admitted the GPU-lane heartbeat
-			// takes over for the whole render; the IPC watchdog remains the
-			// authority on a genuinely stalled render.
+			// Admission is not a stall: the job is claimed and already RUNNING
+			// while it waits for a token or a queue slot. Start the frames=0
+			// heartbeat before the token wait (not only before the enqueue) so
+			// a full admission budget cannot age the claim into a false stall.
+			// withLeaseVoid renews the lease over the same interval.
 			heartbeatCtx, stopHeartbeat := context.WithCancel(jobCtx)
+			defer stopHeartbeat()
 			go func() {
 				ticker := time.NewTicker(gpuLaneWaitHeartbeatInterval)
 				defer ticker.Stop()
@@ -268,19 +256,34 @@ func runPrepPool(ctx context.Context, q *queue.Client, proc *processor.Processor
 					}
 				}
 			}()
-			select {
-			case prepCh <- &preppedJob{job: job, prepared: prepared, laneWaitStarted: laneWaitStart}:
-				stopHeartbeat()
-				return nil
-			case <-jobCtx.Done():
-				stopHeartbeat()
-				cleanupPreparedWorkspace(prepared, job.ID)
-				return jobCtx.Err()
-			case <-ctx.Done():
-				stopHeartbeat()
-				cleanupPreparedWorkspace(prepared, job.ID)
-				return ctx.Err()
+			if err := admission.acquire(jobCtx); err != nil {
+				return err
 			}
+			tokenHeld := true
+			defer func() {
+				if tokenHeld {
+					admission.release()
+				}
+			}()
+			var err error
+			prepared, err = proc.PrepareJob(jobCtx, job)
+			if err != nil {
+				return err
+			}
+			// The interval from here to the dequeue is this job's admission
+			// wait on the GPU. The lane records it after dequeuing, before
+			// RunGPU starts writing the job metrics; recording it here after
+			// the enqueue races with the GPU lane on PreparedJob.Metrics.
+			laneWaitStart := time.Now()
+			if err := admission.enqueue(jobCtx, &preppedJob{job: job, prepared: prepared, laneWaitStarted: laneWaitStart}); err != nil {
+				cleanupPreparedWorkspace(prepared, job.ID)
+				return err
+			}
+			// Ownership of the token passes to the GPU lane, which releases it
+			// after the render (not at dequeue: the rendering job still counts
+			// against the admission budget).
+			tokenHeld = false
+			return nil
 		})
 		if handoffErr != nil {
 			if ctx.Err() != nil {
@@ -311,16 +314,36 @@ func runPrepPool(ctx context.Context, q *queue.Client, proc *processor.Processor
 // sessions — and therefore encoder sessions — run concurrently, matching the
 // NVENC multi-session baseline. While Chronon works here, the prep pool
 // prepares the next job and the post pool finalizes the previous one.
-func runGPULane(ctx context.Context, q *queue.Client, proc *processor.Processor, prepCh <-chan *preppedJob, doneCh chan<- renderOutcome, timings config.PipelineConfig) {
+func runGPULane(ctx context.Context, q *queue.Client, proc *processor.Processor, admission *admissionQueue, doneCh chan<- renderOutcome, metrics *workermetrics.Metrics, timings config.PipelineConfig) {
+	accounting := newLaneAccounting(time.Now, func(state string, d time.Duration) {
+		metrics.ObserveLaneState(state, d)
+	})
+	defer accounting.Flush()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case p := <-prepCh:
+		default:
+		}
+		// The lane is idle while it waits for work and ready only when a
+		// prepared job was already waiting. dequeue is immediate in the latter
+		// case, so ready must stay near zero; a growing value means the
+		// admission hand-off, not the arrival rate, is the bottleneck.
+		if admission.len() > 0 {
+			accounting.SetState(laneReady)
+		} else {
+			accounting.SetState(laneIdle)
+		}
+		p, err := admission.dequeue(ctx)
+		if err != nil {
+			return
+		}
+		accounting.SetState(laneRendering)
+		{
 			// Record before RunGPU touches the same per-job metrics map. This
 			// ordering is required because the prep goroutine cannot safely
-			// write the map after the rendezvous send has handed ownership to
-			// this lane.
+			// write the map after the enqueue has handed ownership to this
+			// lane.
 			var wait time.Duration
 			if !p.laneWaitStarted.IsZero() {
 				wait = time.Since(p.laneWaitStarted)
@@ -373,6 +396,10 @@ func runGPULane(ctx context.Context, q *queue.Client, proc *processor.Processor,
 			// Duty-cycle telemetry: record this render's end so the next job's
 			// gpu_gap_us metric measures the true dead time between renders.
 			proc.PutGPURenderEnd(time.Now())
+			// The render is over: return the admission token and account the
+			// lane as idle while the post pool takes the artifact.
+			admission.release()
+			accounting.SetState(laneIdle)
 			select {
 			case doneCh <- renderOutcome{job: p.job, prepared: p.prepared, err: gpuErr}:
 			case <-ctx.Done():

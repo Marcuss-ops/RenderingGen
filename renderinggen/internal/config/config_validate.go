@@ -209,6 +209,9 @@ func (p PipelineConfig) validate() error {
 	if p.LeaseRenewAttempts < 0 {
 		return fmt.Errorf("pipeline.lease_renew_attempts must not be negative, got %d", p.LeaseRenewAttempts)
 	}
+	if p.AdmissionLookahead < 1 {
+		return fmt.Errorf("pipeline.admission_lookahead must be at least 1, got %d", p.AdmissionLookahead)
+	}
 	// A lease TTL at or below the refresh period leaves a live render
 	// sweepable between two refreshes: the workspace would be removed under the
 	// render that owns it.

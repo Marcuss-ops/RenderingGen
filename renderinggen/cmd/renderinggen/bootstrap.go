@@ -508,18 +508,18 @@ func runWorkerPools(ctx context.Context, cfg *config.Config, renderers rendererS
 	}
 
 	log.Printf("worker %s ready: %s", cfg.Worker.ID, config.LaneParityGuidance(renderers.gpuLanes, cfg.Chronon.Mode, renderers.sockets))
-	log.Printf("worker %s ready: renderinggen=%s chronon=%s schema=%d pipeline_workers=%d gpu_lanes=%d log_level=%s log_format=%s per_job_logs=%s",
-		cfg.Worker.ID, version.RenderingGen, renderers.chrononVersion, version.OverlaySchema, numWorkers, renderers.gpuLanes,
+	log.Printf("worker %s ready: renderinggen=%s chronon=%s schema=%d pipeline_workers=%d gpu_lanes=%d admission_lookahead=%d log_level=%s log_format=%s per_job_logs=%s",
+		cfg.Worker.ID, version.RenderingGen, renderers.chrononVersion, version.OverlaySchema, numWorkers, renderers.gpuLanes, cfg.Pipeline.AdmissionLookahead,
 		cfg.Logging.Level, cfg.Logging.Format, workerlog.DurableJobLogDir(cfg.Workspace.Root))
 
 	// 5. Run the three-stage pipeline: CPU preparation feeds GPU lanes,
 	// and CPU post-processing (probe, hash, store, publish) drains behind them.
-	// prepCh is rendezvous (unbuffered) so a prepared job never dwells in a
-	// buffer without a lease renewer: the prep pool's withLease covers the
-	// blocking send, guaranteeing continuous renewal until the GPU lane takes
-	// ownership. A buffered channel would let renewal stop in dwell and expire
-	// under backlog >10 min → requeue + double-render.
-	prepCh := make(chan *preppedJob)
+	// Admission is owned by the lane queue, not by an unbuffered channel: the
+	// queue holds at most gpu_lanes*admission_lookahead prepared jobs and the
+	// prep pool must acquire a token before materializing a workspace. The
+	// whole token wait + PrepareJob + enqueue stays inside withLeaseVoid, so a
+	// backlog can never expire the claim and double-render the job.
+	admission := newAdmissionQueue(renderers.gpuLanes, cfg.Pipeline.AdmissionLookahead, pipeline.metrics)
 	doneCh := make(chan renderOutcome, numWorkers*2)
 	var workers sync.WaitGroup
 	// Prep pool: claim + validate + compile + materialize (CPU/IO bound).
@@ -527,7 +527,7 @@ func runWorkerPools(ctx context.Context, cfg *config.Config, renderers rendererS
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			runPrepPool(ctx, pipeline.queue, pipeline.proc, prepCh, cfg.Pipeline)
+			runPrepPool(ctx, pipeline.queue, pipeline.proc, admission, cfg.Pipeline)
 		}()
 	}
 	// GPU lanes: parallel Chronon render sessions.
@@ -535,7 +535,7 @@ func runWorkerPools(ctx context.Context, cfg *config.Config, renderers rendererS
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			runGPULane(ctx, pipeline.queue, pipeline.proc, prepCh, doneCh, cfg.Pipeline)
+			runGPULane(ctx, pipeline.queue, pipeline.proc, admission, doneCh, pipeline.metrics, cfg.Pipeline)
 		}()
 	}
 	// Post pool: finalize (probe/hash/store) + Drive publication (CPU/IO).

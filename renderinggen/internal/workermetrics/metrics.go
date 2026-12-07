@@ -48,6 +48,7 @@ type Metrics struct {
 	phaseSecond    *prometheus.HistogramVec
 	gpuGapSecond   prometheus.Histogram
 	laneWaitSecond prometheus.Histogram
+	laneStateSec   *prometheus.CounterVec
 	registry       *prometheus.Registry
 }
 
@@ -106,8 +107,14 @@ func New() *Metrics {
 			Help:      "Prep-to-GPU rendezvous wait per job (gpu_lane_wait_ms): how long a fully prepared job blocked for a free GPU lane. Compare p50 against render_ms before changing gpu_lanes.",
 			Buckets:   LaneWaitBuckets,
 		}),
+		laneStateSec: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: Namespace,
+			Subsystem: "worker",
+			Name:      "lane_state_seconds_total",
+			Help:      "Wall time each GPU lane spent idle (no prepared job), ready (a prepared job was waiting) or rendering. The three states sum to the lane span.",
+		}, []string{"state"}),
 	}
-	reg.MustRegister(m.outcomesTotal, m.phaseSecond, m.gpuGapSecond, m.laneWaitSecond)
+	reg.MustRegister(m.outcomesTotal, m.phaseSecond, m.gpuGapSecond, m.laneWaitSecond, m.laneStateSec)
 	reg.MustRegister(collectors.NewGoCollector())
 	return m
 }
@@ -173,6 +180,26 @@ func (m *Metrics) ObserveLaneWait(wait time.Duration) {
 		wait = 0
 	}
 	m.laneWaitSecond.Observe(wait.Seconds())
+}
+
+// ObserveLaneState records one lane state interval. Negative durations are
+// clamped to 0; an unknown state is folded into one bounded label so a typo
+// cannot mint unbounded series. This is deliberately a counter, not a
+// histogram: the three states must sum to the lane span, and quantiles of a
+// state that is mostly zero would not answer that question.
+func (m *Metrics) ObserveLaneState(state string, d time.Duration) {
+	if m == nil {
+		return
+	}
+	if d < 0 {
+		d = 0
+	}
+	switch state {
+	case "idle", "ready", "render":
+	default:
+		state = "unknown"
+	}
+	m.laneStateSec.WithLabelValues(state).Add(d.Seconds())
 }
 
 // LaneWaitHook adapts ObserveLaneWait to processor.Options.LaneWaitHook.
