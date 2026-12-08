@@ -151,6 +151,18 @@ func validateCumulativeChain(chainID string, chain map[int][]overlay.Layer, dura
 		}
 		segments = append(segments, cumulativeSegment{index: index, start: start, end: end, stable: stable, layers: layers})
 	}
+	// PipelineGen re-anchors spoken phrases after the planner, so a later
+	// segment can begin before the previous one's declared settled frame. The
+	// backdrop must never contain the incoming overlay: capture the prefix just
+	// before the next segment starts instead of trusting the later stable frame.
+	for i := 0; i+1 < len(segments); i++ {
+		if segments[i].stable >= segments[i+1].start {
+			segments[i].stable = segments[i+1].start - 1
+		}
+		if segments[i].stable < segments[i].start {
+			return nil, 0, fmt.Errorf("processor: cumulative chain %q segment %d settled frame %d is before its start %d; the segments overlap", chainID, segments[i].index, segments[i].stable, segments[i].start)
+		}
+	}
 	return segments, blurPx, nil
 }
 
@@ -406,7 +418,12 @@ func insertSettledSnapshot(result []overlay.Layer, inserted map[int]bool, segmen
 		return result
 	}
 	asset := filepath.ToSlash(filepath.Join(prefix, fmt.Sprintf("stage_%02d.png", segment.index-1)))
-	result = append(result, snapshotLayer(asset, width, height, segment.start, max64(1, segment.end-segment.start), blur, fmt.Sprintf("cumulative_snapshot_%02d", segment.index-1)))
+	snapshot := snapshotLayer(asset, width, height, segment.start, max64(1, segment.end-segment.start), blur, fmt.Sprintf("cumulative_snapshot_%02d", segment.index-1))
+	// The previous overlay recedes a touch as it becomes the backdrop, so the
+	// incoming overlay reads as the new foreground instead of a cross-fade
+	// between two copies at the same size.
+	snapshot.Scale = []float64{cumulativeSnapshotScale, cumulativeSnapshotScale}
+	result = append(result, snapshot)
 	inserted[segment.index] = true
 	return result
 }
@@ -438,6 +455,11 @@ func installCumulativeSnapshots(layers []overlay.Layer, chainID string, segments
 	}
 	return result
 }
+
+// cumulativeSnapshotScale is the settled backdrop's slight zoom-out. The
+// prefix PNG is captured at the hero size, then shown a few percent smaller so
+// the incoming overlay owns the foreground.
+const cumulativeSnapshotScale = 0.96
 
 func max64(a, b int64) int64 {
 	if a > b {

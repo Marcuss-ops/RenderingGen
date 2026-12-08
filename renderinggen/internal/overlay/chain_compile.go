@@ -205,6 +205,12 @@ func compileHandoffChain(ri resolvedItem, src *semanticPlan, registry *assetRegi
 		if err != nil {
 			return nil, err
 		}
+		// An image that introduces a different overlay is the hero of the
+		// transition: it fills most of the frame and then settles into the
+		// backdrop the next overlay is composed over.
+		if cumulativePNG && chainSegmentIsHeroImage(segRI, segments, n) {
+			applyChainHeroGeometry(&segRI, src)
+		}
 		// Lower through the same dispatcher as standalone items (map and
 		// entity branches included); segment kinds are never chains, so
 		// this recurses at most one level.
@@ -421,6 +427,60 @@ func freezeEffectTracksBefore(tracks []LayerEffectParamTrack, end int64) []Layer
 		}
 	}
 	return out
+}
+
+// chainSegmentIsHeroImage reports whether an image segment introduces a
+// different overlay in a settled-backdrop chain. Captioned cards and image
+// composites keep their authored card geometry: their caption and components
+// are laid out against that box, while a plain photo has no such contract and
+// can fill the frame.
+func chainSegmentIsHeroImage(segRI resolvedItem, segments []chainSegment, index int) bool {
+	if !isImageKind(segRI.Kind) || itemHasCaption(segRI.Item) || len(segRI.Item.ImageLayers) > 0 {
+		return false
+	}
+	if index+1 >= len(segments) {
+		return false
+	}
+	nextKind, _, err := segmentIdentity(segments[index+1], segRI.Item.ID, index+1)
+	if err != nil {
+		return false
+	}
+	// Only a non-image successor turns the photo into the backdrop. Two images
+	// are the normal image run, not a transition.
+	return !isImageKind(ItemKind(nextKind))
+}
+
+// chainHeroImagePercent samples the deterministic hero size: 75..100% of the
+// visible frame. It is derived from the plan/video/item identity like the other
+// runtime randomizations, so a re-render of the same plan produces the same
+// frame instead of a new crop on every attempt.
+const (
+	chainHeroPercentMin   = 75
+	chainHeroPercentRange = 26
+)
+
+func chainHeroImagePercent(src *semanticPlan, itemID string) int {
+	if src == nil {
+		return chainHeroPercentMin
+	}
+	return chainHeroPercentMin + int(styleHash("chain_hero_image", src.PlanID, src.VideoID, itemID, chainHeroPercentRange))
+}
+
+// applyChainHeroGeometry makes the photo occupy a random 75..100% of the frame
+// with cover-crop, centred. The authorial image backdrop is dropped: the hero
+// plays over the live video, then becomes the (blurred) backdrop of the next
+// overlay through the settled-prefix snapshot.
+func applyChainHeroGeometry(ri *resolvedItem, src *semanticPlan) {
+	if ri == nil || src == nil || src.Width <= 0 || src.Height <= 0 {
+		return
+	}
+	percent := chainHeroImagePercent(src, ri.Item.ID)
+	ri.Params["width"] = float64(max(1, src.Width*percent/100))
+	ri.Params["height"] = float64(max(1, src.Height*percent/100))
+	ri.Params["fit"] = FitCover
+	ri.Params["position_x"] = 0.0
+	ri.Params["position_y"] = 0.0
+	delete(ri.Params, "image_backdrop")
 }
 
 // chainHandoffFadeFrames is the 12-frame-at-24fps fly-under duration clamped to

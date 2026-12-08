@@ -297,6 +297,29 @@ func TestCumulativeChainRejectsPerLayerBlurDivergence(t *testing.T) {
 	}
 }
 
+// Go re-anchors spoken phrases after the planner, so a later segment may start
+// before the previous segment's declared settled frame. The prefix capture must
+// stay before the incoming segment or the backdrop bakes the next overlay in.
+func TestValidateCumulativeChainClampsTheCaptureBeforeTheNextSegment(t *testing.T) {
+	chain := map[int][]overlay.Layer{
+		0: {{ID: "photo", Type: "image", StartFrame: 0, DurationFrames: 100,
+			CumulativeSnapshotChainID: "chain", CumulativeSnapshotSegmentIndex: 0,
+			CumulativeSnapshotStartFrame: 0, CumulativeSnapshotEndFrame: 100,
+			CumulativeSnapshotStableFrame: 95, CumulativeSnapshotBlurPx: 12}},
+		1: {{ID: "phrase", Type: "text", StartFrame: 80, DurationFrames: 100,
+			CumulativeSnapshotChainID: "chain", CumulativeSnapshotSegmentIndex: 1,
+			CumulativeSnapshotStartFrame: 80, CumulativeSnapshotEndFrame: 180,
+			CumulativeSnapshotStableFrame: 85, CumulativeSnapshotBlurPx: 12}},
+	}
+	segments, _, err := validateCumulativeChain("chain", chain, 200)
+	if err != nil {
+		t.Fatalf("validate cumulative chain: %v", err)
+	}
+	if segments[0].stable != 79 {
+		t.Fatalf("segment 0 capture frame = %d, want 79 (the frame before the phrase enters at 80)", segments[0].stable)
+	}
+}
+
 func TestPrepareMaterializesCumulativeSettledPNGSnapshots(t *testing.T) {
 	ws, err := workspace.New(t.TempDir(), "cumulative-test")
 	if err != nil {
@@ -358,6 +381,9 @@ func TestPrepareMaterializesCumulativeSettledPNGSnapshots(t *testing.T) {
 	}
 	if st.plan.Layers[1].Type != "image" || st.plan.Layers[1].Asset != st.assets[1].LogicalPath || st.plan.Layers[1].StartFrame != 72 || st.plan.Layers[1].Effects[0].Type != "gaussian_blur" {
 		t.Fatalf("date backdrop=%+v", st.plan.Layers[1])
+	}
+	if len(st.plan.Layers[1].Scale) != 2 || st.plan.Layers[1].Scale[0] != cumulativeSnapshotScale || st.plan.Layers[1].Scale[1] != cumulativeSnapshotScale {
+		t.Fatalf("date backdrop scale=%v, want the slight zoom-out %g", st.plan.Layers[1].Scale, cumulativeSnapshotScale)
 	}
 	if st.plan.Layers[2].ID != "date" || st.plan.Layers[2].DurationFrames != 72 {
 		t.Fatalf("date lifetime=%+v", st.plan.Layers[2])

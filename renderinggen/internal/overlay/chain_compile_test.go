@@ -115,6 +115,47 @@ func TestCompileMixedChainExpandsImageAndText(t *testing.T) {
 	}
 }
 
+// A sequential mixed_chain carrying two date-card segments is the shape the
+// planner emits for nearby dates. Both cards must lower through the date
+// compiler, in order, with the fly-under handoff on the second segment.
+func TestCompileSequentialMixedChainRendersDateSegments(t *testing.T) {
+	raw := []byte(`{"schema_version":"renderinggen.overlay-plan.v1","plan_id":"chain-dates","video_id":"v","width":1280,"height":720,"fps_num":24,"fps_den":1,"duration_ms":7000,"items":[{
+		"id":"chain-dates-1","kind":"mixed_chain","template_id":"MIXED_CHAIN",
+		"start_ms":1000,"end_ms":6600,
+		"params":{"chain_camera":"fly_under_fade","chain_count":2,"chain_gap_us":400000,"chain_motions":["date_calendar_flip","date_calendar_flip"],"chain_segments":[
+			{"text":"3 giugno 2007","motion_id":"date_calendar_flip","preset_id":"phrase_default","template_id":"TIMELINE_DATE_CARD","kind":"number","start_us":1000000,"duration_us":2500000},
+			{"text":"14 ottobre 2010","motion_id":"date_calendar_flip","preset_id":"phrase_default","template_id":"TIMELINE_DATE_CARD","kind":"number","start_us":3900000,"duration_us":2500000}
+		]}
+	}]}`)
+	result, err := CompileSemantic(raw)
+	if err != nil {
+		t.Fatalf("CompileSemantic date chain: %v", err)
+	}
+	var first, second *Layer
+	for i := range result.Plan.Layers {
+		layer := &result.Plan.Layers[i]
+		switch layer.Text {
+		case "3 giugno 2007":
+			first = layer
+		case "14 ottobre 2010":
+			second = layer
+		}
+	}
+	if first == nil || second == nil {
+		rawPlan, _ := json.Marshal(result.Plan.Layers)
+		t.Fatalf("both date cards need a layer, got %s", rawPlan)
+	}
+	if second.StartFrame <= first.StartFrame {
+		t.Fatalf("date segments must be ordered in time: %d vs %d", first.StartFrame, second.StartFrame)
+	}
+	if first.CumulativeSnapshotChainID != "" {
+		t.Fatalf("sequential date chain must not carry cumulative snapshots: %+v", first)
+	}
+	if dip, ok := second.TransitionIn.Params["dip_px"]; !ok || dip != 60.0 {
+		t.Fatalf("date chain handoff dip_px = %v, want 60.0", dip)
+	}
+}
+
 func TestCompileCumulativeImageDatePhraseChainKeepsEarlierLayers(t *testing.T) {
 	raw := []byte(`{"schema_version":"renderinggen.overlay-plan.v1","plan_id":"cumulative-canary","video_id":"v","width":1280,"height":720,"fps_num":24,"fps_den":1,"duration_ms":9000,"items":[{
 		"id":"cumulative-canary","kind":"mixed_chain","template_id":"MIXED_CHAIN","start_ms":0,"end_ms":9000,
@@ -186,6 +227,75 @@ func TestCompileCumulativeImageDatePhraseChainKeepsEarlierLayers(t *testing.T) {
 	for _, layer := range []*Layer{image, imageSettled, date, dateSettled, phrase, phraseSettled} {
 		if layer.TransitionIn != nil {
 			t.Fatalf("cumulative composition must not apply legacy handoff to %s: %+v", layer.ID, layer.TransitionIn)
+		}
+	}
+}
+
+// An image that introduces a different overlay is the hero of the transition:
+// it fills most of the frame (a deterministic 75..99%) instead of the 480px
+// card, so it can become the backdrop of the next overlay.
+func TestCompileCumulativeHeroImageFillsMostOfTheFrameBeforeADate(t *testing.T) {
+	raw := []byte(`{"schema_version":"renderinggen.overlay-plan.v1","plan_id":"hero-chain","video_id":"v","width":1280,"height":720,"fps_num":24,"fps_den":1,"duration_ms":6000,"items":[{
+		"id":"hero-chain","kind":"mixed_chain","template_id":"MIXED_CHAIN","start_ms":0,"end_ms":6000,
+		"asset_refs":[{"asset_id":"photo","url":"https://example/photo.jpg","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","media_type":"image/jpeg"}],
+		"params":{"chain_mode":"cumulative","chain_background":"previous_settled_png_blurred","chain_background_blur_px":12,"chain_cross_group":true,"chain_preserve_timing":true,"chain_preserve_motion":true,"chain_segments":[
+			{"text":"","motion_id":"image_focus_reveal","preset_id":"image_focus_in","template_id":"IMAGE_OVERLAY","kind":"image","start_us":0,"duration_us":3000000,"asset_id":"photo"},
+			{"text":"1992","motion_id":"date_calendar_flip","preset_id":"phrase_default","template_id":"TIMELINE_DATE_CARD","kind":"timeline_date","start_us":3000000,"duration_us":3000000}
+		]}
+	}]}`)
+	result, err := CompileSemantic(raw)
+	if err != nil {
+		t.Fatalf("CompileSemantic hero chain: %v", err)
+	}
+	var hero *Layer
+	for i := range result.Plan.Layers {
+		layer := &result.Plan.Layers[i]
+		if layer.Type == "image" && strings.Contains(layer.ID, ":seg0") && !strings.HasSuffix(layer.ID, "__cumulative_settled") {
+			hero = layer
+		}
+	}
+	if hero == nil {
+		t.Fatalf("hero image layer not found: %+v", result.Plan.Layers)
+	}
+	if hero.Fit != FitCover {
+		t.Fatalf("hero fit = %q, want cover", hero.Fit)
+	}
+	if len(hero.Position) != 2 || hero.Position[0] != 0 || hero.Position[1] != 0 {
+		t.Fatalf("hero must be centred, position=%v", hero.Position)
+	}
+	if hero.BoxWidth < 1280*75/100 || hero.BoxWidth > 1280 {
+		t.Fatalf("hero width = %d, want 75..100%% of the 1280px canvas", hero.BoxWidth)
+	}
+	if hero.BoxHeight < 720*75/100 || hero.BoxHeight > 720 {
+		t.Fatalf("hero height = %d, want 75..100%% of the 720px canvas", hero.BoxHeight)
+	}
+}
+
+// Two images are the normal image run, not a transition: neither of them takes
+// the hero size.
+func TestCompileCumulativeImageRunKeepsTheCardGeometry(t *testing.T) {
+	raw := []byte(`{"schema_version":"renderinggen.overlay-plan.v1","plan_id":"image-run","video_id":"v","width":1280,"height":720,"fps_num":24,"fps_den":1,"duration_ms":6000,"items":[{
+		"id":"image-run","kind":"image_chain","template_id":"IMAGE_CHAIN","start_ms":0,"end_ms":6000,
+		"asset_refs":[
+			{"asset_id":"one","url":"https://example/one.jpg","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","media_type":"image/jpeg"},
+			{"asset_id":"two","url":"https://example/two.jpg","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","media_type":"image/jpeg"}
+		],
+		"params":{"chain_mode":"cumulative","chain_background":"previous_settled_png_blurred","chain_background_blur_px":12,"chain_cross_group":true,"chain_preserve_timing":true,"chain_preserve_motion":true,"chain_segments":[
+			{"text":"","motion_id":"image_focus_reveal","preset_id":"image_focus_in","template_id":"IMAGE_OVERLAY","kind":"image","start_us":0,"duration_us":3000000,"asset_id":"one"},
+			{"text":"","motion_id":"image_focus_reveal","preset_id":"image_focus_in","template_id":"IMAGE_OVERLAY","kind":"image","start_us":3000000,"duration_us":3000000,"asset_id":"two"}
+		]}
+	}]}`)
+	result, err := CompileSemantic(raw)
+	if err != nil {
+		t.Fatalf("CompileSemantic image run: %v", err)
+	}
+	for i := range result.Plan.Layers {
+		layer := &result.Plan.Layers[i]
+		if layer.Type != "image" || strings.Contains(layer.ID, "__cumulative_settled") || !strings.Contains(layer.ID, ":seg") {
+			continue
+		}
+		if layer.BoxWidth != 480 || layer.BoxHeight != 480 {
+			t.Fatalf("image run segment %q box=%dx%d, want the 480px card", layer.ID, layer.BoxWidth, layer.BoxHeight)
 		}
 	}
 }
