@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/processor/prescale"
@@ -20,6 +21,13 @@ import (
 // certified overlay path. A layer's fitted display box can lower the bound
 // through imageDisplayBound; no image above 2048 reaches Chronon.
 const prescaleMaxDimension = 2048
+
+// prescaleWorkers bounds the decode+resize fan-out. The work is CPU-bound and
+// each item holds a full decoded image (~24 MB at 2048x2048 RGBA), so a
+// machine-wide fan-out would trade one serial bottleneck for an RSS spike.
+// Four covers the common 3-8 unique stills per overlay without exceeding the
+// prepare lane's memory budget.
+const prescaleWorkers = 4
 
 // prescaledImage is one display-bound derivative created from a materialized
 // source. The source file is never modified: Path is a new workspace file and
@@ -87,8 +95,70 @@ func prescalePlanImages(root string, plan *overlay.Plan, cacheDir string, source
 		}
 	}
 
-	done := make(map[string]prescaledImage)
-	var out []prescaledImage
+	// Collect the unique assets in first-appearance order: the layer walk below
+	// must stay deterministic, while the decode/resize of independent stills can
+	// run concurrently. Duplicated assets are decoded once and shared.
+	var order []string
+	seen := make(map[string]struct{})
+	for i := range plan.Layers {
+		layer := &plan.Layers[i]
+		if layer.Type != "image" {
+			continue
+		}
+		asset := layerImageAsset(*layer)
+		if asset == "" {
+			continue
+		}
+		if _, isMap := mapAssets[asset]; isMap {
+			continue
+		}
+		if _, ok := seen[asset]; ok {
+			continue
+		}
+		seen[asset] = struct{}{}
+		order = append(order, asset)
+	}
+
+	type prescaleResult struct {
+		image prescaledImage
+		ok    bool
+		err   error
+	}
+	results := make(map[string]prescaleResult, len(order))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	workers := prescaleWorkers
+	if len(order) < workers {
+		workers = len(order)
+	}
+	sem := make(chan struct{}, workers)
+	for _, asset := range order {
+		wg.Add(1)
+		go func(asset string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			image, ok, err := prescaleOneImage(root, asset, bounds[asset], cacheDir, sourceHashes[asset])
+			mu.Lock()
+			results[asset] = prescaleResult{image: image, ok: ok, err: err}
+			mu.Unlock()
+		}(asset)
+	}
+	wg.Wait()
+
+	// Errors are reported in the deterministic first-appearance order, not by
+	// whichever goroutine happened to finish first.
+	out := make([]prescaledImage, 0, len(order))
+	for _, asset := range order {
+		result := results[asset]
+		if result.err != nil {
+			return nil, result.err
+		}
+		if result.ok {
+			out = append(out, result.image)
+		}
+	}
+
 	for i := range plan.Layers {
 		layer := &plan.Layers[i]
 		if layer.Type != "image" {
@@ -103,23 +173,9 @@ func prescalePlanImages(root string, plan *overlay.Plan, cacheDir string, source
 		if asset == "" {
 			continue
 		}
-		if _, isMap := mapAssets[asset]; isMap {
-			continue
+		if result, ok := results[asset]; ok && result.ok {
+			*field = result.image.Path
 		}
-		if existing, ok := done[asset]; ok {
-			*field = existing.Path
-			continue
-		}
-		derived, ok, err := prescaleOneImage(root, asset, bounds[asset], cacheDir, sourceHashes[asset])
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			continue
-		}
-		done[asset] = derived
-		out = append(out, derived)
-		*field = derived.Path
 	}
 	return out, nil
 }

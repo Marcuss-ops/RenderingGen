@@ -5,9 +5,9 @@
 package processor
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -401,10 +401,21 @@ func (p *Processor) putTimingSidecar(ctx context.Context, path string) (string, 
 			return "", 0, nil
 		}
 		hash := storage.Hash(data)
-		if err := p.store.PutReader(ctx, hash, bytes.NewReader(data), size); err != nil {
+		// Put warms L2 and L1; PutReader only wrote L3, so the immediate local
+		// consumer paid an L3 fetch for bytes that were already in memory.
+		if err := p.store.Put(ctx, hash, data); err != nil {
 			return "", 0, fmt.Errorf("store: %w", err)
 		}
 		return hash, size, nil
+	}
+	// Large sidecar: stream it once through the staging route (hash from the
+	// stream) and warm L2 from the source file. The historical hash-then-read
+	// path stays as the fallback for a backend without staging.
+	if stagedHash, stagedSize, stagedErr := p.store.PutStagedFile(ctx, stagingSessionID("timing-sidecar:"+path), path); stagedErr == nil {
+		return stagedHash, stagedSize, nil
+	} else if !errors.Is(stagedErr, storage.ErrStagingUnsupported) {
+		// Fall through: a staging failure must not fail a document the classic
+		// path can still publish.
 	}
 	hash, size, err := hashio.File(path)
 	if err != nil {
