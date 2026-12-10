@@ -51,7 +51,7 @@ func TestWaitStateForgetsWaiterOnTimeout(t *testing.T) {
 	if job == nil || job.State != model.StatePending {
 		t.Fatalf("got %+v, want the current pending job", job)
 	}
-	if got := parkedWaiters(svc.notify); got != 0 {
+	if got := parkedWaiters(svc.stateNotify); got != 0 {
 		t.Fatalf("%d parked waiter(s) left after timeout; an abandoned waiter would consume the next single wake", got)
 	}
 }
@@ -69,7 +69,7 @@ func TestWaitStateForgetsWaiterOnCancellation(t *testing.T) {
 		_, err := svc.WaitState(ctx, "job-1", 10*time.Second)
 		done <- err
 	}()
-	waitUntilParked(t, svc.notify, 1)
+	waitUntilParked(t, svc.stateNotify, 1)
 	cancel()
 
 	select {
@@ -80,7 +80,7 @@ func TestWaitStateForgetsWaiterOnCancellation(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("WaitState did not return after cancellation")
 	}
-	if got := parkedWaiters(svc.notify); got != 0 {
+	if got := parkedWaiters(svc.stateNotify); got != 0 {
 		t.Fatalf("%d parked waiter(s) left after cancellation", got)
 	}
 }
@@ -104,7 +104,7 @@ func TestWaitStateForgetsReplacementWaiterAfterWake(t *testing.T) {
 		_, err := svc.WaitState(ctx, "job-1", 10*time.Second)
 		done <- err
 	}()
-	waitUntilParked(t, svc.notify, 1)
+	waitUntilParked(t, svc.stateNotify, 1)
 	if err := svc.Complete(ctx, "job-1", "w1", 1, model.Artifact{
 		StorageKey: testArtifactSHA, ArtifactHash: testArtifactSHA, SizeBytes: 1, ContentType: "video/mp4", FrameCount: 1, DurationUS: 1,
 	}); err != nil {
@@ -119,7 +119,7 @@ func TestWaitStateForgetsReplacementWaiterAfterWake(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("WaitState did not return after completion")
 	}
-	if got := parkedWaiters(svc.notify); got != 0 {
+	if got := parkedWaiters(svc.stateNotify); got != 0 {
 		t.Fatalf("%d parked waiter(s) left after the terminal wake", got)
 	}
 }
@@ -146,7 +146,7 @@ func TestWaitStateConcurrentWaitersLeaveNoParkedChannels(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got := parkedWaiters(svc.notify); got != 0 {
+	if got := parkedWaiters(svc.stateNotify); got != 0 {
 		t.Fatalf("%d parked waiter(s) left after %d concurrent waits", got, waiters)
 	}
 }

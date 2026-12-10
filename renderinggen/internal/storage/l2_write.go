@@ -95,7 +95,6 @@ func (d *diskCache) install(key string, write func(*os.File) (int64, error)) (st
 	if err := tmp.Close(); err != nil {
 		return "", 0, err
 	}
-	syncParentDir(filepath.Dir(p))
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -119,6 +118,9 @@ func (d *diskCache) install(key string, write func(*os.File) (int64, error)) (st
 	if err := os.Rename(tmpPath, p); err != nil {
 		return "", 0, err
 	}
+	// Sync the directory AFTER the rename: fsyncing it before the entry exists
+	// persisted nothing and still paid an fsync on every L2 install.
+	syncParentDir(filepath.Dir(p))
 	committed = true
 	d.entries[key] = cacheEntry{size: size, accessed: time.Now()}
 	d.total += size

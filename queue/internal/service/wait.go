@@ -65,7 +65,7 @@ func (s *Service) WaitState(ctx context.Context, id string, maxWait time.Duratio
 
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
-	wake := s.notify.Done()
+	wake := s.stateNotify.Done()
 	// The waiter must leave the Notifier when it stops waiting. Notify wakes
 	// exactly ONE parked waiter (FIFO), so an abandoned channel would consume a
 	// wake meant for a live caller and delay that caller until its bounded
@@ -73,7 +73,7 @@ func (s *Service) WaitState(ctx context.Context, id string, maxWait time.Duratio
 	// every wake, while a `defer s.notify.Forget(wake)` would capture only the
 	// first channel as an argument and leak the replacement parked by the last
 	// wake. A woken channel is already dequeued, so forgetting it is a no-op.
-	defer func() { s.notify.Forget(wake) }()
+	defer func() { s.stateNotify.Forget(wake) }()
 	pollDelay := waitPollFloor
 	// Reused poll timer: time.After in this loop would allocate and leak a
 	// timer per iteration until GC.
@@ -90,7 +90,7 @@ func (s *Service) WaitState(ctx context.Context, id string, maxWait time.Duratio
 		case <-wake:
 			// Spurious or competing wake-up: re-read the store at the fresh
 			// floor so the waiter stays responsive.
-			wake = s.notify.Done()
+			wake = s.stateNotify.Done()
 			pollDelay = waitPollFloor
 			if !pollTimer.Stop() {
 				select {

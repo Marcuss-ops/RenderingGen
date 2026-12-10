@@ -24,6 +24,11 @@ type Service struct {
 	retry      RetryConfig
 	metrics    *metrics.Metrics
 	notify     *Notifier
+	// stateNotify is the producer-side wake channel. It is deliberately
+	// SEPARATE from notify: claim waiters and WaitState producers share no
+	// signal, so a Submit can no longer wake a producer while every idle
+	// worker keeps sleeping (and vice versa).
+	stateNotify *Notifier
 
 	// clock is the seam the worker-liveness classification reads (see
 	// workers.go). nil means time.Now(); production never sets it.
@@ -44,7 +49,17 @@ const pendingGaugeInterval = 10 * time.Second
 
 // New creates a service backed by the given repository.
 func New(repo repository.JobRepository) *Service {
-	return &Service{repo: repo, notify: NewNotifier()}
+	return &Service{repo: repo, notify: NewNotifier(), stateNotify: NewNotifier()}
+}
+
+// wakeClaimWaiters wakes parked claim loops. One job needs one wake; a family
+// of N claimable jobs must wake up to N workers instead of exactly one.
+func (s *Service) wakeClaimWaiters(n int) {
+	if n > 1 {
+		s.notify.Broadcast()
+		return
+	}
+	s.notify.Notify()
 }
 
 // SetMetrics attaches optional Prometheus metrics. When nil, metric emission
@@ -100,7 +115,7 @@ func (s *Service) SubmitBatchIdempotent(ctx context.Context, jobs []model.Job) (
 			return false, err
 		}
 		s.observePending(ctx)
-		s.notify.Notify()
+		s.wakeClaimWaiters(len(jobs))
 		return true, nil
 	}
 	if keyCount != len(jobs) {
@@ -116,7 +131,7 @@ func (s *Service) SubmitBatchIdempotent(ctx context.Context, jobs []model.Job) (
 	}
 	if created {
 		s.observePending(ctx)
-		s.notify.Notify()
+		s.wakeClaimWaiters(len(jobs))
 	}
 	return created, nil
 }
@@ -346,6 +361,10 @@ func (s *Service) complete(ctx context.Context, own model.Ownership, artifact mo
 		}
 	}
 	s.observePending(ctx)
+	// The producer waiting on this job is parked on stateNotify, not on the
+	// claim notifier: without this the HTTP wait only returned via its 2s
+	// ceiling poll even though the terminal state was already committed.
+	s.stateNotify.Notify()
 	return nil
 }
 

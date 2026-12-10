@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // ValidateDecode decodes path with ffmpeg, discarding the output, and returns an
@@ -78,15 +79,31 @@ func ValidateDecodeSampled(ctx context.Context, path string) error {
 		{"-i", path, "-t", "0.5", "-f", "null", "-"},
 		{"-sseof", "-0.5", "-i", path, "-f", "null", "-"},
 	}
-	for _, pass := range passes {
-		args := append([]string{"-v", "error", "-xerror"}, pass...)
-		stdout, stderr, err := runTool(ctx, FFmpegBinary(), args...)
-		if err != nil {
-			detail := strings.TrimSpace(string(stdout) + "\n" + string(stderr))
-			if detail == "" {
-				return fmt.Errorf("media: sampled decode %s (%s): %w", path, strings.Join(pass, " "), err)
+	// The three passes read the same file independently. Running them in
+	// series cost the sum of three ffmpeg starts; concurrently the verdict is
+	// bounded by the slowest pass and the artifact is only read.
+	errs := make([]error, len(passes))
+	var wg sync.WaitGroup
+	for i, pass := range passes {
+		wg.Add(1)
+		go func(i int, pass []string) {
+			defer wg.Done()
+			args := append([]string{"-v", "error", "-xerror"}, pass...)
+			stdout, stderr, err := runTool(ctx, FFmpegBinary(), args...)
+			if err != nil {
+				detail := strings.TrimSpace(string(stdout) + "\n" + string(stderr))
+				if detail == "" {
+					errs[i] = fmt.Errorf("media: sampled decode %s (%s): %w", path, strings.Join(pass, " "), err)
+					return
+				}
+				errs[i] = fmt.Errorf("media: sampled decode %s (%s): %w: %s", path, strings.Join(pass, " "), err, detail)
 			}
-			return fmt.Errorf("media: sampled decode %s (%s): %w: %s", path, strings.Join(pass, " "), err, detail)
+		}(i, pass)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
 		}
 	}
 	return nil

@@ -28,6 +28,7 @@ func (s *Service) rendered(ctx context.Context, own model.Ownership, artifact mo
 	}
 	s.observePending(ctx)
 	s.notify.Notify()
+	s.stateNotify.Notify()
 	return nil
 }
 
@@ -45,6 +46,7 @@ func (s *Service) fail(ctx context.Context, own model.Ownership, reason string) 
 	}
 	s.observePending(ctx)
 	s.notify.Notify()
+	s.stateNotify.Notify()
 	return nil
 }
 
@@ -67,6 +69,7 @@ func (s *Service) failPermanently(ctx context.Context, own model.Ownership, reas
 	}
 	s.observePending(ctx)
 	s.notify.Notify()
+	s.stateNotify.Notify()
 	return nil
 }
 
@@ -145,6 +148,7 @@ func (s *Service) Cancel(ctx context.Context, id string) error {
 	// blocked claim must re-check the store instead of sleeping on a job that
 	// will never arrive.
 	s.notify.Notify()
+	s.stateNotify.Notify()
 	s.observePending(ctx)
 	return nil
 }
