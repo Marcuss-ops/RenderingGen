@@ -338,10 +338,35 @@ func (p *Processor) applyPrescaledImages(ctx context.Context, st *prepareState, 
 	if p.store == nil {
 		return fmt.Errorf("processor: prescaled images require a content store")
 	}
-	for _, image := range images {
-		if err := p.store.Put(ctx, image.Hash, image.Data); err != nil {
-			return fmt.Errorf("processor: publish prescaled image %q: %w", image.Path, err)
+	// Derivatives are independent content addresses. Publishing them one at a
+	// time serialized HTTP + hash + fsync per image on the prepare lane even
+	// when four were decoded concurrently a few lines above. The alias merge
+	// below stays sequential because it mutates shared package state.
+	publishErrs := make([]error, len(images))
+	workers := prescaleWorkers
+	if len(images) < workers {
+		workers = len(images)
+	}
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for index, image := range images {
+		wg.Add(1)
+		go func(index int, image prescaledImage) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if err := p.store.Put(ctx, image.Hash, image.Data); err != nil {
+				publishErrs[index] = fmt.Errorf("processor: publish prescaled image %q: %w", image.Path, err)
+			}
+		}(index, image)
+	}
+	wg.Wait()
+	for _, err := range publishErrs {
+		if err != nil {
+			return err
 		}
+	}
+	for _, image := range images {
 		aliases := map[string]struct{}{image.OriginalPath: {}}
 		if original, ok := st.renamed[image.OriginalPath]; ok {
 			aliases[original] = struct{}{}

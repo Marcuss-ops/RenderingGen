@@ -384,6 +384,39 @@ func (c *Client) PutReader(ctx context.Context, hash string, r io.Reader, size i
 	return fmt.Errorf("storage backend does not support streaming writes")
 }
 
+// PutReaderFile is PutReader for a caller that already holds a verified local
+// file. The address was computed over this exact file before the call, so the
+// function streams it without a second hash pass and then warms L2 from the
+// same source. The immediate local consumer (parent finalizer, Chronon probe)
+// therefore reads a local copy instead of fetching the object back from L3.
+//
+// Identity remains the caller's contract: pass the digest that was computed
+// over this file, never one derived from a different read.
+func (c *Client) PutReaderFile(ctx context.Context, hash, source string) error {
+	input, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	info, err := input.Stat()
+	if err != nil {
+		_ = input.Close()
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		_ = input.Close()
+		return fmt.Errorf("storage: PutReaderFile source %s is not a regular file", source)
+	}
+	if err := c.PutReader(ctx, hash, input, info.Size()); err != nil {
+		_ = input.Close()
+		return err
+	}
+	if err := input.Close(); err != nil {
+		return err
+	}
+	c.warmL2File(hash, source)
+	return nil
+}
+
 // LocalPath returns a verified local L2 path, fetching and atomically installing
 // the object into L2 when necessary.
 func (c *Client) LocalPath(ctx context.Context, hash string) (string, int64, error) {

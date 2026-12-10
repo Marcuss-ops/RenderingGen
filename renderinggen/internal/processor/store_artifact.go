@@ -421,12 +421,7 @@ func (p *Processor) putTimingSidecar(ctx context.Context, path string) (string, 
 	if err != nil {
 		return "", 0, fmt.Errorf("hash: %w", err)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return "", 0, fmt.Errorf("open: %w", err)
-	}
-	defer f.Close()
-	if err := p.store.PutReader(ctx, hash, f, size); err != nil {
+	if err := p.store.PutReaderFile(ctx, hash, path); err != nil {
 		return "", 0, fmt.Errorf("store: %w", err)
 	}
 	return hash, size, nil

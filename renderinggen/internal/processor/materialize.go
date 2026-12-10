@@ -179,13 +179,8 @@ func (p *Processor) resolveAssetStreaming(ctx context.Context, asset queue.Asset
 		return workspace.ResolvedAsset{}, fmt.Errorf("%w: asset %s: URL download from %s hashed to %s",
 			ErrAssetContentMismatch, hash, sourceURL, digest)
 	}
-	if reader, openErr := os.Open(tmpPath); openErr != nil {
-		return workspace.ResolvedAsset{}, openErr
-	} else if err := p.store.PutReader(ctx, hash, reader, size); err != nil {
-		reader.Close()
+	if err := p.store.PutReaderFile(ctx, hash, tmpPath); err != nil {
 		return workspace.ResolvedAsset{}, fmt.Errorf("stage self-healed asset %s: %w", hash, err)
-	} else {
-		reader.Close()
 	}
 	// The asset now lives in L3/L2 under its content address; resolve the
 	// durable local path and let the deferred cleanup remove the temp file.

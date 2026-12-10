@@ -431,12 +431,7 @@ func (p *Processor) verifySegmentOutput(ctx context.Context, jobID, itemID strin
 
 // storeSegment stores one verified segment under its own content address.
 func (p *Processor) storeSegment(ctx context.Context, jobID string, entry SegmentArtifact) error {
-	output, err := os.Open(entry.OutputPath)
-	if err != nil {
-		return fmt.Errorf("processor: open segment %s for upload: %w", entry.OutputPath, err)
-	}
-	defer output.Close()
-	if err := p.store.PutReader(ctx, entry.SHA256, output, entry.SizeBytes); err != nil {
+	if err := p.store.PutReaderFile(ctx, entry.SHA256, entry.OutputPath); err != nil {
 		return fmt.Errorf("processor: store segment %s: %w", entry.OutputPath, err)
 	}
 	workerlog.ByJobID(jobID).Infof("segment %s stored (item=%s sha256=%s bytes=%d frames=%d)", entry.OutputPath, entry.ItemID, entry.SHA256, entry.SizeBytes, entry.FrameCount)
