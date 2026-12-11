@@ -417,6 +417,15 @@ func (c *Client) PutReaderFile(ctx context.Context, hash, source string) error {
 	return nil
 }
 
+// WarmL2FromFile installs an already-published object into the local cache
+// from the source file. It is the tail-upload counterpart of PutStagedFile's
+// automatic warm: a streaming upload installs L3 without reading a finished
+// local file, so the producer that still holds that file warms L2 explicitly
+// instead of forcing the next consumer to fetch the object back from L3.
+func (c *Client) WarmL2FromFile(hash, source string) {
+	c.warmL2File(hash, source)
+}
+
 // LocalPath returns a verified local L2 path, fetching and atomically installing
 // the object into L2 when necessary.
 func (c *Client) LocalPath(ctx context.Context, hash string) (string, int64, error) {

@@ -162,22 +162,21 @@ func (p *Processor) publishArtifactBytes(ctx context.Context, in storeArtifactIn
 	putStart := time.Now()
 	if staged {
 		// The bytes are already in the store under hash; record the upload's
-		// own wall time, which ran concurrently with the render.
+		// own wall time, which ran concurrently with the render. The tail upload
+		// streams through L3 without reading the finished local file, so warm L2
+		// from the file the producer still owns: the parent finalizer and the
+		// probe read the local copy instead of fetching it back from L3.
+		p.store.WarmL2FromFile(hash, in.outputPath)
 		putUS := float64(tail.Duration().Microseconds())
 		in.phaseMetrics[metricnames.ObjectStoreUploadUS] = putUS
 		in.phaseMetrics[metricnames.ObjectStoreUploadMS] = putUS / 1000
 		return nil
 	}
-	output, err := os.Open(in.outputPath)
-	if err != nil {
-		return fmt.Errorf("processor: open output for upload %s: %w", in.outputPath, err)
-	}
-	if err := p.store.PutReader(ctx, hash, output, fileInfo.Size()); err != nil {
-		output.Close()
+	// PutReaderFile streams the verified file once and warms L2 from the same
+	// source. Opening the file and calling PutReader left every non-staged
+	// artifact absent from L2, so the parent finalizer had to fetch it from L3.
+	if err := p.store.PutReaderFile(ctx, hash, in.outputPath); err != nil {
 		return fmt.Errorf("processor: publish artifact: %w", err)
-	}
-	if err := output.Close(); err != nil {
-		return fmt.Errorf("processor: close output after upload %s: %w", in.outputPath, err)
 	}
 	putUS := float64(time.Since(putStart).Microseconds())
 	in.phaseMetrics[metricnames.ObjectStoreUploadUS] = putUS

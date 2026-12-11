@@ -59,7 +59,10 @@ func persistParentArtifact(ctx context.Context, store *storage.Client, jobID, pa
 	if err != nil {
 		return queue.Artifact{}, err
 	}
-	if err := store.PutFile(ctx, artifact.ArtifactHash, path); err != nil {
+	// artifactFromFile already hashed this exact immutable file. PutFile would
+	// read and hash the whole parent MP4 a second time before uploading it;
+	// PutReaderFile streams the verified bytes once and keeps L2 warm.
+	if err := store.PutReaderFile(ctx, artifact.ArtifactHash, path); err != nil {
 		return queue.Artifact{}, err
 	}
 	return artifact, nil
