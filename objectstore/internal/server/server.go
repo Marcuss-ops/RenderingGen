@@ -38,7 +38,9 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/objectstore/internal/buildinfo"
@@ -181,6 +183,43 @@ func (s *Server) head(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// putReceiptVersion is the authoritative write acknowledgement emitted by a
+// verifying store. A client that sees it may skip the post-PUT HEAD: the
+// receipt is only written after PutReader has streamed, hashed, fsynced and
+// atomically installed the bytes under this exact address.
+const putReceiptVersion = "objectstore.receipt.v1"
+
+type putReceipt struct {
+	Version        string `json:"version"`
+	SHA256         string `json:"sha256"`
+	SizeBytes      int64  `json:"size_bytes"`
+	CommittedAt    string `json:"committed_at"`
+	StoreID        string `json:"store_id"`
+	RetentionUntil string `json:"retention_until,omitempty"`
+}
+
+func objectStoreID() string {
+	if id := strings.TrimSpace(os.Getenv("OBJECTSTORE_STORE_ID")); id != "" {
+		return id
+	}
+	return "objectstore"
+}
+
+// putReceiptRetentionUntil reports the store's explicit retention horizon when
+// the deployment declares one. Without that declaration the field is omitted:
+// a receipt must not promise a lifetime the sweeper does not enforce.
+func putReceiptRetentionUntil() string {
+	raw := strings.TrimSpace(os.Getenv("OBJECTSTORE_RECEIPT_RETENTION_SECONDS"))
+	if raw == "" {
+		return ""
+	}
+	seconds, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || seconds <= 0 {
+		return ""
+	}
+	return time.Now().UTC().Add(time.Duration(seconds) * time.Second).Format(time.RFC3339)
+}
+
 func (s *Server) put(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	// Cap PUT body: object store is trusted-network but unbounded streaming
@@ -193,7 +232,25 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), putErrorStatus(err))
 		return
 	}
+	// The commit succeeded. Read the installed size and mtime from the store
+	// rather than trusting ContentLength: a chunked upload has no declared
+	// length, and the receipt must describe the bytes that were installed.
+	installed, size, modTime, err := s.store.Get(key)
+	if err != nil {
+		http.Error(w, "object committed but receipt facts are unavailable: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_ = installed.Close()
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
+	encodeJSON(w, putReceipt{
+		Version:        putReceiptVersion,
+		SHA256:         key,
+		SizeBytes:      size,
+		CommittedAt:    modTime.UTC().Format(time.RFC3339),
+		StoreID:        objectStoreID(),
+		RetentionUntil: putReceiptRetentionUntil(),
+	})
 }
 
 // putErrorStatus maps a store write failure onto the status that describes WHO
