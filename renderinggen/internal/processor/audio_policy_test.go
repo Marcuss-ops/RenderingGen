@@ -40,6 +40,25 @@ func TestValidateAudioModeRejectsTranscode(t *testing.T) {
 // warning at all, so the worker silently copied the source stream where the
 // caller asked for a transcode. The warning flag now covers the mode, and a
 // copy-family mode with only inert transcode parameters is still surfaced.
+// TestAudioSourcePrefersExternalMaster pins that a pre-mixed master track
+// replaces the source stream without touching the source video layer.
+func TestAudioSourcePrefersExternalMaster(t *testing.T) {
+	plan := &overlay.Plan{
+		Output: overlay.Output{Audio: &overlay.Audio{
+			Mode:              "copy_if_compatible",
+			ExternalAudioPath: "assets/semantic/audio-ext/audio.m4a",
+		}},
+		Layers: []overlay.Layer{{ID: "source", Type: "video", Source: "assets/semantic/src.mp4"}},
+	}
+	path, warn := audioSourcePathFromPlan(plan, "/ws")
+	if warn {
+		t.Fatal("an external master with a copy-family mode must not warn")
+	}
+	if path != "/ws/assets/semantic/audio-ext/audio.m4a" {
+		t.Fatalf("path = %q, want the external master track", path)
+	}
+}
+
 func TestAudioPolicyDegradationIsReported(t *testing.T) {
 	cases := []struct {
 		name     string

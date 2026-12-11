@@ -2068,6 +2068,12 @@
         "channels": {
           "type": "integer",
           "minimum": 1
+        },
+        "asset_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/properties/items/items/properties/asset_refs/items"
+          }
         }
       }
     },

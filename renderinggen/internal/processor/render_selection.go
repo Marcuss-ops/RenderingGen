@@ -141,6 +141,15 @@ func audioSourcePathFromPlan(plan *overlay.Plan, workspaceRoot string) (string, 
 	// silently copied where the caller asked for a transcode.
 	audio := plan.Output.Audio
 	warnInert := !audioModeCopyOnly(audio.Mode) || audio.Codec != "" || audio.SampleRate != 0 || audio.Channels != 0
+	// A pre-mixed master track is an explicit audio source: it replaces the
+	// source clip's stream without touching the video plan, so the original
+	// source stays byte-identical and cacheable.
+	if audio.ExternalAudioPath != "" {
+		if filepath.IsAbs(audio.ExternalAudioPath) {
+			return audio.ExternalAudioPath, warnInert
+		}
+		return filepath.Join(workspaceRoot, filepath.FromSlash(audio.ExternalAudioPath)), warnInert
+	}
 	if audio.Mode == "" {
 		return "", warnInert
 	}

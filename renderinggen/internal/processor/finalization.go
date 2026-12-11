@@ -449,6 +449,16 @@ func anchorAudioSource(job *queue.Job) (anchorAudio, error) {
 	if err != nil {
 		return anchorAudio{}, fmt.Errorf("parent finalizer: compile anchor plan: %w", err)
 	}
+	// An external master track (for example a source whose audio was mixed with
+	// SFX) is the family's audio owner. It is keyed by its own hash, so the
+	// anchor never re-derives it from the video source layer.
+	if result.Plan != nil && result.Plan.Output.Audio != nil && result.Plan.Output.Audio.ExternalAudioSHA256 != "" {
+		return anchorAudio{
+			sourceHash:       result.Plan.Output.Audio.ExternalAudioSHA256,
+			targetSampleRate: result.Plan.Output.Audio.SampleRate,
+			want:             true,
+		}, nil
+	}
 	if result.Plan == nil || result.Plan.Output.Audio == nil || result.Plan.Output.Audio.Mode == "" {
 		return anchorAudio{}, nil
 	}

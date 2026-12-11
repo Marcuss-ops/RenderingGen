@@ -146,6 +146,11 @@ type Audio struct {
 	Codec      string `json:"codec,omitempty"`
 	SampleRate int    `json:"sample_rate,omitempty"`
 	Channels   int    `json:"channels,omitempty"`
+	// ExternalAudioPath/SHA256 identify a pre-mixed master track registered
+	// by the compiled plan. They are transient (Output.Audio never crosses
+	// the Chronon wire) and are consumed by the processor's audio resolver.
+	ExternalAudioPath   string `json:"-"`
+	ExternalAudioSHA256 string `json:"-"`
 }
 
 // AudioMixPlan is the concrete Chronon audio bus emitted for image-bound SFX.

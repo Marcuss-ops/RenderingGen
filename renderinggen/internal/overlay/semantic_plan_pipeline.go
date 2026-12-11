@@ -19,6 +19,7 @@ package overlay
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/geofeatures"
 )
@@ -146,6 +147,9 @@ func resolvePlan(validated validatedPlan, opts CompileOptions) (resolvedPlan, er
 	if err != nil {
 		return resolvedPlan{}, err
 	}
+	if err := registerExternalAudio(plan, src, registry); err != nil {
+		return resolvedPlan{}, err
+	}
 
 	if sub := src.Subtitles; sub != nil {
 		if len(sub.AssetRefs) == 0 {
@@ -178,6 +182,30 @@ func resolvePlan(validated validatedPlan, opts CompileOptions) (resolvedPlan, er
 		Cameras:     cameras, PendingSFX: pendingSFX, Duration: plan.Canvas.DurationFrames,
 		SourceLayerIndex: sourceLayerIndex, Unknown: unknown,
 	}, nil
+}
+
+// registerExternalAudio resolves the optional pre-mixed master track into the
+// same asset registry as the visual inputs, then records its logical path on
+// the plan. The processor uses that path as Chronon's --gop-source, so the
+// source video keeps its original SHA and is never re-encoded or copied.
+func registerExternalAudio(plan *Plan, src *semanticPlan, registry *assetRegistry) error {
+	if src == nil || src.Audio == nil || len(src.Audio.AssetRefs) == 0 {
+		return nil
+	}
+	if len(src.Audio.AssetRefs) > 1 {
+		return fmt.Errorf("overlay: audio.asset_refs supports exactly one master track (got %d)", len(src.Audio.AssetRefs))
+	}
+	if plan == nil || plan.Output.Audio == nil {
+		return fmt.Errorf("overlay: external audio requires an audio policy block")
+	}
+	ref := src.Audio.AssetRefs[0]
+	path, err := registry.Register(ref)
+	if err != nil {
+		return fmt.Errorf("overlay: external audio asset: %w", err)
+	}
+	plan.Output.Audio.ExternalAudioPath = path
+	plan.Output.Audio.ExternalAudioSHA256 = strings.ToLower(ref.SHA256)
+	return nil
 }
 
 // newResolvedPlanShell creates the concrete plan with its canvas, output

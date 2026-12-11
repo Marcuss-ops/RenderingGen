@@ -205,6 +205,11 @@ type semanticAudio struct {
 	Codec      string `json:"codec,omitempty"`
 	SampleRate int    `json:"sample_rate,omitempty"`
 	Channels   int    `json:"channels,omitempty"`
+	// AssetRefs optionally names a pre-mixed master audio track (for example
+	// a clip whose source audio was mixed with SFX). The processor resolves
+	// this ref and hands its local path to Chronon as --gop-source, so the
+	// video plan and the audio master remain separate inputs.
+	AssetRefs []SemanticAssetRef `json:"asset_refs,omitempty"`
 }
 
 type semanticBackground struct {
