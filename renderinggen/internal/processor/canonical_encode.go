@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strconv"
@@ -94,6 +95,21 @@ func canonicalizeOutputMP4(ctx context.Context, path, profileID string, accepted
 	}
 	if len(acceptedCodecConfig) > 0 {
 		profile.AcceptedCodecConfigSHA256 = append(append([]string(nil), profile.AcceptedCodecConfigSHA256...), acceptedCodecConfig...)
+	}
+	// Recertification aid (ticket 02): the render receipt does not expose the
+	// native avcC, so a single allowlist decision needs one probe of the raw
+	// NVENC bytes. Gated by an environment variable so it only costs a probe
+	// while an operator is collecting the hash; unset means zero overhead.
+	if os.Getenv("RENDERINGGEN_LOG_CANONICAL_SOURCE") == "1" {
+		if source, probeErr := media.ProbeFile(ctx, path); probeErr == nil {
+			log.Printf("canonical source probe: avcc=%s timescale=%d/%d fps=%d/%d profile=%s level=%s gop=%d closed=%t",
+				source.CodecConfigSHA256,
+				source.VideoTimeBaseNum, source.VideoTimeBaseDen,
+				source.FPSNum, source.FPSDen, source.CodecProfile, source.VideoLevel,
+				source.KeyframeInterval, source.ClosedGOP)
+		} else {
+			log.Printf("canonical source probe failed: %v", probeErr)
+		}
 	}
 	// The single-session canonical lane publishes the avcC it emitted in the
 	// renderer receipt (TICKET-CANONICAL-X264-SINGLE-SESSION). When that

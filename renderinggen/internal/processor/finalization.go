@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/chronon"
@@ -17,6 +18,14 @@ import (
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/storage"
 )
+
+// parentProbeBudget bounds the structural probe of an assembled parent. The
+// metadata probe is a sub-second read; the budget exists so a probe that
+// degenerates into a full decode (a container without nb_frames and no known
+// count) fails as a classified PROBE_TIMEOUT instead of holding the lease until
+// the worker is killed. The 2026-12-08 v6 render was a valid 31-minute MP4
+// whose final probe was SIGKILLed after the artifact had already been uploaded.
+const parentProbeBudget = 2 * time.Minute
 
 // ParentFinalizer is the minimal orchestration boundary for assembling a
 // completed chunk parent. Queue ownership is acquired atomically before any
@@ -39,12 +48,15 @@ type ParentFinalizer struct {
 	outputDir string
 	// probeFile certifies the assembled parent's structural facts. It is a
 	// field so tests can substitute a probe without ffprobe; production uses
-	// media.ProbeFile, the same prober that certifies a rendered segment.
-	probeFile func(context.Context, string) (media.ProbeResult, error)
+	// media.ProbeFileWithKnownFrameCount, the same prober that certifies a
+	// rendered segment. The count argument is the plan's certified canvas
+	// duration: a fragmented parent without nb_frames must never pay a full
+	// -count_frames decode of a 30-minute artifact just to re-derive it.
+	probeFile func(context.Context, string, int) (media.ProbeResult, error)
 }
 
 func NewParentFinalizer(q ParentQueue, store *storage.Client, assembler chronon.Assembler, publisher drive.Publisher, workerID, outputDir string) *ParentFinalizer {
-	return &ParentFinalizer{queue: q, store: store, assembler: assembler, publisher: publisher, workerID: workerID, outputDir: outputDir, probeFile: media.ProbeFile}
+	return &ParentFinalizer{queue: q, store: store, assembler: assembler, publisher: publisher, workerID: workerID, outputDir: outputDir, probeFile: media.ProbeFileWithKnownFrameCount}
 }
 
 // Finalize attempts one parent finalization for a caller that already knows the
@@ -133,12 +145,18 @@ func (f *ParentFinalizer) finalize(ctx context.Context, parentID string, start, 
 	if err := f.prepareParentOutput(); err != nil {
 		return false, queue.Artifact{}, err
 	}
+	// The anchor plan is compiled ONCE: it owns both the audio mux request and
+	// the frame count the probe is allowed to reuse.
+	audio, err := anchorAudioSource(claimedJob)
+	if err != nil {
+		return false, queue.Artifact{}, err
+	}
 	// A re-claimed parent whose artifact is already durable must never be
 	// assembled again: the bytes survived the failed publication/complete
 	// report, so resume at delivery. This is the parent counterpart of the
 	// segment publication-only retry.
 	if artifact, ok := durableParentArtifact(claimedJob); ok {
-		return f.finalizeExisting(workCtx, parentID, claimedJob, artifact)
+		return f.finalizeExisting(workCtx, parentID, claimedJob, artifact, audio.canvasFrames)
 	}
 	inputs, err := f.parentInputPaths(workCtx, children)
 	if err != nil {
@@ -152,14 +170,14 @@ func (f *ParentFinalizer) finalize(ctx context.Context, parentID string, start, 
 			log.Printf("parent %s: remove staging output %s: %v", parentID, output, err)
 		}
 	}()
-	assembleReq, err := f.parentAssembleRequest(workCtx, parentID, output, children, claimedJob, inputs)
+	assembleReq, err := f.parentAssembleRequest(workCtx, parentID, output, children, claimedJob, inputs, audio)
 	if err != nil {
 		return false, queue.Artifact{}, err
 	}
 	if err := f.assembler.Assemble(workCtx, assembleReq); err != nil {
 		return false, queue.Artifact{}, err
 	}
-	artifact, err := f.persistAndPublishParent(workCtx, parentID, claimedJob, output)
+	artifact, err := f.persistAndPublishParent(workCtx, parentID, claimedJob, output, audio.canvasFrames)
 	if err != nil {
 		// Keep the persisted artifact attached to the error: the bytes are
 		// durable, and the caller needs them to record a publication-only retry
@@ -193,7 +211,18 @@ func durableParentArtifact(job *queue.Job) (queue.Artifact, bool) {
 // republishes only when the previous attempt did not already produce a Drive
 // identity, then reports completion. No child input is read and no assembly is
 // run.
-func (f *ParentFinalizer) finalizeExisting(ctx context.Context, parentID string, claimedJob *queue.Job, artifact queue.Artifact) (bool, queue.Artifact, error) {
+func (f *ParentFinalizer) finalizeExisting(ctx context.Context, parentID string, claimedJob *queue.Job, artifact queue.Artifact, knownFrameCount int) (bool, queue.Artifact, error) {
+	// A durable artifact recorded by a failed probe carries no structural
+	// facts. Complete would reject it, so certify it now from the stored bytes
+	// instead of re-assembling the family.
+	if artifact.FrameCount == 0 || artifact.DurationUS == 0 {
+		facts, err := f.probeStoredParent(ctx, artifact.StorageKey, knownFrameCount)
+		if err != nil {
+			f.recordParentRetry(ctx, parentID, claimedJob, artifact, err)
+			return false, artifact, err
+		}
+		applyParentProbeFacts(&artifact, facts)
+	}
 	if artifact.DriveFileID == "" {
 		published, err := f.publishParent(ctx, parentID, claimedJob, artifact)
 		if err != nil {
@@ -301,31 +330,53 @@ func (f *ParentFinalizer) prepareParentOutput() error {
 	return os.MkdirAll(f.outputDir, 0o755)
 }
 
+// parentInputFetchConcurrency bounds the independent local-path resolutions
+// of a chunk family. A serial loop paid one L3 fetch per chunk after the
+// children had already been uploaded; the paths are independent and their
+// order is preserved by the indexed result slice.
+const parentInputFetchConcurrency = 4
+
 // parentInputPaths materialises every verified child artifact in queue order.
 func (f *ParentFinalizer) parentInputPaths(ctx context.Context, children []*queue.Job) ([]string, error) {
-	inputs := make([]string, 0, len(children))
-	for _, child := range children {
-		path, _, err := f.store.LocalPath(ctx, child.Artifact.StorageKey)
+	inputs := make([]string, len(children))
+	errs := make([]error, len(children))
+	workers := parentInputFetchConcurrency
+	if len(children) < workers {
+		workers = len(children)
+	}
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for index, child := range children {
+		wg.Add(1)
+		go func(index int, child *queue.Job) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			path, _, err := f.store.LocalPath(ctx, child.Artifact.StorageKey)
+			if err != nil {
+				errs[index] = fmt.Errorf("chunk %d local path: %w", child.ChunkIndex, err)
+				return
+			}
+			inputs[index] = path
+		}(index, child)
+	}
+	wg.Wait()
+	for index, err := range errs {
 		if err != nil {
-			return nil, fmt.Errorf("chunk %d local path: %w", child.ChunkIndex, err)
+			return nil, fmt.Errorf("chunk %d of %d: %w", index, len(children), err)
 		}
-		inputs = append(inputs, path)
 	}
 	return inputs, nil
 }
 
 // parentAssembleRequest builds the fragmented/audio-aware assembly request.
-func (f *ParentFinalizer) parentAssembleRequest(ctx context.Context, parentID, output string, children []*queue.Job, claimedJob *queue.Job, inputs []string) (chronon.AssembleRequest, error) {
+func (f *ParentFinalizer) parentAssembleRequest(ctx context.Context, parentID, output string, children []*queue.Job, claimedJob *queue.Job, inputs []string, audio anchorAudio) (chronon.AssembleRequest, error) {
 	fragmented := true
 	for _, child := range children {
 		if child.Artifact.AudioStreams > 0 {
 			fragmented = false
 			break
 		}
-	}
-	audio, err := anchorAudioSource(claimedJob)
-	if err != nil {
-		return chronon.AssembleRequest{}, err
 	}
 	assembleReq := chronon.AssembleRequest{Inputs: inputs, Output: output, FragmentedMP4: fragmented}
 	if audio.want {
@@ -354,20 +405,47 @@ func (f *ParentFinalizer) parentAssembleRequest(ctx context.Context, parentID, o
 // either be recorded as unusable output or rejected after the assembly work was
 // already paid for. Probing here makes the parent carry the same certified
 // facts as a rendered segment.
-func (f *ParentFinalizer) persistAndPublishParent(ctx context.Context, parentID string, claimedJob *queue.Job, output string) (queue.Artifact, error) {
+func (f *ParentFinalizer) persistAndPublishParent(ctx context.Context, parentID string, claimedJob *queue.Job, output string, knownFrameCount int) (queue.Artifact, error) {
 	artifact, err := persistParentArtifact(ctx, f.store, parentID, output)
 	if err != nil {
 		return queue.Artifact{}, err
 	}
-	if f.probeFile == nil {
-		return queue.Artifact{}, fmt.Errorf("parent finalizer: media probe is required to certify the assembled parent")
-	}
-	facts, err := f.probeFile(ctx, output)
+	facts, err := f.probeParent(ctx, output, knownFrameCount)
 	if err != nil {
-		return queue.Artifact{}, fmt.Errorf("parent finalizer: probe assembled parent: %w", err)
+		// The bytes are durable even though their certification failed. Return
+		// the artifact so the caller records a publication-only retry instead
+		// of letting the lease expire and paying for another assembly.
+		return artifact, fmt.Errorf("parent finalizer: probe assembled parent: %w", err)
 	}
 	applyParentProbeFacts(&artifact, facts)
 	return f.publishParent(ctx, parentID, claimedJob, artifact)
+}
+
+// probeParent runs the structural probe under a bounded budget. The budget is
+// the difference between a classified PROBE_TIMEOUT and a worker that is
+// SIGKILLed mid-probe: the artifact is already durable at this point, so the
+// failure must describe the host, never the bytes.
+func (f *ParentFinalizer) probeParent(ctx context.Context, output string, knownFrameCount int) (media.ProbeResult, error) {
+	if f.probeFile == nil {
+		return media.ProbeResult{}, fmt.Errorf("parent finalizer: media probe is required to certify the assembled parent")
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, parentProbeBudget)
+	defer cancel()
+	return f.probeFile(probeCtx, output, knownFrameCount)
+}
+
+// probeStoredParent certifies a durable artifact that a failed probe left
+// without facts. The bytes are read from the object store, so a resume never
+// re-assembles the family.
+func (f *ParentFinalizer) probeStoredParent(ctx context.Context, storageKey string, knownFrameCount int) (media.ProbeResult, error) {
+	if f.store == nil {
+		return media.ProbeResult{}, fmt.Errorf("parent finalizer: object store is required to re-probe a durable parent")
+	}
+	path, _, err := f.store.LocalPath(ctx, storageKey)
+	if err != nil {
+		return media.ProbeResult{}, fmt.Errorf("parent finalizer: local path for durable parent %q: %w", storageKey, err)
+	}
+	return f.probeParent(ctx, path, knownFrameCount)
 }
 
 // publishParent applies the SAME canonical policy as a rendered segment. The
@@ -426,7 +504,11 @@ func applyParentProbeFacts(artifact *queue.Artifact, probe media.ProbeResult) {
 type anchorAudio struct {
 	sourceHash       string
 	targetSampleRate int
-	want             bool
+	// canvasFrames is the plan's certified duration. The parent probe reuses
+	// it so a fragmented MP4 without nb_frames never triggers a full
+	// -count_frames decode of the assembled artifact.
+	canvasFrames int
+	want         bool
 }
 
 // anchorAudioSource is the SINGLE typed authority for the finalizer's audio
@@ -449,6 +531,10 @@ func anchorAudioSource(job *queue.Job) (anchorAudio, error) {
 	if err != nil {
 		return anchorAudio{}, fmt.Errorf("parent finalizer: compile anchor plan: %w", err)
 	}
+	audio := anchorAudio{}
+	if result.Plan != nil {
+		audio.canvasFrames = int(result.Plan.Canvas.DurationFrames)
+	}
 	// An external master track (for example a source whose audio was mixed with
 	// SFX) is the family's audio owner. It is keyed by its own hash, so the
 	// anchor never re-derives it from the video source layer.
@@ -456,11 +542,12 @@ func anchorAudioSource(job *queue.Job) (anchorAudio, error) {
 		return anchorAudio{
 			sourceHash:       result.Plan.Output.Audio.ExternalAudioSHA256,
 			targetSampleRate: result.Plan.Output.Audio.SampleRate,
+			canvasFrames:     audio.canvasFrames,
 			want:             true,
 		}, nil
 	}
 	if result.Plan == nil || result.Plan.Output.Audio == nil || result.Plan.Output.Audio.Mode == "" {
-		return anchorAudio{}, nil
+		return audio, nil
 	}
 	for _, layer := range result.Plan.Layers {
 		if layer.ID != "source" || layer.Source == "" {
@@ -471,6 +558,7 @@ func anchorAudioSource(job *queue.Job) (anchorAudio, error) {
 				return anchorAudio{
 					sourceHash:       asset.Hash,
 					targetSampleRate: result.Plan.Output.Audio.SampleRate,
+					canvasFrames:     audio.canvasFrames,
 					want:             true,
 				}, nil
 			}

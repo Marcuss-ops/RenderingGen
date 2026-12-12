@@ -62,6 +62,9 @@ func (q *finalizerQueue) ClaimFinalization(context.Context, string) (*queue.Job,
 	if q.claimResult != nil {
 		job.PublicationPolicy = q.claimResult.PublicationPolicy
 		job.JobType = q.claimResult.JobType
+		// The real queue row keeps the anchor plan across claims; without it a
+		// resumed parent would lose the certified frame count.
+		job.RenderPlan = q.claimResult.RenderPlan
 	}
 	return job, true, nil
 }
@@ -133,7 +136,7 @@ func TestParentFinalizerRefusesToFinalizeWithoutStore(t *testing.T) {
 // stubParentProbe supplies certified facts for the synthetic "A"+"B" files the
 // finalizer tests assemble; production uses media.ProbeFile.
 func stubParentProbe(f *ParentFinalizer) {
-	f.probeFile = func(context.Context, string) (media.ProbeResult, error) {
+	f.probeFile = func(context.Context, string, int) (media.ProbeResult, error) {
 		return media.ProbeResult{
 			Container: "mp4", DurationUS: 666_667, Width: 1920, Height: 1080,
 			FPSNum: 30, FPSDen: 1, FrameCount: 20, HasVideo: true, VideoStreams: 1,
@@ -148,7 +151,7 @@ func stubParentProbe(f *ParentFinalizer) {
 func TestParentFinalizerRefusesUncertifiedParent(t *testing.T) {
 	q, store, _, _ := audioAwareFamily(t, false)
 	f := NewParentFinalizer(q, store, finalizerAssembler{}, nil, "worker", t.TempDir())
-	f.probeFile = func(context.Context, string) (media.ProbeResult, error) {
+	f.probeFile = func(context.Context, string, int) (media.ProbeResult, error) {
 		return media.ProbeResult{}, errors.New("ffprobe unavailable")
 	}
 	finalized, _, err := f.Finalize(context.Background(), "parent", 0, 20)
@@ -598,5 +601,85 @@ func TestParentFinalizerSilentAnchorStaysFragmented(t *testing.T) {
 	}
 	if !req.FragmentedMP4 {
 		t.Fatal("a silent parent is assembled as a fragmented MP4")
+	}
+}
+
+// TestParentFinalizerProbeUsesPlanFrameCount pins the probe input that removes
+// the full -count_frames decode from the parent path: the anchor plan already
+// certifies the canvas duration, so the probe must receive it instead of
+// re-deriving it from a 30-minute artifact.
+func TestParentFinalizerProbeUsesPlanFrameCount(t *testing.T) {
+	q, store, _, _ := audioAwareFamily(t, true)
+	f := NewParentFinalizer(q, store, finalizerAssembler{}, nil, "worker", t.TempDir())
+	got := -1
+	f.probeFile = func(_ context.Context, _ string, known int) (media.ProbeResult, error) {
+		got = known
+		return media.ProbeResult{
+			Container: "mp4", DurationUS: 2_000_000, FrameCount: known,
+			HasVideo: true, VideoStreams: 1, VideoCodec: "h264",
+		}, nil
+	}
+	if _, _, err := f.Finalize(context.Background(), "parent", 0, 20); err != nil {
+		t.Fatal(err)
+	}
+	if got != 48 {
+		t.Fatalf("probe known frame count = %d, want the plan's 48 (2000ms @ 24fps)", got)
+	}
+}
+
+// TestParentFinalizerKeepsDurableArtifactWhenProbeFails pins the artifact-first
+// rule on the worker: the assembled parent is already stored when the probe
+// runs, so a probe failure must leave the bytes recorded for a publication-only
+// retry instead of letting the lease expire and re-assembling the family.
+func TestParentFinalizerKeepsDurableArtifactWhenProbeFails(t *testing.T) {
+	q, store, _, _ := audioAwareFamily(t, true)
+	f := NewParentFinalizer(q, store, finalizerAssembler{}, nil, "worker", t.TempDir())
+	f.probeFile = func(context.Context, string, int) (media.ProbeResult, error) {
+		return media.ProbeResult{}, &media.ProbeError{Kind: media.ProbeFailureTimeout, Err: context.DeadlineExceeded}
+	}
+	finalized, artifact, err := f.Finalize(context.Background(), "parent", 0, 20)
+	if err == nil || finalized {
+		t.Fatalf("finalized=%t err=%v, want a classified probe failure", finalized, err)
+	}
+	if artifact.StorageKey == "" {
+		t.Fatal("the failed probe must return the persisted artifact identity")
+	}
+	if q.rendered == nil || q.rendered.StorageKey == "" {
+		t.Fatalf("a durable parent must be recorded for a publication-only retry, got %+v", q.rendered)
+	}
+	if q.completed != nil {
+		t.Fatal("an uncertified parent must not complete")
+	}
+}
+
+// TestParentFinalizerResumesDurableArtifactWithoutFacts pins the resume half:
+// the second claim finds the stored bytes with no structural facts, certifies
+// them from the store, and completes without assembling again.
+func TestParentFinalizerResumesDurableArtifactWithoutFacts(t *testing.T) {
+	q, store, _, _ := audioAwareFamily(t, true)
+	f := NewParentFinalizer(q, store, finalizerAssembler{}, nil, "worker", t.TempDir())
+	calls := 0
+	f.probeFile = func(_ context.Context, _ string, known int) (media.ProbeResult, error) {
+		calls++
+		if calls == 1 {
+			return media.ProbeResult{}, &media.ProbeError{Kind: media.ProbeFailureTimeout, Err: context.DeadlineExceeded}
+		}
+		return media.ProbeResult{
+			Container: "mp4", DurationUS: 2_000_000, FrameCount: known,
+			HasVideo: true, VideoStreams: 1, VideoCodec: "h264",
+		}, nil
+	}
+	if finalized, _, err := f.Finalize(context.Background(), "parent", 0, 20); err == nil || finalized {
+		t.Fatalf("first attempt must fail the probe: finalized=%t err=%v", finalized, err)
+	}
+	finalized, artifact, err := f.Finalize(context.Background(), "parent", 0, 20)
+	if err != nil || !finalized {
+		t.Fatalf("resume: finalized=%t err=%v", finalized, err)
+	}
+	if artifact.FrameCount != 48 || artifact.DurationUS != 2_000_000 {
+		t.Fatalf("resumed artifact facts = frames %d duration %d, want 48/2000000", artifact.FrameCount, artifact.DurationUS)
+	}
+	if q.completed == nil {
+		t.Fatal("the resumed parent must complete")
 	}
 }

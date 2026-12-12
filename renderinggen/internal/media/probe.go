@@ -297,7 +297,7 @@ func ProbeFileWithKnownFrameCount(ctx context.Context, path string, knownFrameCo
 func probeFile(ctx context.Context, path string, knownFrameCount int) (ProbeResult, error) {
 	doc, err := readProbeDocument(ctx, path)
 	if err != nil {
-		return ProbeResult{}, err
+		return ProbeResult{}, classifyProbeError(ctx, path, err)
 	}
 	result := ProbeResult{Container: doc.Format.FormatName}
 	if duration, err := strconv.ParseFloat(doc.Format.Duration, 64); err == nil && duration > 0 {
@@ -306,7 +306,9 @@ func probeFile(ctx context.Context, path string, knownFrameCount int) (ProbeResu
 	videoStreamIndex := applyProbeStreamFacts(&result, doc)
 	result.HasAudio = result.AudioStreams > 0
 	applyFirstFrameKeyframe(ctx, path, &result, doc, videoStreamIndex)
-	applyProbeFrameCount(ctx, path, &result, knownFrameCount)
+	if err := applyProbeFrameCount(ctx, path, &result, knownFrameCount); err != nil {
+		return ProbeResult{}, err
+	}
 	// Closed-GOP certification reads only the container packet table (no
 	// decode), so the cadence check is cheap even on long clips.
 	result.ClosedGOP, result.ClosedGOPUncertifiable, result.KeyframeInterval = probeClosedGOP(ctx, path)
@@ -321,7 +323,9 @@ func readProbeDocument(ctx context.Context, path string) (ffprobeDocument, error
 		"-read_intervals", "%+#1", "-show_entries", "frame=key_frame,stream_index",
 		"-show_data", "-of", "json", path)
 	if err != nil {
-		return ffprobeDocument{}, fmt.Errorf("ffprobe %s: %w", path, err)
+		// Classified by probeFile: the caller must be able to tell a host
+		// failure from an artifact verdict.
+		return ffprobeDocument{}, err
 	}
 	var doc ffprobeDocument
 	if err := json.Unmarshal(stdout, &doc); err != nil {
@@ -421,23 +425,28 @@ func applyFirstFrameKeyframe(ctx context.Context, path string, result *ProbeResu
 }
 
 // applyProbeFrameCount prefers the caller's certified count over a full
-// -count_frames scan, and runs the scan only when neither source exists.
-func applyProbeFrameCount(ctx context.Context, path string, result *ProbeResult, knownFrameCount int) {
+// -count_frames scan, and runs the scan only when neither source exists. A
+// fallback that cannot finish is an error, never a silent FrameCount=0: a probe
+// that did not measure the count has not certified the artifact, and the
+// completion gate would reject the zero later with no trace of the cause.
+func applyProbeFrameCount(ctx context.Context, path string, result *ProbeResult, knownFrameCount int) error {
 	if result.FrameCount == 0 && knownFrameCount > 0 {
 		result.FrameCount = knownFrameCount
 	}
 	if result.FrameCount != 0 {
-		return
+		return nil
 	}
 	countOut, _, err := runTool(ctx, FFprobeBinary(), "-v", "error", "-count_frames", "-select_streams", "v:0",
 		"-show_entries", "stream=nb_read_frames", "-of", "default=nokey=1:noprint_wrappers=1", path)
-	if err == nil {
-		if n, err := strconv.Atoi(strings.TrimSpace(string(countOut))); err == nil {
-			result.FrameCount = n
-		}
-	} else {
-		log.Printf("media: ffprobe %s: frame-count fallback unavailable: %v (frame_count=0)", path, err)
+	if err != nil {
+		return classifyProbeError(ctx, path, fmt.Errorf("frame-count fallback: %w", err))
 	}
+	n, parseErr := strconv.Atoi(strings.TrimSpace(string(countOut)))
+	if parseErr != nil || n <= 0 {
+		return &ProbeError{Kind: ProbeFailureFailed, Path: path, Err: fmt.Errorf("frame-count fallback returned %q", strings.TrimSpace(string(countOut)))}
+	}
+	result.FrameCount = n
+	return nil
 }
 
 // parseRational parses ffprobe's "num/den" (time_base) and "num:den"
