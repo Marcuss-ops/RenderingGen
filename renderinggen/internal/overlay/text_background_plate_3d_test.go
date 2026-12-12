@@ -26,7 +26,7 @@ func TestTextBackgroundPlatePreserves3DCaptionSpace(t *testing.T) {
 	}
 	plan := &Plan{Layers: []Layer{layer}}
 
-	liftTextBackgroundPlates(plan)
+	liftTextBackgroundPlates(plan, "")
 
 	if len(plan.Layers) != 2 {
 		t.Fatalf("layers = %d, want plate + text", len(plan.Layers))

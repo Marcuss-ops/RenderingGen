@@ -37,7 +37,7 @@ func TestClassicPhrasePresetKeepsRuntimeCardBackground(t *testing.T) {
 	}
 
 	plan := &Plan{Canvas: Canvas{Width: 1280, Height: 720, FPSNum: 24, FPSDen: 1}, Layers: []Layer{layer}}
-	liftTextBackgroundPlates(plan)
+	liftTextBackgroundPlates(plan, "")
 	if len(plan.Layers) != 2 {
 		t.Fatalf("got %d layers, want plate + text", len(plan.Layers))
 	}
@@ -69,7 +69,7 @@ func TestTextPlateMultipliesStaticLayerOpacity(t *testing.T) {
 		}},
 	}
 	plan := &Plan{Canvas: Canvas{Width: 1280, Height: 720}, Layers: []Layer{layer}}
-	liftTextBackgroundPlates(plan)
+	liftTextBackgroundPlates(plan, "")
 	if len(plan.Layers) != 2 {
 		t.Fatalf("got %d layers, want plate + text", len(plan.Layers))
 	}

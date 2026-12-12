@@ -71,6 +71,7 @@ var deadExportModules = []string{"renderinggen", "queue", "objectstore"}
 var deadExportExceptions = map[string]string{
 	"DefaultRegistry": "public loader API used by consumers that provide ChrononTemplate Natural Earth data outside this checkout",
 	"WaitProgress":    "producer-side progress wait consumed by PipelineGen's renderqueue settle watchdog (internal/kernel/script/renderqueue/wait.go) outside the RenderingGen module",
+	"Unwrap":          "the standard error-chain method: the stdlib errors.Is/errors.As walk it, so no in-repo selector call site can exist",
 }
 
 // stdlibInterfaceMethods maps a standard-library interface to the method it

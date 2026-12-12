@@ -24,7 +24,12 @@ import (
 	"strings"
 )
 
-func liftTextBackgroundPlates(plan *Plan) {
+// liftTextBackgroundPlates lowers runtime card backgrounds to native shape
+// layers. fontFile is the absolute path of the materialized burn font when the
+// caller has one (the subtitle pass); every other text plate keeps its authored
+// box and passes "". Only burned cues measure their glyph run, because their
+// text is the one that varies per line while the plate is derived from it.
+func liftTextBackgroundPlates(plan *Plan, fontFile string) {
 	if plan == nil || len(plan.Layers) == 0 {
 		return
 	}
@@ -35,7 +40,7 @@ func liftTextBackgroundPlates(plan *Plan) {
 	out := make([]Layer, 0, len(plan.Layers))
 	plateIndex := 0
 	for _, layer := range plan.Layers {
-		plate, ok := textBackgroundPlate(&layer, plan.Canvas, usedIDs, plateIndex)
+		plate, ok := textBackgroundPlate(&layer, plan.Canvas, usedIDs, plateIndex, fontFile)
 		if !ok {
 			out = append(out, layer)
 			continue
@@ -48,7 +53,7 @@ func liftTextBackgroundPlates(plan *Plan) {
 	plan.Layers = out
 }
 
-func textBackgroundPlate(layer *Layer, canvas Canvas, usedIDs map[string]struct{}, plateIndex int) (Layer, bool) {
+func textBackgroundPlate(layer *Layer, canvas Canvas, usedIDs map[string]struct{}, plateIndex int, fontFile string) (Layer, bool) {
 	// A captioned entity can select a camera-backed caption motion. That text
 	// layer is still a text card and still owns style.background; skipping it
 	// here left the first 3D captions with the dead box_style field while the
@@ -65,11 +70,17 @@ func textBackgroundPlate(layer *Layer, canvas Canvas, usedIDs map[string]struct{
 	if err != nil || len(color) != 4 {
 		return Layer{}, false
 	}
-	width, height := textPlateBox(*layer)
+	width, height := textPlateBox(*layer, fontFile)
 	if width <= 0 || height <= 0 {
 		return Layer{}, false
 	}
 	padX, padY := textPlatePadding(background.Padding)
+	if isSubtitleCue(*layer) {
+		// A burned cue's plate follows the line: the declared padding is the
+		// ceiling, not a fixed gutter that makes a one-phrase cue as wide as a
+		// two-line caption.
+		padX = subtitlePlateSidePadding(width, padX)
+	}
 	width += 2 * padX
 	height += 2 * padY
 	if !finite(width) || !finite(height) || width <= 0 || height <= 0 {
@@ -158,13 +169,13 @@ func applyTextPlateMotion(plate, layer *Layer, background *LayerBackground, plat
 	}
 }
 
-func textPlateBox(layer Layer) (float64, float64) {
+func textPlateBox(layer Layer, fontFile string) (float64, float64) {
 	// Burned subtitle cues carry the full safe-area box as their layer size.
 	// Sizing the plate from that box would paint a full-width black bar; the
 	// classic caption plate hugs the glyph run instead. Every other text layer
 	// keeps its authored box.
-	if strings.HasPrefix(layer.ID, "subtitle_cue_") {
-		if width, height, ok := subtitleTextPlateBox(layer); ok {
+	if isSubtitleCue(layer) {
+		if width, height, ok := subtitleTextPlateBox(layer, fontFile); ok {
 			return width, height
 		}
 	}
@@ -177,14 +188,14 @@ func textPlateBox(layer Layer) (float64, float64) {
 // subtitleTextPlateBox measures the actual cue text so the plate hugs the
 // longest line and the real line count. Clamped to the cue's safe-area box so
 // an unexpectedly long line never escapes the authored subtitle area.
-func subtitleTextPlateBox(layer Layer) (float64, float64, bool) {
+func subtitleTextPlateBox(layer Layer, fontFile string) (float64, float64, bool) {
 	if layer.Style == nil || layer.Style.FontSize <= 0 {
 		return 0, 0, false
 	}
 	lines := strings.Split(strings.TrimSpace(layer.Text), "\n")
 	width := 0.0
 	for _, line := range lines {
-		if measured := estimatedTextWidth(strings.TrimSpace(line), layer.Style.FontSize); measured > width {
+		if measured := captionLineWidth(strings.TrimSpace(line), fontFile, layer.Style.FontSize); measured > width {
 			width = measured
 		}
 	}
@@ -207,6 +218,36 @@ func subtitleTextPlateBox(layer Layer) (float64, float64, bool) {
 		}
 	}
 	return width, height, true
+}
+
+const (
+	// subtitlePlateSideRatio is the caption plate's visible side margin as a
+	// fraction of the widest line: 8% per side keeps a long line at the ~100px
+	// gutter the product asked for, while a one-phrase cue shrinks with its
+	// own text instead of carrying a full line's padding.
+	subtitlePlateSideRatio = 0.08
+	// subtitlePlateMinSidePX is the smallest side margin: ~0.45em at the 62px
+	// caption preset, enough to keep the keyline off the rounded edge.
+	subtitlePlateMinSidePX = 28.0
+)
+
+// subtitlePlateSidePadding returns the plate's horizontal margin for one cue.
+// The declared padding is the ceiling (a caller asking for a tighter plate
+// still gets it), the ratio scales the margin with the rendered line, and the
+// floor keeps the shortest cues legible. The resulting plate is always more
+// than 5% wider than the measured text: 8% per side is 16% total.
+func subtitlePlateSidePadding(lineWidth, declared float64) float64 {
+	if lineWidth <= 0 {
+		return 0
+	}
+	pad := math.Round(lineWidth * subtitlePlateSideRatio)
+	if pad < subtitlePlateMinSidePX {
+		pad = subtitlePlateMinSidePX
+	}
+	if declared > 0 && pad > declared {
+		pad = declared
+	}
+	return pad
 }
 
 func textPlatePadding(padding []float64) (float64, float64) {
@@ -248,6 +289,12 @@ func cloneAnimationTracks(tracks []AnimationTrack) []AnimationTrack {
 		out[i].Keyframes = append([]AnimationKeyframe(nil), track.Keyframes...)
 	}
 	return out
+}
+
+// isSubtitleCue identifies a burned caption layer: the only text whose plate
+// geometry is derived from a measured glyph run instead of an authored box.
+func isSubtitleCue(layer Layer) bool {
+	return strings.HasPrefix(layer.ID, "subtitle_cue_")
 }
 
 // plateIDBase keeps subtitle plates out of the `subtitle_cue_` namespace:

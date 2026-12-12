@@ -436,6 +436,11 @@ func (p *Processor) prepareSubtitles(st *prepareState) error {
 	if burnStyle == nil || burnBox.Width <= 0 || burnBox.Height <= 0 {
 		return fmt.Errorf("processor: burn subtitles requires a typed subtitle style block (font_size_px, width/height) in the plan")
 	}
+	// The plate pass measures the cue with the real font instead of the
+	// font-agnostic layout estimate. fontPath is workspace-relative (Chronon
+	// resolves it against the assets root), so give the measurer the absolute
+	// path of the same materialized file.
+	burnBox.FontFile = filepath.Join(st.ws.Root(), filepath.FromSlash(fontPath))
 	subtitleCount, err := overlay.BurnASSIntoPlanTyped(st.plan, subtitleBytes, fontPath, burnStyle, burnBox)
 	if err != nil {
 		return err

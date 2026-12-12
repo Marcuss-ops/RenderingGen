@@ -198,7 +198,7 @@ func sealPreparedPlan(plan *Plan, stats Stats, resolved resolvedPlan, src semant
 	// Chronon decodes a text layer's style.background into box_style but never
 	// draws that box. Lower the plate to a native shape layer here so a
 	// payload's card_background is visible instead of silently dropped.
-	liftTextBackgroundPlates(plan)
+	liftTextBackgroundPlates(plan, "")
 	// Text lowerers author selector/property keyframes from frame 0, while
 	// Chronon samples text animators on the composition clock. Translate once
 	// after every layer (and its lifted plate) exists, otherwise every chain

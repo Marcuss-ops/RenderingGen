@@ -612,4 +612,8 @@ type SubtitleStyleBox struct {
 	Height int
 	X      int
 	Y      int
+	// FontFile is the absolute path of the materialized burn font. It is local
+	// render context — used only to measure the cue's real glyph advances for
+	// the plate — and is never part of the wire contract.
+	FontFile string
 }

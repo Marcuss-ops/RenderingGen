@@ -404,8 +404,8 @@ func TestPrepareMaterializesCumulativeSettledPNGSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, layer := range prefix.Layers {
-			if layer.Type == "video" || layer.Type == "background" || layer.Type == "solid_background" {
-				t.Fatalf("snapshot %d captured dynamic/opaque background layer %q", i, layer.ID)
+			if isBackdropLayer(layer) {
+				t.Fatalf("snapshot %d captured dynamic/opaque background layer %q (type %q)", i, layer.ID, layer.Type)
 			}
 		}
 		if req.FirstFrame != segments[i].settled {

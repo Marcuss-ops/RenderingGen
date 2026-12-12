@@ -198,7 +198,7 @@ func (p *Processor) renderCumulativePrefix(ctx context.Context, st *prepareState
 		prefix.Layers = append(prefix.Layers, snapshotLayer(priorPath, st.plan.Canvas.Width, st.plan.Canvas.Height, segment.start, segment.stable-segment.start+1, blurPx, "cumulative-background"))
 	}
 	for _, layer := range segment.layers {
-		if isVideoOrOpaqueBackground(layer) {
+		if isBackdropLayer(layer) {
 			continue
 		}
 		layer = clearCumulativeSnapshotMetadata(layer)
@@ -380,8 +380,22 @@ func snapshotLayer(asset string, width, height int, start, duration int64, blur 
 	return overlay.Layer{ID: id, Type: "image", Asset: asset, Size: []float64{float64(width), float64(height)}, Fit: "contain", Position: []float64{0, 0}, StartFrame: start, DurationFrames: duration, ScreenSpace: true, Effects: []overlay.LayerEffect{{Type: "gaussian_blur", Params: map[string]any{"radius": blur}}}}
 }
 
-func isVideoOrOpaqueBackground(layer overlay.Layer) bool {
-	return layer.Type == "video" || layer.Type == "background" || layer.Type == "solid_background"
+// isBackdropLayer reports whether the layer is the composition backdrop that
+// must never be baked into a transparent cumulative prefix: it either provides
+// the video itself or an opaque fill behind it.
+//
+// The compiler lowers overlay_background {kind:"color"} to a layer with
+// Type "color" and ID "background". Classifying by Type alone missed it, so
+// stage_00.png became fully opaque, verifySnapshotAlpha refused it and every
+// cumulative chain with a colour background failed (r4v). The default on ID
+// covers legacy layers whose Type is not in the list; a new fill type is one
+// line here instead of a field report.
+func isBackdropLayer(layer overlay.Layer) bool {
+	switch layer.Type {
+	case "video", "background", "solid_background", "color", "gradient":
+		return true
+	}
+	return layer.ID == "background"
 }
 
 // clearCumulativeSnapshotMetadata strips the transient chain annotations from a

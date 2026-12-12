@@ -30,7 +30,7 @@ func TestTextPlateCarriesStrokeShadowAndRotatesMotions(t *testing.T) {
 	}
 	plan := &Plan{Canvas: Canvas{Width: 1280, Height: 720}, Layers: layers}
 
-	liftTextBackgroundPlates(plan)
+	liftTextBackgroundPlates(plan, "")
 
 	if len(plan.Layers) != 4 {
 		t.Fatalf("layers = %d, want plate+text twice", len(plan.Layers))
@@ -92,7 +92,7 @@ func TestPlateEntranceKeepsLabelOutOfEveryIntermediateFrame(t *testing.T) {
 				}},
 			}
 			plan := &Plan{Layers: []Layer{layer}}
-			liftTextBackgroundPlates(plan)
+			liftTextBackgroundPlates(plan, "")
 			plate, text := plan.Layers[0], plan.Layers[1]
 			enter := plateMotionDefaultEnterFrames
 
@@ -200,7 +200,7 @@ func TestPlateWipeRightAnchorsTheLeftEdge(t *testing.T) {
 	}
 	plan := &Plan{Layers: []Layer{layer}}
 
-	liftTextBackgroundPlates(plan)
+	liftTextBackgroundPlates(plan, "")
 
 	plate := plan.Layers[0]
 	if plate.Animation == nil || len(plate.Animation.Tracks) < 2 {
