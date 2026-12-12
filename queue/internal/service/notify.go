@@ -14,10 +14,10 @@ import (
 // carries no data: the database (or memory store) remains the single source
 // of truth, and every woken waiter re-runs the atomic ClaimState (SKIP
 // LOCKED). Submit, ClaimState, Complete, Rendered, Fail, RequeueExpired and
-// external NotifyState all call Notify(); WaitAndClaim (claim side) and
-// WaitState (producer terminal-state side) are the only consumers, and each
-// keeps its own bounded re-poll, so the two share this single primitive
-// instead of introducing a competing timer.
+// external NotifyState all call Notify(); WaitAndClaim is the only consumer.
+// Producer terminal-state waits use JobStateNotifier (notify_job_state.go),
+// whose waiters are keyed by jobID, and each side keeps its own bounded
+// re-poll, so neither introduces a competing timer.
 // The service re-poll loop (pollDelay 1s→10s exponential) is the third
 // mechanism folded into this one Notifier so there are no competing timers.
 //

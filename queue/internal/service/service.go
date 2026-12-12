@@ -27,8 +27,9 @@ type Service struct {
 	// stateNotify is the producer-side wake channel. It is deliberately
 	// SEPARATE from notify: claim waiters and WaitState producers share no
 	// signal, so a Submit can no longer wake a producer while every idle
-	// worker keeps sleeping (and vice versa).
-	stateNotify *Notifier
+	// worker keeps sleeping (and vice versa). Producers are keyed by jobID:
+	// a terminal transition on job-2 must not wake the waiter parked on job-1.
+	stateNotify *JobStateNotifier
 
 	// clock is the seam the worker-liveness classification reads (see
 	// workers.go). nil means time.Now(); production never sets it.
@@ -49,7 +50,7 @@ const pendingGaugeInterval = 10 * time.Second
 
 // New creates a service backed by the given repository.
 func New(repo repository.JobRepository) *Service {
-	return &Service{repo: repo, notify: NewNotifier(), stateNotify: NewNotifier()}
+	return &Service{repo: repo, notify: NewNotifier(), stateNotify: NewJobStateNotifier()}
 }
 
 // wakeClaimWaiters wakes parked claim loops. One job needs one wake; a family
@@ -179,6 +180,17 @@ func (s *Service) SubmitIdempotent(ctx context.Context, job model.Job) (*model.J
 // long-poll claims: the signal carries no data and never assigns work, it only
 // wakes a waiting claim to re-run the atomic claim against the store.
 func (s *Service) Notify() *Notifier { return s.notify }
+
+// NotifyJobState wakes the producers parked on one job. An empty jobID is an
+// external notification without identity (for example a PostgreSQL
+// LISTEN/NOTIFY payload): every parked producer must re-read its own job.
+func (s *Service) NotifyJobState(jobID string) {
+	if jobID == "" {
+		s.stateNotify.Broadcast()
+		return
+	}
+	s.stateNotify.NotifyJob(jobID)
+}
 
 func (s *Service) ClaimFinalization(ctx context.Context, parentID, workerID string) (*model.Job, bool, time.Duration, error) {
 	job, claimed, lease, err := s.repo.ClaimFinalization(ctx, parentID, workerID)
@@ -364,7 +376,8 @@ func (s *Service) complete(ctx context.Context, own model.Ownership, artifact mo
 	// The producer waiting on this job is parked on stateNotify, not on the
 	// claim notifier: without this the HTTP wait only returned via its 2s
 	// ceiling poll even though the terminal state was already committed.
-	s.stateNotify.Notify()
+	// Notify only this job's waiters; a FIFO wake could pick a different job.
+	s.NotifyJobState(own.JobID)
 	return nil
 }
 

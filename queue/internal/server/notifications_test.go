@@ -58,6 +58,54 @@ func TestLongPollClaimWakesOnSubmit(t *testing.T) {
 	}
 }
 
+func TestServerNotifyStateWakesWaitStateWaiter(t *testing.T) {
+	repo := memory.New(30*time.Second, 3)
+	svc := service.New(repo)
+	srv := New(svc)
+	ctx := context.Background()
+	if err := svc.Submit(ctx, model.Job{ID: "state-job"}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, _, err := svc.Claim(ctx, "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan *model.Job, 1)
+	go func() {
+		job, err := svc.WaitState(ctx, "state-job", 5*time.Second)
+		if err != nil {
+			t.Errorf("wait: %v", err)
+		}
+		done <- job
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	// Commit the transition through the repository, deliberately bypassing the
+	// service: this simulates a terminal write performed by ANOTHER replica.
+	artifact := model.Artifact{
+		StorageKey:   "sha256:replica",
+		ArtifactHash: "sha256:replica",
+		SizeBytes:    1,
+		ContentType:  "video/mp4",
+		FrameCount:   1,
+		DurationUS:   1,
+	}
+	if err := repo.Complete(ctx, "state-job", "w1", claimed.LeaseGeneration, artifact); err != nil {
+		t.Fatal(err)
+	}
+	srv.NotifyState(model.StateRunning)
+
+	select {
+	case job := <-done:
+		if job == nil || job.State != model.StateCompleted {
+			t.Fatalf("waiter = %+v, want completed", job)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("external NotifyState did not wake the WaitState producer")
+	}
+}
+
 func TestNotifyStateWakesReplicaWaiter(t *testing.T) {
 	repo := memory.New(30*time.Second, 3)
 	svc := service.New(repo)

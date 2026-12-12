@@ -35,11 +35,13 @@ const (
 )
 
 // WaitState blocks until the job reaches a terminal state (completed, failed
-// or cancelled) or maxWait elapses, and returns the last observed job. It is
-// the producer-side mirror of WaitAndClaim over the SAME single Notifier:
+// or cancelled) or maxWait elapses, and returns the last observed job. It uses
+// a per-jobID notifier (JobStateNotifier), not the claim-side FIFO:
 //
 //   - the signal carries no data; every wake re-reads the store, which remains
 //     the only source of truth;
+//   - only the waiters parked on THIS job are woken, so a terminal transition
+//     on another job cannot make this producer issue a useless query;
 //   - a bounded re-poll (waitPollFloor → waitPollCeiling) covers the case where
 //     the terminal transition was published by another queue replica or the
 //     wake-up was missed, so signal loss can never stall a producer;
@@ -55,6 +57,18 @@ func (s *Service) WaitState(ctx context.Context, id string, maxWait time.Duratio
 	if maxWait <= 0 {
 		maxWait = 25 * time.Second
 	}
+	deadline := time.NewTimer(maxWait)
+	defer deadline.Stop()
+	// Park BEFORE the first read: a transition that commits after the read but
+	// before a later park would otherwise be missed and cost a full re-poll.
+	// Parking first closes that window; the read below observes the commit.
+	wake := s.stateNotify.Wait(id)
+	// The waiter must leave the notifier when it stops waiting. This is a
+	// CLOSURE on purpose: the channel is replaced after every wake, while a
+	// `defer Forget(wake)` would capture only the first channel as an argument
+	// and leak the replacement parked by the last wake. A woken channel is
+	// already removed, so forgetting it is a no-op.
+	defer func() { s.stateNotify.Forget(id, wake) }()
 	job, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -62,18 +76,6 @@ func (s *Service) WaitState(ctx context.Context, id string, maxWait time.Duratio
 	if IsTerminalState(job.State) {
 		return job, nil
 	}
-
-	deadline := time.NewTimer(maxWait)
-	defer deadline.Stop()
-	wake := s.stateNotify.Done()
-	// The waiter must leave the Notifier when it stops waiting. Notify wakes
-	// exactly ONE parked waiter (FIFO), so an abandoned channel would consume a
-	// wake meant for a live caller and delay that caller until its bounded
-	// re-poll. This is a CLOSURE on purpose: the channel is replaced after
-	// every wake, while a `defer s.notify.Forget(wake)` would capture only the
-	// first channel as an argument and leak the replacement parked by the last
-	// wake. A woken channel is already dequeued, so forgetting it is a no-op.
-	defer func() { s.stateNotify.Forget(wake) }()
 	pollDelay := waitPollFloor
 	// Reused poll timer: time.After in this loop would allocate and leak a
 	// timer per iteration until GC.
@@ -90,7 +92,7 @@ func (s *Service) WaitState(ctx context.Context, id string, maxWait time.Duratio
 		case <-wake:
 			// Spurious or competing wake-up: re-read the store at the fresh
 			// floor so the waiter stays responsive.
-			wake = s.stateNotify.Done()
+			wake = s.stateNotify.Wait(id)
 			pollDelay = waitPollFloor
 			if !pollTimer.Stop() {
 				select {

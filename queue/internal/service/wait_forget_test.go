@@ -11,18 +11,16 @@ import (
 	"github.com/Marcuss-ops/RenderingGen/queue/internal/repository/memory"
 )
 
-// parkedWaiters reports how many channels are currently parked in the
-// notifier's FIFO. A waiter that returns without Forget leaves its channel
-// behind, where the next single Notify consumes it instead of waking a live
-// caller. The test package can inspect the queue under the notifier's own
-// mutex; production code has no need for this view.
-func parkedWaiters(n *Notifier) int {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.queue.Len()
+// parkedWaiters reports how many producer channels are currently parked in
+// the per-job notifier. A waiter that returns without Forget leaves its
+// channel behind, where a later NotifyJob for the same job would send into a
+// dead channel. The test package can inspect the notifier under its own mutex;
+// production code has no need for this view.
+func parkedWaiters(n *JobStateNotifier) int {
+	return n.parked()
 }
 
-func waitUntilParked(t *testing.T, n *Notifier, want int) {
+func waitUntilParked(t *testing.T, n *JobStateNotifier, want int) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {

@@ -28,7 +28,7 @@ func (s *Service) rendered(ctx context.Context, own model.Ownership, artifact mo
 	}
 	s.observePending(ctx)
 	s.notify.Notify()
-	s.stateNotify.Notify()
+	s.NotifyJobState(own.JobID)
 	return nil
 }
 
@@ -46,7 +46,7 @@ func (s *Service) fail(ctx context.Context, own model.Ownership, reason string) 
 	}
 	s.observePending(ctx)
 	s.notify.Notify()
-	s.stateNotify.Notify()
+	s.NotifyJobState(own.JobID)
 	return nil
 }
 
@@ -69,7 +69,7 @@ func (s *Service) failPermanently(ctx context.Context, own model.Ownership, reas
 	}
 	s.observePending(ctx)
 	s.notify.Notify()
-	s.stateNotify.Notify()
+	s.NotifyJobState(own.JobID)
 	return nil
 }
 
@@ -122,6 +122,13 @@ func (s *Service) RequeueExpired(ctx context.Context, now time.Time) (int, error
 	} else if n > 0 {
 		s.notify.Notify()
 	}
+	if n > 0 {
+		// The repository reports only the affected count, not the ids, and a
+		// lease expiry can move a job to terminal FAILED when attempts are
+		// exhausted. Broadcast is the only safe wake: a per-job wake would miss
+		// the terminal job and leave its producer until the 2s re-poll.
+		s.stateNotify.Broadcast()
+	}
 	s.observePending(ctx)
 	return n, nil
 }
@@ -148,7 +155,7 @@ func (s *Service) Cancel(ctx context.Context, id string) error {
 	// blocked claim must re-check the store instead of sleeping on a job that
 	// will never arrive.
 	s.notify.Notify()
-	s.stateNotify.Notify()
+	s.NotifyJobState(id)
 	s.observePending(ctx)
 	return nil
 }
