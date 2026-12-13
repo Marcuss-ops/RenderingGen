@@ -50,6 +50,20 @@ func plainPlan() *overlay.Plan {
 	}}
 }
 
+// effectOnlyPlan is a source-only plan that carries an effect stack. There is
+// no authored layer, but the graph's effect stage cannot run on the single
+// decoded source, so the plan still requires composition.
+func effectOnlyPlan() *overlay.Plan {
+	return &overlay.Plan{Layers: []overlay.Layer{
+		{
+			ID:      "source",
+			Type:    "video",
+			Source:  "assets/semantic/a.mp4",
+			Effects: []overlay.LayerEffect{{Type: "chromatic_aberration", Params: map[string]any{"amount": 6.0}}},
+		},
+	}}
+}
+
 func factsFor(t *testing.T, raw json.RawMessage) chronon.ExecutionFacts {
 	t.Helper()
 	facts, err := chronon.DecodeExecutionFacts(raw)
@@ -199,6 +213,43 @@ func TestVerifyCompositionPredictionAgreementIsSilent(t *testing.T) {
 			}
 			if len(metrics) != 0 {
 				t.Fatalf("metrics = %v, want none on agreement", metrics)
+			}
+		})
+	}
+}
+
+// TestEffectStackPlanPredictsComposition pins the prediction for a source-only
+// plan that carries effects. The graph's effect stage composites, so the
+// prediction must be "composition required": a real sub-pixel chromatic render
+// used to log `composited_despite_no_predicted_overlay` on every job with
+// effects, and under certify it would have rejected a correct artifact.
+func TestEffectStackPlanPredictsComposition(t *testing.T) {
+	composited := compositionSummary(t, chronon.ExecutionPathFullGraphNative, int64Ptr(120))
+	for _, level := range []renderVerifyLevel{renderVerifyFast, renderVerifyNormal, renderVerifyCertify, renderVerifyStrict} {
+		level := level
+		t.Run("composited/"+string(level), func(t *testing.T) {
+			metrics := map[string]float64{}
+			if err := verifyCompositionPrediction(effectOnlyPlan(), composited, metrics, level, "job-1"); err != nil {
+				t.Fatalf("an effect stack rendered by the graph is not a divergence: %v", err)
+			}
+			if len(metrics) != 0 {
+				t.Fatalf("metrics = %v, want none", metrics)
+			}
+		})
+	}
+
+	// The dangerous direction stays fail-closed: effects that never ran are a
+	// wrong picture even though the plan has no authored layer.
+	direct := compositionSummary(t, chronon.ExecutionPathDirectYUV, int64Ptr(0))
+	for _, level := range []renderVerifyLevel{renderVerifyFast, renderVerifyCertify} {
+		level := level
+		t.Run("direct/"+string(level), func(t *testing.T) {
+			err := verifyCompositionPrediction(effectOnlyPlan(), direct, map[string]float64{}, level, "job-1")
+			if err == nil {
+				t.Fatal("an effect stack rendered through the single-source path drops the effects and must fail closed")
+			}
+			if !strings.Contains(err.Error(), string(divergenceSingleSourceDespiteOverlay)) {
+				t.Errorf("error = %q, want it to name the divergence", err)
 			}
 		})
 	}

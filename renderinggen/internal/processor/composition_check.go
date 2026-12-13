@@ -15,6 +15,12 @@
 //     over-permissive and the cost was paid invisibly. Recorded always; fails
 //     closed only under the certify policy, which claims proof of contract.
 //
+// Composition is not only about authored layers: a plan whose source layer
+// carries an effect stack (clip adjustments, semantic effects, look presets)
+// is executed by the graph's effect stage, so the single decoded source cannot
+// carry it either. planRequiresComposition folds both facts into the ONE
+// prediction the cross-check uses.
+//
 // Absence of the summary is not a violation: the summary is an optional sidecar
 // (the rendered bytes are valid without it), so "cannot check" is recorded as
 // its own metric rather than reported as agreement. That is the same fail-open,
@@ -30,6 +36,26 @@ import (
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/workerlog"
 )
+
+// planRequiresComposition is the prediction the cross-check compares against
+// the engine's report: an authored visual layer OR any layer effect forces the
+// compositor. It is deliberately separate from planHasVisualOverlay, which
+// answers the narrower "is there an authored layer" question the GPU lane
+// policy asks.
+func planRequiresComposition(plan *overlay.Plan) bool {
+	if plan == nil {
+		return false
+	}
+	if planHasVisualOverlay(plan) {
+		return true
+	}
+	for _, layer := range plan.Layers {
+		if len(layer.Effects) > 0 {
+			return true
+		}
+	}
+	return false
+}
 
 // compositionDivergence classifies the disagreement between the prediction and
 // the report. The empty value means they agree (or the report said nothing).
@@ -81,7 +107,7 @@ func checkCompositionPrediction(predicted bool, facts chronon.ExecutionFacts) co
 // claim that proof. A plan with no authored overlay has no composition
 // requirement to verify, so absence stays fail-open even under certify/strict.
 func verifyCompositionPrediction(plan *overlay.Plan, raw json.RawMessage, metrics map[string]float64, level renderVerifyLevel, jobID string) error {
-	predicted := planHasVisualOverlay(plan)
+	predicted := planRequiresComposition(plan)
 	unverifiable := func(reason string) error {
 		metrics[metricnames.CompositionPredictionUnverifiable] = 1
 		if predicted && (level == renderVerifyCertify || level == renderVerifyStrict) {
