@@ -388,25 +388,33 @@ func (p *Processor) putTimingSidecar(ctx context.Context, path string) (string, 
 		return "", 0, nil
 	}
 	if info.Size() <= timingSidecarInlineMaxBytes {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", 0, fmt.Errorf("read: %w", err)
-		}
-		// len(data) rather than info.Size(): the bytes actually uploaded are the
-		// authority for both the address and the recorded size, so the two can
-		// never desync on a concurrent rewrite.
-		size := int64(len(data))
-		if size == 0 {
-			return "", 0, nil
-		}
-		hash := storage.Hash(data)
-		// Put warms L2 and L1; PutReader only wrote L3, so the immediate local
-		// consumer paid an L3 fetch for bytes that were already in memory.
-		if err := p.store.Put(ctx, hash, data); err != nil {
-			return "", 0, fmt.Errorf("store: %w", err)
-		}
-		return hash, size, nil
+		return p.putTimingSidecarInline(ctx, path)
 	}
+	return p.putTimingSidecarStreamed(ctx, path)
+}
+
+func (p *Processor) putTimingSidecarInline(ctx context.Context, path string) (string, int64, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", 0, fmt.Errorf("read: %w", err)
+	}
+	// len(data) rather than info.Size(): the bytes actually uploaded are the
+	// authority for both the address and the recorded size, so the two can
+	// never desync on a concurrent rewrite.
+	size := int64(len(data))
+	if size == 0 {
+		return "", 0, nil
+	}
+	hash := storage.Hash(data)
+	// Put warms L2 and L1; PutReader only wrote L3, so the immediate local
+	// consumer paid an L3 fetch for bytes that were already in memory.
+	if err := p.store.Put(ctx, hash, data); err != nil {
+		return "", 0, fmt.Errorf("store: %w", err)
+	}
+	return hash, size, nil
+}
+
+func (p *Processor) putTimingSidecarStreamed(ctx context.Context, path string) (string, int64, error) {
 	// Large sidecar: stream it once through the staging route (hash from the
 	// stream) and warm L2 from the source file. The historical hash-then-read
 	// path stays as the fallback for a backend without staging.

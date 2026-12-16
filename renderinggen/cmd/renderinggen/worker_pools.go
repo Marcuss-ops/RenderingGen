@@ -345,21 +345,9 @@ func runGPULane(ctx context.Context, q *queue.Client, proc *processor.Processor,
 	// Export the time spent in the CURRENT state periodically: without this an
 	// idle lane publishes no lane_state series at all, because the open
 	// interval is only accounted when the state changes.
-	beatDone := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(laneStateBeatInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-beatDone:
-				return
-			case <-ticker.C:
-				accounting.Beat()
-			}
-		}
-	}()
+	stopBeat := startLaneStateBeat(accounting)
 	defer func() {
-		close(beatDone)
+		stopBeat()
 		accounting.Flush()
 	}()
 	for {
@@ -402,21 +390,7 @@ func runGPULane(ctx context.Context, q *queue.Client, proc *processor.Processor,
 			// than the stale-sweeper horizon (1h), so the workspace liveness
 			// marker is refreshed here for the whole GPU stage: without it the
 			// sweeper could RemoveAll a live render's directory.
-			renderDone := make(chan struct{})
-			go func() {
-				ticker := time.NewTicker(timings.WorkspaceLeaseRefresh)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-renderDone:
-						return
-					case <-ticker.C:
-						if err := p.prepared.Workspace.WriteLease(time.Now().Add(timings.WorkspaceLeaseTTL)); err != nil {
-							workerlog.ByJobID(p.job.ID).Warnf("refresh workspace lease marker: %v", err)
-						}
-					}
-				}
-			}()
+			stopLeaseRefresh := startWorkspaceLeaseRefresh(p.prepared, p.job.ID, timings)
 			gpuErr := withLeaseVoid(ctx, p.job, q, timings, func(jobCtx context.Context) error {
 				// The native Vulkan renderer emits no frame milestones, so the
 				// queue would otherwise see silence from admission until the
@@ -435,7 +409,7 @@ func runGPULane(ctx context.Context, q *queue.Client, proc *processor.Processor,
 					})
 				return proc.RunGPU(jobCtx, p.prepared)
 			})
-			close(renderDone)
+			stopLeaseRefresh()
 			// Duty-cycle telemetry: record this render's end so the next job's
 			// gpu_gap_us metric measures the true dead time between renders.
 			proc.PutGPURenderEnd(time.Now())
@@ -450,6 +424,42 @@ func runGPULane(ctx context.Context, q *queue.Client, proc *processor.Processor,
 			}
 		}
 	}
+}
+
+func startLaneStateBeat(accounting *laneAccounting) func() {
+	beatDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(laneStateBeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-beatDone:
+				return
+			case <-ticker.C:
+				accounting.Beat()
+			}
+		}
+	}()
+	return func() { close(beatDone) }
+}
+
+func startWorkspaceLeaseRefresh(prepared *processor.PreparedJob, jobID string, timings config.PipelineConfig) func() {
+	renderDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(timings.WorkspaceLeaseRefresh)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-renderDone:
+				return
+			case <-ticker.C:
+				if err := prepared.Workspace.WriteLease(time.Now().Add(timings.WorkspaceLeaseTTL)); err != nil {
+					workerlog.ByJobID(jobID).Warnf("refresh workspace lease marker: %v", err)
+				}
+			}
+		}
+	}()
+	return func() { close(renderDone) }
 }
 
 // runPostPool finalizes GPU-completed jobs (probe, hash, store, ledger) and

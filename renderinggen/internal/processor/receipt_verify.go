@@ -169,65 +169,98 @@ func (p *Processor) sampledDecodeValidator() func(context.Context, string) error
 // fast and strict promise no decode at all and never pay for one here.
 func (p *Processor) enforceDecodableOutput(ctx context.Context, outputPath string, receipt chronon.MediaReceipt, receiptErr error, metrics map[string]float64, durationUS int64, jobIDParts ...string) error {
 	policy := p.receiptVerifyLevel()
-	switch policy {
-	case renderVerifySample, renderVerifyNormal, renderVerifyCertify:
-	default:
+	if !isDecodeGatePolicy(policy) {
 		return nil
 	}
 	if receiptErr == nil && receiptProvesDecode(receipt) {
-		if metrics != nil {
-			if _, present := metrics[metricnames.ArtifactDecodePasses]; !present {
-				metrics[metricnames.ArtifactDecodePasses] = 0
-			}
-		}
+		ensureDecodePassMetric(metrics)
 		return nil
 	}
-	jobID := ""
-	if len(jobIDParts) > 0 {
-		jobID = jobIDParts[0]
-	}
+	jobID := firstJobIDPart(jobIDParts)
 	decodeUS := float64(0)
 	if policy == renderVerifySample && media.DecodeModeFor(durationUS) == media.DecodeModeFull {
 		// Short artifact: ONE complete decode instead of the three sampled
 		// passes. No sampled pass runs and worker_decode_sampled is never
 		// written for this class — the artifact was proven the strong way.
-		start := time.Now()
-		err := p.decodeValidator()(ctx, outputPath)
-		decodeUS = float64(time.Since(start).Microseconds())
+		return p.shortSampleFullDecode(ctx, outputPath, policy, jobID, metrics, durationUS)
+	}
+	if policy == renderVerifySample {
+		var passed bool
+		passed, decodeUS = p.runSampledDecodeGate(ctx, outputPath, policy, jobID, metrics)
+		if passed {
+			return nil
+		}
+	}
+	return p.runFullDecodeGate(ctx, outputPath, policy, jobID, metrics, decodeUS)
+}
+
+func isDecodeGatePolicy(policy renderVerifyLevel) bool {
+	switch policy {
+	case renderVerifySample, renderVerifyNormal, renderVerifyCertify:
+		return true
+	default:
+		return false
+	}
+}
+
+func ensureDecodePassMetric(metrics map[string]float64) {
+	if metrics == nil {
+		return
+	}
+	if _, present := metrics[metricnames.ArtifactDecodePasses]; !present {
+		metrics[metricnames.ArtifactDecodePasses] = 0
+	}
+}
+
+func firstJobIDPart(parts []string) string {
+	if len(parts) > 0 {
+		return parts[0]
+	}
+	return ""
+}
+
+func (p *Processor) shortSampleFullDecode(ctx context.Context, outputPath string, policy renderVerifyLevel, jobID string, metrics map[string]float64, durationUS int64) error {
+	start := time.Now()
+	err := p.decodeValidator()(ctx, outputPath)
+	decodeUS := float64(time.Since(start).Microseconds())
+	if metrics != nil {
+		metrics[metricnames.WorkerDecodeUS] = decodeUS
+		metrics[metricnames.WorkerDecodeMS] = decodeUS / 1000
+	}
+	if err != nil {
+		return fmt.Errorf("processor: full-decode verification failed (policy=%s, mode=full for a %s artifact, worker post-lane gate): %w", policy, time.Duration(durationUS)*time.Microsecond, err)
+	}
+	if metrics != nil {
+		metrics[metricnames.WorkerDecodeVerified] = 1
+		metrics[metricnames.ArtifactDecodePasses] += 1
+	}
+	workerlog.ByJobID(jobID).Infof("post-lane decode gate passed (policy=%s, mode=full for a %s artifact): one complete decode, no sampled passes, %.0fms", policy, time.Duration(durationUS)*time.Microsecond, decodeUS/1000)
+	return nil
+}
+
+func (p *Processor) runSampledDecodeGate(ctx context.Context, outputPath string, policy renderVerifyLevel, jobID string, metrics map[string]float64) (bool, float64) {
+	start := time.Now()
+	sampleErr := p.sampledDecodeValidator()(ctx, outputPath)
+	decodeUS := float64(time.Since(start).Microseconds())
+	if sampleErr == nil {
 		if metrics != nil {
 			metrics[metricnames.WorkerDecodeUS] = decodeUS
 			metrics[metricnames.WorkerDecodeMS] = decodeUS / 1000
-		}
-		if err != nil {
-			return fmt.Errorf("processor: full-decode verification failed (policy=%s, mode=full for a %s artifact, worker post-lane gate): %w", policy, time.Duration(durationUS)*time.Microsecond, err)
-		}
-		if metrics != nil {
+			metrics[metricnames.WorkerDecodeSampled] = 1
 			metrics[metricnames.WorkerDecodeVerified] = 1
 			metrics[metricnames.ArtifactDecodePasses] += 1
 		}
-		workerlog.ByJobID(jobID).Infof("post-lane decode gate passed (policy=%s, mode=full for a %s artifact): one complete decode, no sampled passes, %.0fms", policy, time.Duration(durationUS)*time.Microsecond, decodeUS/1000)
-		return nil
+		workerlog.ByJobID(jobID).Infof("post-lane sampled decode gate passed (policy=%s, worker-sampled in %.0fms): no complete decode needed", policy, decodeUS/1000)
+		return true, decodeUS
 	}
-	if policy == renderVerifySample {
-		start := time.Now()
-		sampleErr := p.sampledDecodeValidator()(ctx, outputPath)
-		decodeUS += float64(time.Since(start).Microseconds())
-		if sampleErr == nil {
-			if metrics != nil {
-				metrics[metricnames.WorkerDecodeUS] = decodeUS
-				metrics[metricnames.WorkerDecodeMS] = decodeUS / 1000
-				metrics[metricnames.WorkerDecodeSampled] = 1
-				metrics[metricnames.WorkerDecodeVerified] = 1
-				metrics[metricnames.ArtifactDecodePasses] += 1
-			}
-			workerlog.ByJobID(jobID).Infof("post-lane sampled decode gate passed (policy=%s, worker-sampled in %.0fms): no complete decode needed", policy, decodeUS/1000)
-			return nil
-		}
-		if metrics != nil {
-			metrics[metricnames.WorkerDecodeEscalated] = 1
-		}
-		workerlog.ByJobID(jobID).Warnf("post-lane sampled decode failed (policy=%s), escalating to the complete decode: %v", policy, sampleErr)
+	if metrics != nil {
+		metrics[metricnames.WorkerDecodeEscalated] = 1
 	}
+	workerlog.ByJobID(jobID).Warnf("post-lane sampled decode failed (policy=%s), escalating to the complete decode: %v", policy, sampleErr)
+	return false, decodeUS
+}
+
+func (p *Processor) runFullDecodeGate(ctx context.Context, outputPath string, policy renderVerifyLevel, jobID string, metrics map[string]float64, decodeUS float64) error {
 	start := time.Now()
 	err := p.decodeValidator()(ctx, outputPath)
 	decodeUS += float64(time.Since(start).Microseconds())

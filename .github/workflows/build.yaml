@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 
 env:
+  GOWORK: ${{ github.workspace }}/go.work
   REGISTRY: ghcr.io
   IMAGE_BASE: ghcr.io/marcuss-ops
   # Chronon3d runtime image tag, published by the Marcuss-ops/Chronon3d repo.
@@ -32,6 +33,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
+          cache-dependency-path: |
+            go.work
+            **/go.sum
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w on the files above"; exit 1; }
       # The processor/media suites spawn ffmpeg and ffprobe for real: canonical
@@ -159,6 +163,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
+          cache-dependency-path: |
+            go.work
+            **/go.sum
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w on the files above"; exit 1; }
       - run: go build ./...
@@ -190,6 +197,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
+          cache-dependency-path: |
+            go.work
+            **/go.sum
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w on the files above"; exit 1; }
       - run: go build ./...

@@ -92,85 +92,112 @@ func resolveClipEffects(raw []semanticClipEffect) ([]LayerEffect, error) {
 		if err := validateEffectParams(definition, typ, params, "clip effect"); err != nil {
 			return nil, err
 		}
-		switch typ {
-		case "glitch":
-			amount := params["amount"].(float64)
-			seed := 0
-			if value, present := params["seed"].(int); present {
-				seed = value
-			}
-			out = append(out, LayerEffect{Type: "wave_warp", Params: map[string]any{"amplitude": 0.025 * amount, "wavelength": 0.035, "speed": 0.0, "direction": []float64{0, 1}, "wave_type": "square"}})
-			out = append(out, LayerEffect{Type: "chromatic_aberration", Params: map[string]any{"red_offset": 8 * amount, "blue_offset": -8 * amount}})
-			out = append(out, LayerEffect{Type: "noise", Params: map[string]any{"amount": 0.12 * amount, "seed": seed, "animated": true, "color_mode": "rgb", "size": 1.0}})
-		case "scanlines":
-			out = append(out, scanlinesEffect(params))
-		case "chromatic_aberration":
-			amount := params["amount"].(float64)
-			out = append(out, LayerEffect{Type: typ, Params: map[string]any{"red_offset": amount, "blue_offset": -amount}})
-		case "bloom":
-			threshold := 0.8
-			if value, present := params["threshold"].(float64); present {
-				threshold = value
-			}
-			out = append(out, LayerEffect{Type: typ, Params: map[string]any{"radius": params["radius"], "intensity": params["intensity"], "threshold": threshold}})
-		case "lens_distortion":
-			scale := 1.0
-			if value, present := params["scale"].(float64); present {
-				scale = value
-			}
-			out = append(out, LayerEffect{Type: typ, Params: map[string]any{"curvature": params["curvature"], "scale": scale}})
-		case "glow":
-			out = append(out, LayerEffect{Type: typ, Params: map[string]any{"radius": params["radius"], "intensity": params["intensity"]}})
-		case "black_and_white":
-			out = append(out, blackAndWhiteEffect(params["amount"].(float64)))
-		case "banded_grain":
-			speed := 0.0
-			if value, present := params["speed"].(float64); present {
-				speed = value
-			}
-			seed := 0
-			if value, present := params["seed"].(int); present {
-				seed = value
-			}
-			intensity, _ := params["intensity"].(float64)
-			// Chronon has no banded_grain decoder. Lower this visual preset to
-			// its native monochrome Noise effect so the request is renderable.
-			out = append(out, LayerEffect{Type: "noise", Params: map[string]any{
-				"amount": math.Min(1, intensity/4), "size": 1.0, "seed": seed,
-				"animated": speed > 0, "color_mode": "monochrome",
-			}})
-		case "retro_tv":
-			out = append(out, retroTvStack(params)...)
-		case "film_halation":
-			out = append(out, LayerEffect{Type: "halation", Params: filmHalationParams(params)})
-		case "anamorphic_streak":
-			out = append(out, anamorphicStreakStack(params)...)
-		case "radial_blur":
-			mapped := map[string]any{"amount": params["amount"]}
-			copyParam(mapped, "render_samples", params, "size")
-			out = append(out, LayerEffect{Type: typ, Params: mapped})
-		case "bulge":
-			out = append(out, LayerEffect{Type: typ, Params: params})
-		case "echo":
-			mapped := map[string]any{"decay": params["amount"]}
-			copyParam(mapped, "echoes", params, "size")
-			out = append(out, LayerEffect{Type: typ, Params: mapped})
-		case "twirl":
-			mapped := map[string]any{"angle_degrees": params["angle"]}
-			copyParam(mapped, "radius", params, "radius")
-			out = append(out, LayerEffect{Type: typ, Params: mapped})
-		case "ripple":
-			mapped := map[string]any{"radius": params["radius"]}
-			copyParam(mapped, "wave_height", params, "amount")
-			copyParam(mapped, "wave_speed", params, "speed")
-			out = append(out, LayerEffect{Type: typ, Params: mapped})
-		case "sharpen":
-			out = append(out, LayerEffect{Type: typ, Params: map[string]any{"amount": params["amount"]}})
-		default:
-			out = append(out, LayerEffect{Type: typ, Params: params})
+		effects, ok := lowerClipEffectComplex(typ, params)
+		if !ok {
+			effects, ok = lowerClipEffectPreset(typ, params)
 		}
+		if !ok {
+			effects = lowerClipEffectPassThrough(typ, params)
+		}
+		out = append(out, effects...)
 	}
 	return out, nil
+}
+
+func lowerClipEffectComplex(typ string, params map[string]any) ([]LayerEffect, bool) {
+	switch typ {
+	case "glitch":
+		amount := params["amount"].(float64)
+		seed := 0
+		if value, present := params["seed"].(int); present {
+			seed = value
+		}
+		return []LayerEffect{
+			{Type: "wave_warp", Params: map[string]any{"amplitude": 0.025 * amount, "wavelength": 0.035, "speed": 0.0, "direction": []float64{0, 1}, "wave_type": "square"}},
+			{Type: "chromatic_aberration", Params: map[string]any{"red_offset": 8 * amount, "blue_offset": -8 * amount}},
+			{Type: "noise", Params: map[string]any{"amount": 0.12 * amount, "seed": seed, "animated": true, "color_mode": "rgb", "size": 1.0}},
+		}, true
+	case "scanlines":
+		return []LayerEffect{scanlinesEffect(params)}, true
+	case "chromatic_aberration":
+		amount := params["amount"].(float64)
+		return []LayerEffect{{Type: typ, Params: map[string]any{"red_offset": amount, "blue_offset": -amount}}}, true
+	case "banded_grain":
+		speed := 0.0
+		if value, present := params["speed"].(float64); present {
+			speed = value
+		}
+		seed := 0
+		if value, present := params["seed"].(int); present {
+			seed = value
+		}
+		intensity, _ := params["intensity"].(float64)
+		// Chronon has no banded_grain decoder. Lower this visual preset to
+		// its native monochrome Noise effect so the request is renderable.
+		return []LayerEffect{{Type: "noise", Params: map[string]any{
+			"amount": math.Min(1, intensity/4), "size": 1.0, "seed": seed,
+			"animated": speed > 0, "color_mode": "monochrome",
+		}}}, true
+	default:
+		return nil, false
+	}
+}
+
+func lowerClipEffectPreset(typ string, params map[string]any) ([]LayerEffect, bool) {
+	switch typ {
+	case "bloom":
+		threshold := 0.8
+		if value, present := params["threshold"].(float64); present {
+			threshold = value
+		}
+		return []LayerEffect{{Type: typ, Params: map[string]any{"radius": params["radius"], "intensity": params["intensity"], "threshold": threshold}}}, true
+	case "lens_distortion":
+		scale := 1.0
+		if value, present := params["scale"].(float64); present {
+			scale = value
+		}
+		return []LayerEffect{{Type: typ, Params: map[string]any{"curvature": params["curvature"], "scale": scale}}}, true
+	case "glow":
+		return []LayerEffect{{Type: typ, Params: map[string]any{"radius": params["radius"], "intensity": params["intensity"]}}}, true
+	case "black_and_white":
+		return []LayerEffect{blackAndWhiteEffect(params["amount"].(float64))}, true
+	case "retro_tv":
+		return retroTvStack(params), true
+	case "film_halation":
+		return []LayerEffect{{Type: "halation", Params: filmHalationParams(params)}}, true
+	case "anamorphic_streak":
+		return anamorphicStreakStack(params), true
+	default:
+		return nil, false
+	}
+}
+
+func lowerClipEffectPassThrough(typ string, params map[string]any) []LayerEffect {
+	switch typ {
+	case "radial_blur":
+		mapped := map[string]any{"amount": params["amount"]}
+		copyParam(mapped, "render_samples", params, "size")
+		return []LayerEffect{{Type: typ, Params: mapped}}
+	case "bulge":
+		return []LayerEffect{{Type: typ, Params: params}}
+	case "echo":
+		mapped := map[string]any{"decay": params["amount"]}
+		copyParam(mapped, "echoes", params, "size")
+		return []LayerEffect{{Type: typ, Params: mapped}}
+	case "twirl":
+		mapped := map[string]any{"angle_degrees": params["angle"]}
+		copyParam(mapped, "radius", params, "radius")
+		return []LayerEffect{{Type: typ, Params: mapped}}
+	case "ripple":
+		mapped := map[string]any{"radius": params["radius"]}
+		copyParam(mapped, "wave_height", params, "amount")
+		copyParam(mapped, "wave_speed", params, "speed")
+		return []LayerEffect{{Type: typ, Params: mapped}}
+	case "sharpen":
+		return []LayerEffect{{Type: typ, Params: map[string]any{"amount": params["amount"]}}}
+	default:
+		return []LayerEffect{{Type: typ, Params: params}}
+	}
 }
 
 // copyParam moves one optional wire parameter to the renderer's native name.
@@ -533,17 +560,26 @@ func lowerPseudoEffect(effType string, params map[string]any) ([]LayerEffect, bo
 	case "anamorphic_streak":
 		return anamorphicStreakStack(params), true
 	case "chromatic_aberration":
-		// `amount` is the shorthand for a symmetric split; an explicit
-		// red_offset keeps full control and is lowered as authored.
-		if _, has := params["red_offset"]; !has {
-			if raw, ok := params["amount"]; ok {
-				if amount, err := toFloat(raw); err == nil {
-					return []LayerEffect{{Type: effType, Params: map[string]any{"red_offset": amount, "blue_offset": -amount}}}, true
-				}
-			}
-		}
+		return chromaticAberrationShorthand(effType, params)
 	}
 	return nil, false
+}
+
+// chromaticAberrationShorthand lowers `amount` to a symmetric split; an
+// explicit red_offset keeps full control and is lowered as authored.
+func chromaticAberrationShorthand(effType string, params map[string]any) ([]LayerEffect, bool) {
+	if _, has := params["red_offset"]; has {
+		return nil, false
+	}
+	raw, ok := params["amount"]
+	if !ok {
+		return nil, false
+	}
+	amount, err := toFloat(raw)
+	if err != nil {
+		return nil, false
+	}
+	return []LayerEffect{{Type: effType, Params: map[string]any{"red_offset": amount, "blue_offset": -amount}}}, true
 }
 
 // effectFloat reads an optional numeric effect param, keeping the catalog's

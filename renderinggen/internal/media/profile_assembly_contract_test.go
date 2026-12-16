@@ -33,7 +33,11 @@ import (
 func findWorkspaceRoot(dir string) (string, bool) {
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "go.work")); err == nil {
-			return dir, true
+			// RenderingGen's own go.work joins its modules; the cross-repo
+			// workspace is the go.work above it.
+			if _, local := os.Stat(filepath.Join(dir, "renderinggen", "go.mod")); local != nil {
+				return dir, true
+			}
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {

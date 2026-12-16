@@ -63,6 +63,24 @@ func prescalePlanImages(root string, plan *overlay.Plan, cacheDir string, source
 	if plan == nil {
 		return nil, nil
 	}
+	mapAssets := collectMapAssets(plan)
+	bounds := imagePrescaleBounds(plan, mapAssets)
+	order := orderedPrescaleAssets(plan, mapAssets)
+	results, out, err := runImagePrescales(root, order, bounds, cacheDir, sourceHashes)
+	if err != nil {
+		return nil, err
+	}
+	applyPrescaledImagePaths(plan, results)
+	return out, nil
+}
+
+type prescaleResult struct {
+	image prescaledImage
+	ok    bool
+	err   error
+}
+
+func collectMapAssets(plan *overlay.Plan) map[string]struct{} {
 	mapAssets := make(map[string]struct{})
 	for _, layer := range plan.Layers {
 		if layer.MapRasterWidth <= 0 && layer.MapRasterHeight <= 0 {
@@ -72,12 +90,15 @@ func prescalePlanImages(root string, plan *overlay.Plan, cacheDir string, source
 			mapAssets[asset] = struct{}{}
 		}
 	}
+	return mapAssets
+}
 
-	// Chronon bounds its runtime copy by 2x the layer's fitted display box
-	// (clamped to [512, 2048]). Match that bound exactly so the derivative
-	// is neither larger than the sampler can read nor smaller than the
-	// renderer's own cap. An intrinsic-size layer has no declared box and
-	// keeps the global 2048 cap.
+// Chronon bounds its runtime copy by 2x the layer's fitted display box
+// (clamped to [512, 2048]). Match that bound exactly so the derivative
+// is neither larger than the sampler can read nor smaller than the
+// renderer's own cap. An intrinsic-size layer has no declared box and
+// keeps the global 2048 cap.
+func imagePrescaleBounds(plan *overlay.Plan, mapAssets map[string]struct{}) map[string]int {
 	bounds := make(map[string]int)
 	for _, layer := range plan.Layers {
 		if layer.Type != "image" {
@@ -94,10 +115,13 @@ func prescalePlanImages(root string, plan *overlay.Plan, cacheDir string, source
 			bounds[asset] = bound
 		}
 	}
+	return bounds
+}
 
-	// Collect the unique assets in first-appearance order: the layer walk below
-	// must stay deterministic, while the decode/resize of independent stills can
-	// run concurrently. Duplicated assets are decoded once and shared.
+// Collect the unique assets in first-appearance order: the layer walk below
+// must stay deterministic, while the decode/resize of independent stills can
+// run concurrently. Duplicated assets are decoded once and shared.
+func orderedPrescaleAssets(plan *overlay.Plan, mapAssets map[string]struct{}) []string {
 	var order []string
 	seen := make(map[string]struct{})
 	for i := range plan.Layers {
@@ -118,12 +142,10 @@ func prescalePlanImages(root string, plan *overlay.Plan, cacheDir string, source
 		seen[asset] = struct{}{}
 		order = append(order, asset)
 	}
+	return order
+}
 
-	type prescaleResult struct {
-		image prescaledImage
-		ok    bool
-		err   error
-	}
+func runImagePrescales(root string, order []string, bounds map[string]int, cacheDir string, sourceHashes map[string]string) (map[string]prescaleResult, []prescaledImage, error) {
 	results := make(map[string]prescaleResult, len(order))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -152,13 +174,16 @@ func prescalePlanImages(root string, plan *overlay.Plan, cacheDir string, source
 	for _, asset := range order {
 		result := results[asset]
 		if result.err != nil {
-			return nil, result.err
+			return nil, nil, result.err
 		}
 		if result.ok {
 			out = append(out, result.image)
 		}
 	}
+	return results, out, nil
+}
 
+func applyPrescaledImagePaths(plan *overlay.Plan, results map[string]prescaleResult) {
 	for i := range plan.Layers {
 		layer := &plan.Layers[i]
 		if layer.Type != "image" {
@@ -177,7 +202,6 @@ func prescalePlanImages(root string, plan *overlay.Plan, cacheDir string, source
 			*field = result.image.Path
 		}
 	}
-	return out, nil
 }
 
 func layerImageAsset(layer overlay.Layer) string {

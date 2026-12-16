@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root=$(git rev-parse --show-toplevel)
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 remote_url=$(git -C "$repo_root" remote get-url origin)
 repo_name=${remote_url##*/}
 repo_name=${repo_name%.git}
@@ -13,17 +13,22 @@ if [[ "$repo_name" != "$expected_repo" ]]; then
   exit 1
 fi
 
-for module in queue renderinggen objectstore; do
+for module in contentaddress queue renderinggen objectstore; do
   module_path=$(sed -n 's/^module[[:space:]]\+//p' "$repo_root/$module/go.mod" | head -n 1)
   expected_path="$expected_module/$module"
   if [[ "$module_path" != "$expected_path" ]]; then
     printf '%s/go.mod declares %q; expected %q\n' "$module" "$module_path" "$expected_path" >&2
     exit 1
   fi
-  if grep -Eq '^replace[[:space:]].*=>[[:space:]]*\.\./queue([[:space:]]|$)' "$repo_root/$module/go.mod"; then
-    printf '%s/go.mod contains a local Queue replace; published consumers cannot use it\n' "$module" >&2
+  if grep -Eq '^replace[[:space:]].*=>[[:space:]]*\.\.?/' "$repo_root/$module/go.mod"; then
+    printf '%s/go.mod contains a local relative replace; published consumers cannot use it\n' "$module" >&2
     exit 1
   fi
 done
 
-printf 'module identity OK: %s and %s/{queue,renderinggen,objectstore}\n' "$remote_url" "$expected_module"
+if [[ ! -f "$repo_root/go.work" ]] || ! grep -q '\./queue' "$repo_root/go.work"; then
+  printf 'go.work must declare the local workspace modules (including ./queue)\n' >&2
+  exit 1
+fi
+
+printf 'module identity OK: %s and %s/{contentaddress,queue,renderinggen,objectstore}\n' "$remote_url" "$expected_module"

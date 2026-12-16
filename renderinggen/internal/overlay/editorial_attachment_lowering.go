@@ -147,16 +147,20 @@ func appendEditorialAttachmentLayersWithParent(ri resolvedItem, src *semanticPla
 // unchanged whenever a portrait exists.
 func editorialAttachmentParentIndex(layers []Layer) int {
 	for index := range layers {
-		if layers[index].Type == "image" && len(layers[index].Size) >= 2 && layers[index].Size[0] > 0 && layers[index].Size[1] > 0 {
+		if layers[index].Type == "image" && editorialLayerBoxResolved(layers[index]) {
 			return index
 		}
 	}
 	for index := range layers {
-		if layers[index].Type == "text" && len(layers[index].Size) >= 2 && layers[index].Size[0] > 0 && layers[index].Size[1] > 0 {
+		if layers[index].Type == "text" && editorialLayerBoxResolved(layers[index]) {
 			return index
 		}
 	}
 	return -1
+}
+
+func editorialLayerBoxResolved(layer Layer) bool {
+	return len(layer.Size) >= 2 && layer.Size[0] > 0 && layer.Size[1] > 0
 }
 
 // editorialAttachmentParentBounds is the box the attachment is placed around.

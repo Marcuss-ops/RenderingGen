@@ -30,55 +30,67 @@ func appendEditorialMapCalloutLayers(plan *Plan, src *semanticPlan, registry *as
 			return fmt.Errorf("overlay: map callouts on %q require a map item", item.Item.ID)
 		}
 		for _, callout := range callouts {
-			path := registry.Path(callout.Asset.AssetID)
-			if path == "" {
-				return fmt.Errorf("overlay: editorial map callout asset %q was not registered", callout.Asset.AssetID)
-			}
-			start, duration, err := mapCalloutFrameWindow(item, callout, src)
-			if err != nil {
+			if err := appendEditorialMapCallout(plan, src, registry, item, callout); err != nil {
 				return err
 			}
-			projections, err := mapCalloutPinProjections(item, callout, plan, src, start, duration)
-			if err != nil {
-				return err
-			}
-			if err := pinScreenSpaceCalloutPin(plan, item, callout, src, projections); err != nil {
-				return err
-			}
-			layerID := fmt.Sprintf("%s:callout:%s", item.Item.ID, callout.PinID)
-			declaration := editoriallayers.Layer{LayerID: layerID, Role: editoriallayers.RoleMapCallout, AnchorPinID: callout.PinID, Position: callout.Placement, MotionID: callout.MotionID, StartUS: 0, DurationUS: 1, Asset: &editoriallayers.AssetRef{AssetID: callout.Asset.AssetID, SHA256: callout.Asset.SHA256, MediaType: "image/jpeg"}}
-			layoutPlan := &editoriallayers.Plan{
-				Document: &editoriallayers.Document{SchemaVersion: editoriallayers.SchemaVersion, CompositionID: "runtime:" + item.Item.ID, SceneID: item.Item.SceneID, Window: editoriallayers.Window{DurationUS: 1}, Layers: []editoriallayers.Layer{{LayerID: item.Item.ID, Role: editoriallayers.RoleMap}, declaration}},
-				Callouts: map[string]string{callout.PinID: layerID},
-			}
-			context := editoriallayers.LayoutContext{CanvasWidth: float64(src.Width), CanvasHeight: float64(src.Height), SafeInset: float64(min(src.Width, src.Height)) * .06, Gap: float64(min(src.Width, src.Height)) * .025}
-			for _, obstacle := range plan.Layers {
-				if obstacle.Type != "text" || len(obstacle.Position) < 2 || len(obstacle.Size) < 2 || obstacle.ID == "" {
-					continue
-				}
-				context.Obstacles = append(context.Obstacles, editoriallayers.Rect{X: obstacle.Position[0] - obstacle.Size[0]/2, Y: obstacle.Position[1] - obstacle.Size[1]/2, Width: obstacle.Size[0], Height: obstacle.Size[1]})
-			}
-			placement, err := layoutPlan.ResolveMapCalloutGeometry(layerID, callout.PinID, callout.Placement, editoriallayers.Size{Width: callout.Width, Height: callout.Height}, projections, context)
-			if err != nil {
-				return fmt.Errorf("overlay: map %q callout %q: %w", item.Item.ID, callout.PinID, err)
-			}
-			bounds := placement.Bounds
-			card := Layer{ID: layerID, Type: "image", Asset: path, Size: []float64{bounds.Width, bounds.Height}, Fit: FitCover,
-				Position: []float64{bounds.X + bounds.Width/2 - float64(src.Width)/2, bounds.Y + bounds.Height/2 - float64(src.Height)/2}, StartFrame: start, DurationFrames: duration, ScreenSpace: true, Enable3D: false}
-			if err := applyMapCalloutChoreography(&card, callout, duration); err != nil {
-				return err
-			}
-			plan.Layers = append(plan.Layers, card)
-			tracks, err := mapCalloutLeaderTracks(placement.LeaderSamples, start, 100, src.Width, src.Height)
-			if err != nil {
-				return fmt.Errorf("overlay: map %q callout %q leader: %w", item.Item.ID, callout.PinID, err)
-			}
-			plan.Layers = append(plan.Layers, Layer{ID: layerID + ":leader", Type: "shape", Shape: &LayerShape{Type: "rect", Fill: []float64{0.973, 0.965, 0.945, 1}}, Size: []float64{100, 3},
-				Position: []float64{tracks[0].Keyframes[0].Value.(float64) + float64(src.Width)/2 - 50, tracks[1].Keyframes[0].Value.(float64) + float64(src.Height)/2 - 1.5}, Animation: &LayerAnimation{Tracks: tracks},
-				StartFrame: start, DurationFrames: duration, ScreenSpace: true, Enable3D: false})
 		}
 	}
 	return nil
+}
+
+func appendEditorialMapCallout(plan *Plan, src *semanticPlan, registry *assetRegistry, item resolvedItem, callout editorialMapCallout) error {
+	path := registry.Path(callout.Asset.AssetID)
+	if path == "" {
+		return fmt.Errorf("overlay: editorial map callout asset %q was not registered", callout.Asset.AssetID)
+	}
+	start, duration, err := mapCalloutFrameWindow(item, callout, src)
+	if err != nil {
+		return err
+	}
+	projections, err := mapCalloutPinProjections(item, callout, plan, src, start, duration)
+	if err != nil {
+		return err
+	}
+	if err := pinScreenSpaceCalloutPin(plan, item, callout, src, projections); err != nil {
+		return err
+	}
+	layerID := fmt.Sprintf("%s:callout:%s", item.Item.ID, callout.PinID)
+	declaration := editoriallayers.Layer{LayerID: layerID, Role: editoriallayers.RoleMapCallout, AnchorPinID: callout.PinID, Position: callout.Placement, MotionID: callout.MotionID, StartUS: 0, DurationUS: 1, Asset: &editoriallayers.AssetRef{AssetID: callout.Asset.AssetID, SHA256: callout.Asset.SHA256, MediaType: "image/jpeg"}}
+	layoutPlan := &editoriallayers.Plan{
+		Document: &editoriallayers.Document{SchemaVersion: editoriallayers.SchemaVersion, CompositionID: "runtime:" + item.Item.ID, SceneID: item.Item.SceneID, Window: editoriallayers.Window{DurationUS: 1}, Layers: []editoriallayers.Layer{{LayerID: item.Item.ID, Role: editoriallayers.RoleMap}, declaration}},
+		Callouts: map[string]string{callout.PinID: layerID},
+	}
+	context := editoriallayers.LayoutContext{CanvasWidth: float64(src.Width), CanvasHeight: float64(src.Height), SafeInset: float64(min(src.Width, src.Height)) * .06, Gap: float64(min(src.Width, src.Height)) * .025, Obstacles: mapCalloutTextObstacles(plan)}
+	placement, err := layoutPlan.ResolveMapCalloutGeometry(layerID, callout.PinID, callout.Placement, editoriallayers.Size{Width: callout.Width, Height: callout.Height}, projections, context)
+	if err != nil {
+		return fmt.Errorf("overlay: map %q callout %q: %w", item.Item.ID, callout.PinID, err)
+	}
+	bounds := placement.Bounds
+	card := Layer{ID: layerID, Type: "image", Asset: path, Size: []float64{bounds.Width, bounds.Height}, Fit: FitCover,
+		Position: []float64{bounds.X + bounds.Width/2 - float64(src.Width)/2, bounds.Y + bounds.Height/2 - float64(src.Height)/2}, StartFrame: start, DurationFrames: duration, ScreenSpace: true, Enable3D: false}
+	if err := applyMapCalloutChoreography(&card, callout, duration); err != nil {
+		return err
+	}
+	plan.Layers = append(plan.Layers, card)
+	tracks, err := mapCalloutLeaderTracks(placement.LeaderSamples, start, 100, src.Width, src.Height)
+	if err != nil {
+		return fmt.Errorf("overlay: map %q callout %q leader: %w", item.Item.ID, callout.PinID, err)
+	}
+	plan.Layers = append(plan.Layers, Layer{ID: layerID + ":leader", Type: "shape", Shape: &LayerShape{Type: "rect", Fill: []float64{0.973, 0.965, 0.945, 1}}, Size: []float64{100, 3},
+		Position: []float64{tracks[0].Keyframes[0].Value.(float64) + float64(src.Width)/2 - 50, tracks[1].Keyframes[0].Value.(float64) + float64(src.Height)/2 - 1.5}, Animation: &LayerAnimation{Tracks: tracks},
+		StartFrame: start, DurationFrames: duration, ScreenSpace: true, Enable3D: false})
+	return nil
+}
+
+func mapCalloutTextObstacles(plan *Plan) []editoriallayers.Rect {
+	var obstacles []editoriallayers.Rect
+	for _, obstacle := range plan.Layers {
+		if obstacle.Type != "text" || len(obstacle.Position) < 2 || len(obstacle.Size) < 2 || obstacle.ID == "" {
+			continue
+		}
+		obstacles = append(obstacles, editoriallayers.Rect{X: obstacle.Position[0] - obstacle.Size[0]/2, Y: obstacle.Position[1] - obstacle.Size[1]/2, Width: obstacle.Size[0], Height: obstacle.Size[1]})
+	}
+	return obstacles
 }
 
 // mapCalloutFrameWindow resolves the callout's own window onto plan frames.
@@ -119,37 +131,40 @@ func pinScreenSpaceCalloutPin(plan *Plan, item resolvedItem, callout editorialMa
 	labelDX := resolvedPin.LabelTopLeft[0] + resolvedPin.LabelWidth/2 - resolvedPin.RasterX
 	labelDY := resolvedPin.LabelTopLeft[1] + resolvedPin.LabelHeight/2 - resolvedPin.RasterY
 	for index := range plan.Layers {
-		layer := &plan.Layers[index]
-		var positionX, positionY float64
-		switch layer.ID {
-		case markerID:
-			// Screen-space shapes are placed by the absolute top-left of their
-			// box; the marker's sampled projection is its centre.
-			positionX = fullProjections[0].X - layer.Size[0]/2
-			positionY = fullProjections[0].Y - layer.Size[1]/2
-		case labelID:
-			// Screen-space text uses the absolute centre of its box.
-			positionX = fullProjections[0].X + labelDX
-			positionY = fullProjections[0].Y + labelDY
-		default:
-			continue
-		}
-		tracks := mapPinScreenTracks(fullProjections, layer.StartFrame)
-		layer.ScreenSpace = true
-		layer.Enable3D = false
-		if layer.Animation == nil {
-			layer.Animation = &LayerAnimation{}
-		}
-		kept := layer.Animation.Tracks[:0]
-		for _, track := range layer.Animation.Tracks {
-			if track.Property != "position_x" && track.Property != "position_y" {
-				kept = append(kept, track)
-			}
-		}
-		layer.Animation.Tracks = append(kept, tracks...)
-		layer.Position = []float64{positionX, positionY}
+		pinCalloutLayerScreenSpace(&plan.Layers[index], markerID, labelID, fullProjections, labelDX, labelDY)
 	}
 	return nil
+}
+
+func pinCalloutLayerScreenSpace(layer *Layer, markerID, labelID string, projections []editoriallayers.PinProjection, labelDX, labelDY float64) {
+	var positionX, positionY float64
+	switch layer.ID {
+	case markerID:
+		// Screen-space shapes are placed by the absolute top-left of their
+		// box; the marker's sampled projection is its centre.
+		positionX = projections[0].X - layer.Size[0]/2
+		positionY = projections[0].Y - layer.Size[1]/2
+	case labelID:
+		// Screen-space text uses the absolute centre of its box.
+		positionX = projections[0].X + labelDX
+		positionY = projections[0].Y + labelDY
+	default:
+		return
+	}
+	tracks := mapPinScreenTracks(projections, layer.StartFrame)
+	layer.ScreenSpace = true
+	layer.Enable3D = false
+	if layer.Animation == nil {
+		layer.Animation = &LayerAnimation{}
+	}
+	kept := layer.Animation.Tracks[:0]
+	for _, track := range layer.Animation.Tracks {
+		if track.Property != "position_x" && track.Property != "position_y" {
+			kept = append(kept, track)
+		}
+	}
+	layer.Animation.Tracks = append(kept, tracks...)
+	layer.Position = []float64{positionX, positionY}
 }
 
 // mapPinScreenTracks bakes one position delta per sampled camera frame. The

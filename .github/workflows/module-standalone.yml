@@ -15,6 +15,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
+          cache-dependency-path: |
+            go.work
+            **/go.sum
       - name: Check repository and module identity
         run: scripts/ci/check-module-identity.sh
       - name: Install and compile the published Queue module
@@ -23,14 +26,28 @@ jobs:
           set -euo pipefail
           consumer_dir="$(mktemp -d)"
           trap 'rm -rf "$consumer_dir"' EXIT
+          pinned_version="$(cd "$GITHUB_WORKSPACE/renderinggen" && GOWORK=off go list -m -f '{{.Version}}' github.com/Marcuss-ops/RenderingGen/queue)"
+          echo "testing published queue version: $pinned_version"
           cd "$consumer_dir"
           go mod init probe.example/queue-consumer
-          go get github.com/Marcuss-ops/RenderingGen/queue@v0.1.0
+          go get "github.com/Marcuss-ops/RenderingGen/queue@${pinned_version}"
           cat > main.go <<'GO'
           package main
 
-          import _ "github.com/Marcuss-ops/RenderingGen/queue/client"
+          import (
+              queue "github.com/Marcuss-ops/RenderingGen/queue/client"
+          )
 
-          func main() {}
+          func main() {
+              _ = queue.IsKnownJobType(queue.JobTypeOverlayRender)
+              _ = queue.DerivedExecutionPolicy(queue.Job{})
+          }
           GO
           go build ./...
+          echo "published queue consumer OK: $pinned_version"
+      - name: Compile the worker without the workspace against the pinned Queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd renderinggen
+          GOWORK=off go build ./...

@@ -1,10 +1,10 @@
 # Central pull-based job queue service.
 FROM golang:1.25 AS builder
 WORKDIR /src
-# Shared content-address grammar, resolved through the local replace in go.mod.
+# Shared content-address grammar, resolved through an explicit build workspace.
 COPY contentaddress /contentaddress
-COPY queue/go.mod ./
-RUN go mod download
+COPY queue/go.mod queue/go.sum ./
+RUN go work init . /contentaddress && go mod download
 COPY queue/ ./
 RUN CGO_ENABLED=0 go build -o /out/queued ./cmd/queued
 

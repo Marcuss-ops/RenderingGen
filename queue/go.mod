@@ -3,7 +3,7 @@ module github.com/Marcuss-ops/RenderingGen/queue
 go 1.25.0
 
 require (
-	github.com/Marcuss-ops/RenderingGen/contentaddress v0.0.0
+	github.com/Marcuss-ops/RenderingGen/contentaddress v0.0.0-20261216114737-e05c4869ce77
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/prometheus/client_golang v1.24.1
 	github.com/prometheus/client_model v0.6.2
@@ -24,5 +24,3 @@ require (
 	golang.org/x/text v0.40.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
-
-replace github.com/Marcuss-ops/RenderingGen/contentaddress => ../contentaddress

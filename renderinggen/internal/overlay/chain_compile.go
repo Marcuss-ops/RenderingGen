@@ -236,44 +236,14 @@ func compileHandoffChain(ri resolvedItem, src *semanticPlan, registry *assetRegi
 		// generic fly-under transition to its georeferenced layers compounds
 		// a second camera movement and makes the map smear/double during entry.
 		if cumulative {
-			// Keep each independently compiled overlay visible through the chain
-			// end by splitting its entrance animation at the settled frame. For the
-			// PNG-backed mode, prepare later captures the settled composition as a
-			// transparent asset; the source video/background remains a separate
-			// live layer and is never captured.
-			for i := range layers {
-				if cumulativePNG {
-					layers[i].CumulativeSnapshotChainID = ri.Item.ID
-					layers[i].CumulativeSnapshotSegmentIndex = n
-					layers[i].CumulativeSnapshotStartFrame = segRI.Start
-					layers[i].CumulativeSnapshotEndFrame = segRI.End
-					layers[i].CumulativeSnapshotStableFrame = layers[i].StartFrame + settledLayerFrame(layers[i])
-					layers[i].CumulativeSnapshotBlurPx = cumulativeBlurPx
-				}
-				live, settled, err := splitSettledLayer(layers[i], chainEnd)
-				if err != nil {
-					return nil, fmt.Errorf("overlay: chain item %q segment %d settled frame: %w", ri.Item.ID, n, err)
-				}
-				layers[i] = live
-				out = append(out, live)
-				if settled != nil {
-					out = append(out, *settled)
-				}
+			out, err = appendCumulativeChainLayers(out, layers, ri.Item.ID, segRI, n, cumulativePNG, cumulativeBlurPx, chainEnd)
+			if err != nil {
+				return nil, err
 			}
-		} else if n > 0 && !isMapKind(segKind) {
-			fadeFrames := chainHandoffFadeFrames(int64(src.FPSNum), int64(src.FPSDen), segRI.End-segRI.Start)
-			for i := range layers {
-				layers[i].TransitionIn = &LayerTransition{
-					ID: "fly_under_fade", Kind: "fly_under_fade",
-					DurationFrames: fadeFrames, Direction: "up",
-					Easing: "in_out_cubic",
-					Params: map[string]any{"dip_px": 60.0},
-				}
-			}
+			continue
 		}
-		if !cumulative {
-			out = append(out, layers...)
-		}
+		applyChainHandoffTransition(layers, segRI, segKind, n, src)
+		out = append(out, layers...)
 	}
 	return out, nil
 }

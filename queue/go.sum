@@ -1,3 +1,5 @@
+github.com/Marcuss-ops/RenderingGen/contentaddress v0.0.0-20261216114737-e05c4869ce77 h1:7xKlAcPQnUi/QaVZvdVbtJxL3Xt7LO9e3yPHLfzpmp4=
+github.com/Marcuss-ops/RenderingGen/contentaddress v0.0.0-20261216114737-e05c4869ce77/go.mod h1:ZWake/XNtSKAAzBgvFD8StLivHsSZwWY6XBhwwkJIFs=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=

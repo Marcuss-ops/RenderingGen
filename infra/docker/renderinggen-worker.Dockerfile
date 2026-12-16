@@ -20,7 +20,8 @@ FROM golang:1.25 AS builder
 WORKDIR /src
 COPY renderinggen/go.* ./
 COPY queue/ /queue/
-RUN go mod download
+COPY contentaddress/ /contentaddress/
+RUN go work init . /queue /contentaddress && go mod download
 COPY renderinggen/ ./
 # Build identity (internal/buildinfo). VERSION/COMMIT/BUILD_TIME are stamped into
 # symbols that exist, so the image can prove which revision and bytes it runs.

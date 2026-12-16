@@ -138,22 +138,30 @@ type segmentOutcome struct {
 }
 
 func (p *Processor) finalizeSegments(ctx context.Context, prepared *PreparedJob) ([]SegmentArtifact, error) {
-	metrics := prepared.Metrics
-	segments := prepared.Segments
-	itemIDs := prepared.SegmentItemIDs
+	if err := validateSegmentIdentities(prepared.Segments, prepared.SegmentItemIDs); err != nil {
+		return nil, err
+	}
+	metadata := planMetadataOf(prepared.Plan)
+	outcomes := p.runSegmentPool(ctx, prepared, metadata)
+	return assembleSegmentOutcomes(ctx, prepared.Metrics, outcomes)
+}
 
+func validateSegmentIdentities(segments []chronon.OutputSegment, itemIDs []string) error {
 	if len(segments) != len(itemIDs) {
-		return nil, fmt.Errorf("processor: segment/item identity count mismatch: %d/%d", len(segments), len(itemIDs))
+		return fmt.Errorf("processor: segment/item identity count mismatch: %d/%d", len(segments), len(itemIDs))
 	}
 	seen := make(map[string]bool, len(itemIDs))
 	for _, id := range itemIDs {
 		if id == "" || seen[id] {
-			return nil, fmt.Errorf("processor: empty or duplicate segment item identity %q", id)
+			return fmt.Errorf("processor: empty or duplicate segment item identity %q", id)
 		}
 		seen[id] = true
 	}
+	return nil
+}
 
-	metadata := planMetadataOf(prepared.Plan)
+func (p *Processor) runSegmentPool(ctx context.Context, prepared *PreparedJob, metadata planMetadata) []segmentOutcome {
+	segments := prepared.Segments
 	outcomes := make([]segmentOutcome, len(segments))
 	// Re-renders stay one at a time: the renderer is a single execution domain,
 	// so a retry must never turn a batch into N concurrent render requests. The
@@ -179,26 +187,19 @@ func (p *Processor) finalizeSegments(ctx context.Context, prepared *PreparedJob)
 	}
 	close(work)
 	wg.Wait()
+	return outcomes
+}
 
-	entries := make([]SegmentArtifact, 0, len(segments))
+func assembleSegmentOutcomes(ctx context.Context, metrics map[string]float64, outcomes []segmentOutcome) ([]SegmentArtifact, error) {
+	entries := make([]SegmentArtifact, 0, len(outcomes))
 	var failures []error
 	// Assemble in plan order, whatever order the workers finished in.
 	for _, outcome := range outcomes {
-		if metrics != nil {
-			for name, value := range outcome.metrics {
-				if name == metricnames.ArtifactDecodePasses {
-					// A batch artifact is the sum of its segments: an assignment
-					// would keep only the last segment's decode count.
-					metrics[name] += value
-					continue
-				}
-				metrics[name] = value
-			}
-		}
+		mergeOutcomeMetrics(metrics, outcome.metrics)
 		if outcome.fatal != nil {
 			// A store failure or a cancelled context is the batch's own error,
 			// not a segment verdict: it keeps the sequential loop's semantics.
-			if ctx.Err() != nil || errors.Is(outcome.fatal, context.Canceled) || errors.Is(outcome.fatal, context.DeadlineExceeded) {
+			if isContextFailure(ctx, outcome.fatal) {
 				return entries, outcome.fatal
 			}
 			return nil, outcome.fatal
@@ -213,6 +214,25 @@ func (p *Processor) finalizeSegments(ctx context.Context, prepared *PreparedJob)
 	// exhausts its retry. The batch still fails closed; partial success is
 	// never advertised as a complete artifact.
 	return entries, errors.Join(failures...)
+}
+
+func mergeOutcomeMetrics(metrics, outcome map[string]float64) {
+	if metrics == nil {
+		return
+	}
+	for name, value := range outcome {
+		if name == metricnames.ArtifactDecodePasses {
+			// A batch artifact is the sum of its segments: an assignment
+			// would keep only the last segment's decode count.
+			metrics[name] += value
+			continue
+		}
+		metrics[name] = value
+	}
+}
+
+func isContextFailure(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // finalizeSegment runs the per-segment cycle for ONE plan index: verify, retry
@@ -328,6 +348,45 @@ func (p *Processor) verifySegmentOutput(ctx context.Context, jobID, itemID strin
 	// decode here first and then counting the same bytes again was two passes
 	// for one artifact; the receipt/identity seam is shared, the decode is
 	// paid exactly once by whichever branch below needs it.
+	entry, err := p.buildSegmentEntry(ctx, jobID, itemID, segment, receipt, receiptErr, metrics)
+	if err != nil {
+		return SegmentArtifact{}, err
+	}
+	probed, err := segmentProbeFacts(ctx, receipt, receiptErr, segment, jobID)
+	if err != nil {
+		return SegmentArtifact{}, err
+	}
+	// A receipt can already prove the decoded count; only then is the full
+	// -count_frames scan skipped. Fast receipts and metadata-only probes do not
+	// prove how many frames actually decode, so they still pay it. When the
+	// count runs it IS this artifact's decode pass, so the policy gate must not
+	// decode the same segment a second time.
+	probed, err = p.enforceSegmentDecodeGate(ctx, jobID, segment, receipt, receiptErr, metrics, probed)
+	if err != nil {
+		return SegmentArtifact{}, err
+	}
+	if err := validateSegmentTimeline(segment, probed, metadata); err != nil {
+		return SegmentArtifact{}, err
+	}
+	if err := validateSegmentDuration(segment, probed, metadata); err != nil {
+		return SegmentArtifact{}, err
+	}
+	if err := p.validateSegmentProfile(ctx, segment.OutputPath, &probed, metadata.ProfileID); err != nil {
+		return SegmentArtifact{}, err
+	}
+	entry.ArtifactURL = p.artifactURL(entry.SHA256)
+	entry.OutputFacts = outputFactsFromProbe(&probed)
+	entry.FirstFrameKeyframe = probed.FirstFrameKeyframe
+	entry.ClosedGOP = probed.ClosedGOP
+	entry.CopyEligible = metadata.ProfileID != "" && !probed.ClosedGOPUncertifiable && probed.ClosedGOP
+	entry.FrameCount = probed.FrameCount
+	entry.DurationUS = probed.DurationUS
+	entry.Width = probed.Width
+	entry.Height = probed.Height
+	return entry, nil
+}
+
+func (p *Processor) buildSegmentEntry(ctx context.Context, jobID, itemID string, segment chronon.OutputSegment, receipt chronon.MediaReceipt, receiptErr error, metrics map[string]float64) (SegmentArtifact, error) {
 	outcome, err := p.verifyArtifactReceiptWithoutDecode(ctx, segment.OutputPath, receipt, receiptErr, metrics, jobID)
 	if err != nil {
 		return SegmentArtifact{}, err
@@ -352,6 +411,10 @@ func (p *Processor) verifySegmentOutput(ctx context.Context, jobID, itemID strin
 		return SegmentArtifact{}, fmt.Errorf("processor: stat segment %s: %w", segment.OutputPath, err)
 	}
 	entry.SizeBytes = info.Size()
+	return entry, nil
+}
+
+func segmentProbeFacts(ctx context.Context, receipt chronon.MediaReceipt, receiptErr error, segment chronon.OutputSegment, jobID string) (media.ProbeResult, error) {
 	// The segment's window is its certified frame count. Pass it to the probe so
 	// a container without nb_frames does not run a full -count_frames scan before
 	// the explicit decoded-count gate below (which still validates the bytes).
@@ -361,20 +424,19 @@ func (p *Processor) verifySegmentOutput(ctx context.Context, jobID, itemID strin
 	}
 	probed, source, probeErr := probeFactsForFinalize(ctx, receipt, receiptErr, segment.OutputPath, knownFrameCount)
 	if probeErr != nil {
-		return SegmentArtifact{}, fmt.Errorf("processor: segment probe: %w", probeErr)
+		return media.ProbeResult{}, fmt.Errorf("processor: segment probe: %w", probeErr)
 	}
 	if source != probeSourceReceipt {
 		workerlog.ByJobID(jobID).Warnf("segment %s: media facts came from %s (no canonical receipt)", segment.OutputPath, source)
 	}
-	// A receipt can already prove the decoded count; only then is the full
-	// -count_frames scan skipped. Fast receipts and metadata-only probes do not
-	// prove how many frames actually decode, so they still pay it. When the
-	// count runs it IS this artifact's decode pass, so the policy gate must not
-	// decode the same segment a second time.
+	return probed, nil
+}
+
+func (p *Processor) enforceSegmentDecodeGate(ctx context.Context, jobID string, segment chronon.OutputSegment, receipt chronon.MediaReceipt, receiptErr error, metrics map[string]float64, probed media.ProbeResult) (media.ProbeResult, error) {
 	if !segmentFrameCountIsCertified(receipt, receiptErr, probed) {
 		count, err := p.decodeFrameCounter()(ctx, segment.OutputPath)
 		if err != nil {
-			return SegmentArtifact{}, err
+			return media.ProbeResult{}, err
 		}
 		probed.FrameCount = count
 		if metrics != nil {
@@ -385,48 +447,55 @@ func (p *Processor) verifySegmentOutput(ctx context.Context, jobID, itemID strin
 				metrics[metricnames.WorkerDecodeVerified] = 1
 			}
 		}
-	} else if err := p.enforceDecodableOutput(ctx, segment.OutputPath, receipt, receiptErr, metrics, probed.DurationUS, jobID); err != nil {
-		return SegmentArtifact{}, fmt.Errorf("processor: segment decode gate: %w", err)
+		return probed, nil
 	}
+	if err := p.enforceDecodableOutput(ctx, segment.OutputPath, receipt, receiptErr, metrics, probed.DurationUS, jobID); err != nil {
+		return media.ProbeResult{}, fmt.Errorf("processor: segment decode gate: %w", err)
+	}
+	return probed, nil
+}
+
+func validateSegmentTimeline(segment chronon.OutputSegment, probed media.ProbeResult, metadata planMetadata) error {
 	if expected := segment.EndFrame - segment.StartFrame; expected <= 0 || probed.FrameCount != int(expected) {
-		return SegmentArtifact{}, fmt.Errorf("processor: segment %s decoded %d frames, want %d (its declared window)", segment.OutputPath, probed.FrameCount, expected)
+		return fmt.Errorf("processor: segment %s decoded %d frames, want %d (its declared window)", segment.OutputPath, probed.FrameCount, expected)
 	}
 	if err := probed.ValidateOverlay(metadata.Width, metadata.Height, metadata.FPSNum, metadata.FPSDen); err != nil {
-		return SegmentArtifact{}, fmt.Errorf("processor: segment media contract: %w", err)
+		return fmt.Errorf("processor: segment media contract: %w", err)
 	}
 	if !probed.FirstFrameKeyframe || probed.StartPTS != 0 {
-		return SegmentArtifact{}, fmt.Errorf("processor: segment must start at PTS zero on a keyframe")
+		return fmt.Errorf("processor: segment must start at PTS zero on a keyframe")
 	}
-	if metadata.FPSNum > 0 && metadata.FPSDen > 0 {
-		expectedUS := (segment.EndFrame - segment.StartFrame) * 1_000_000 * int64(metadata.FPSDen) / int64(metadata.FPSNum)
-		// MP4 movie duration uses millisecond ticks even when the video
-		// track time base is finer. Permit that rounding, not a whole frame.
-		if delta := probed.DurationUS - expectedUS; delta < -1000 || delta > 1000 {
-			return SegmentArtifact{}, fmt.Errorf("processor: segment duration %d us, want %d us", probed.DurationUS, expectedUS)
-		}
+	return nil
+}
+
+func validateSegmentDuration(segment chronon.OutputSegment, probed media.ProbeResult, metadata planMetadata) error {
+	if metadata.FPSNum <= 0 || metadata.FPSDen <= 0 {
+		return nil
 	}
-	if metadata.ProfileID != "" {
-		profile, err := p.outputProfile(metadata.ProfileID)
-		if err != nil {
-			return SegmentArtifact{}, err
-		}
-		if err := ensureCodecConfigProbe(ctx, segment.OutputPath, &probed, profile); err != nil {
-			return SegmentArtifact{}, fmt.Errorf("processor: segment avcC probe: %w", err)
-		}
-		if err := profile.ValidateProbe(probed); err != nil {
-			return SegmentArtifact{}, fmt.Errorf("processor: segment profile certification: %w", err)
-		}
+	expectedUS := (segment.EndFrame - segment.StartFrame) * 1_000_000 * int64(metadata.FPSDen) / int64(metadata.FPSNum)
+	// MP4 movie duration uses millisecond ticks even when the video
+	// track time base is finer. Permit that rounding, not a whole frame.
+	if delta := probed.DurationUS - expectedUS; delta < -1000 || delta > 1000 {
+		return fmt.Errorf("processor: segment duration %d us, want %d us", probed.DurationUS, expectedUS)
 	}
-	entry.ArtifactURL = p.artifactURL(entry.SHA256)
-	entry.OutputFacts = outputFactsFromProbe(&probed)
-	entry.FirstFrameKeyframe = probed.FirstFrameKeyframe
-	entry.ClosedGOP = probed.ClosedGOP
-	entry.CopyEligible = metadata.ProfileID != "" && !probed.ClosedGOPUncertifiable && probed.ClosedGOP
-	entry.FrameCount = probed.FrameCount
-	entry.DurationUS = probed.DurationUS
-	entry.Width = probed.Width
-	entry.Height = probed.Height
-	return entry, nil
+	return nil
+}
+
+func (p *Processor) validateSegmentProfile(ctx context.Context, outputPath string, probed *media.ProbeResult, profileID string) error {
+	if profileID == "" {
+		return nil
+	}
+	profile, err := p.outputProfile(profileID)
+	if err != nil {
+		return err
+	}
+	if err := ensureCodecConfigProbe(ctx, outputPath, probed, profile); err != nil {
+		return fmt.Errorf("processor: segment avcC probe: %w", err)
+	}
+	if err := profile.ValidateProbe(*probed); err != nil {
+		return fmt.Errorf("processor: segment profile certification: %w", err)
+	}
+	return nil
 }
 
 // storeSegment stores one verified segment under its own content address.

@@ -239,14 +239,19 @@ deleted shapes cannot come back.
 The GitHub repository and Go modules now share the canonical root
 `Marcuss-ops/RenderingGen` / `github.com/Marcuss-ops/RenderingGen`. GitHub
 redirects the historical `RenderginGen` URL. The Queue module is published as
-`queue/v0.1.0`; `renderinggen/go.mod` consumes that version without a local
-`replace`.
+`queue/v0.1.0`; the current worker needs APIs from commit `e05c486` and pins
+them through the pseudo-versions `queue v0.1.1-0.20261216114737-e05c4869ce77`
+and `contentaddress v0.0.0-20261216114737-e05c4869ce77`. Local development joins
+all four modules in the committed `go.work`; every `go.mod` stays free of
+relative `replace` directives so external consumers resolve the pinned
+versions through the Go proxy or Git.
 
 The `module_path_typo` rule still matches module/import paths
 (`.../RenderginGen/...`) and deliberately ignores prose that describes the
-historical spelling. The standalone module workflow installs Queue from a
-temporary directory outside this checkout, so a local replace cannot mask a
-publishing error.
+historical spelling. The standalone module workflow compiles a Queue consumer
+from a temporary directory outside this checkout at the exact Queue version the
+worker pins, then compiles the worker with `GOWORK=off`, so a local workspace or
+replace cannot mask a publishing error.
 
 A rule with no ledger line and no violation is a *live* rule; a rule with no
 ledger line but a surviving occurrence fails the gate as a NEW violation. There

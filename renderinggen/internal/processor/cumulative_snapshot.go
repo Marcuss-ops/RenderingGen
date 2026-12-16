@@ -110,47 +110,69 @@ func sortedChainIDs(chains map[string]map[int][]overlay.Layer) []string {
 //   - blur is a CHAIN property: a per-layer divergence is rejected rather than
 //     silently replaced by layers[0]'s value.
 func validateCumulativeChain(chainID string, chain map[int][]overlay.Layer, durationFrames int64) ([]cumulativeSegment, float64, error) {
-	indices := make([]int, 0, len(chain))
-	for index := range chain {
-		indices = append(indices, index)
-	}
-	sort.Ints(indices)
-	if len(indices) == 0 {
-		return nil, 0, fmt.Errorf("processor: cumulative chain %q has no segments", chainID)
-	}
-	for i, index := range indices {
-		if index != i || len(chain[index]) == 0 {
-			return nil, 0, fmt.Errorf("processor: cumulative chain %q has missing or empty segment index %d", chainID, i)
-		}
+	indices, err := cumulativeChainIndices(chainID, chain)
+	if err != nil {
+		return nil, 0, err
 	}
 	blurPx := chain[indices[0]][0].CumulativeSnapshotBlurPx
 	if blurPx <= 0 {
 		return nil, 0, fmt.Errorf("processor: cumulative chain %q has invalid blur radius", chainID)
 	}
 	segments := make([]cumulativeSegment, 0, len(indices))
-	for _, index := range indices {
-		layers := chain[index]
-		start, end := layers[0].CumulativeSnapshotStartFrame, layers[0].CumulativeSnapshotEndFrame
-		stable := layers[0].CumulativeSnapshotStableFrame
-		for _, layer := range layers {
-			if layer.CumulativeSnapshotStartFrame != start || layer.CumulativeSnapshotEndFrame != end {
-				return nil, 0, fmt.Errorf("processor: cumulative chain %q segment %d has inconsistent timing", chainID, index)
-			}
-			if layer.CumulativeSnapshotBlurPx != blurPx {
-				return nil, 0, fmt.Errorf("processor: cumulative chain %q segment %d layer %q has blur %.1fpx, want the chain's %.1fpx", chainID, index, layer.ID, layer.CumulativeSnapshotBlurPx, blurPx)
-			}
-			if layer.CumulativeSnapshotStableFrame > stable {
-				stable = layer.CumulativeSnapshotStableFrame
-			}
+	for position, index := range indices {
+		segment, err := validateCumulativeSegment(chainID, index, chain[index], blurPx, durationFrames, position == len(indices)-1)
+		if err != nil {
+			return nil, 0, err
 		}
-		// The last segment produces no prefix snapshot, so its settled frame is
-		// not consumed; validating it anyway would reject plans the render never
-		// reads.
-		if index != indices[len(indices)-1] && (stable < start || stable >= end || stable >= durationFrames) {
-			return nil, 0, fmt.Errorf("processor: cumulative chain %q segment %d settled frame %d is outside [%d,%d)", chainID, index, stable, start, end)
-		}
-		segments = append(segments, cumulativeSegment{index: index, start: start, end: end, stable: stable, layers: layers})
+		segments = append(segments, segment)
 	}
+	if err := clampCumulativeSegments(chainID, segments); err != nil {
+		return nil, 0, err
+	}
+	return segments, blurPx, nil
+}
+
+func cumulativeChainIndices(chainID string, chain map[int][]overlay.Layer) ([]int, error) {
+	indices := make([]int, 0, len(chain))
+	for index := range chain {
+		indices = append(indices, index)
+	}
+	sort.Ints(indices)
+	if len(indices) == 0 {
+		return nil, fmt.Errorf("processor: cumulative chain %q has no segments", chainID)
+	}
+	for i, index := range indices {
+		if index != i || len(chain[index]) == 0 {
+			return nil, fmt.Errorf("processor: cumulative chain %q has missing or empty segment index %d", chainID, i)
+		}
+	}
+	return indices, nil
+}
+
+func validateCumulativeSegment(chainID string, index int, layers []overlay.Layer, blurPx float64, durationFrames int64, isLast bool) (cumulativeSegment, error) {
+	start, end := layers[0].CumulativeSnapshotStartFrame, layers[0].CumulativeSnapshotEndFrame
+	stable := layers[0].CumulativeSnapshotStableFrame
+	for _, layer := range layers {
+		if layer.CumulativeSnapshotStartFrame != start || layer.CumulativeSnapshotEndFrame != end {
+			return cumulativeSegment{}, fmt.Errorf("processor: cumulative chain %q segment %d has inconsistent timing", chainID, index)
+		}
+		if layer.CumulativeSnapshotBlurPx != blurPx {
+			return cumulativeSegment{}, fmt.Errorf("processor: cumulative chain %q segment %d layer %q has blur %.1fpx, want the chain's %.1fpx", chainID, index, layer.ID, layer.CumulativeSnapshotBlurPx, blurPx)
+		}
+		if layer.CumulativeSnapshotStableFrame > stable {
+			stable = layer.CumulativeSnapshotStableFrame
+		}
+	}
+	// The last segment produces no prefix snapshot, so its settled frame is
+	// not consumed; validating it anyway would reject plans the render never
+	// reads.
+	if !isLast && (stable < start || stable >= end || stable >= durationFrames) {
+		return cumulativeSegment{}, fmt.Errorf("processor: cumulative chain %q segment %d settled frame %d is outside [%d,%d)", chainID, index, stable, start, end)
+	}
+	return cumulativeSegment{index: index, start: start, end: end, stable: stable, layers: layers}, nil
+}
+
+func clampCumulativeSegments(chainID string, segments []cumulativeSegment) error {
 	// PipelineGen re-anchors spoken phrases after the planner, so a later
 	// segment can begin before the previous one's declared settled frame. The
 	// backdrop must never contain the incoming overlay: capture the prefix just
@@ -160,10 +182,10 @@ func validateCumulativeChain(chainID string, chain map[int][]overlay.Layer, dura
 			segments[i].stable = segments[i+1].start - 1
 		}
 		if segments[i].stable < segments[i].start {
-			return nil, 0, fmt.Errorf("processor: cumulative chain %q segment %d settled frame %d is before its start %d; the segments overlap", chainID, segments[i].index, segments[i].stable, segments[i].start)
+			return fmt.Errorf("processor: cumulative chain %q segment %d settled frame %d is before its start %d; the segments overlap", chainID, segments[i].index, segments[i].stable, segments[i].start)
 		}
 	}
-	return segments, blurPx, nil
+	return nil
 }
 
 func cumulativeAssetPrefix(chainID string) string {

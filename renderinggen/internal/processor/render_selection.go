@@ -145,23 +145,31 @@ func audioSourcePathFromPlan(plan *overlay.Plan, workspaceRoot string) (string, 
 	// source clip's stream without touching the video plan, so the original
 	// source stays byte-identical and cacheable.
 	if audio.ExternalAudioPath != "" {
-		if filepath.IsAbs(audio.ExternalAudioPath) {
-			return audio.ExternalAudioPath, warnInert
-		}
-		return filepath.Join(workspaceRoot, filepath.FromSlash(audio.ExternalAudioPath)), warnInert
+		return resolveWorkspaceAudioPath(workspaceRoot, audio.ExternalAudioPath), warnInert
 	}
 	if audio.Mode == "" {
 		return "", warnInert
 	}
 	// The compiler emits the source clip as the layer with id "source"; its
 	// Source field is the registry-resolved logical path.
-	for _, layer := range plan.Layers {
-		if layer.ID == "source" && layer.Source != "" {
-			if filepath.IsAbs(layer.Source) {
-				return layer.Source, warnInert
-			}
-			return filepath.Join(workspaceRoot, filepath.FromSlash(layer.Source)), warnInert
-		}
+	if source, ok := planSourceLayerSource(plan); ok {
+		return resolveWorkspaceAudioPath(workspaceRoot, source), warnInert
 	}
 	return "", warnInert
+}
+
+func resolveWorkspaceAudioPath(workspaceRoot, logical string) string {
+	if filepath.IsAbs(logical) {
+		return logical
+	}
+	return filepath.Join(workspaceRoot, filepath.FromSlash(logical))
+}
+
+func planSourceLayerSource(plan *overlay.Plan) (string, bool) {
+	for _, layer := range plan.Layers {
+		if layer.ID == "source" && layer.Source != "" {
+			return layer.Source, true
+		}
+	}
+	return "", false
 }

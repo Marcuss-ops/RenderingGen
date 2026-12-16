@@ -101,17 +101,7 @@ func textBackgroundPlate(layer *Layer, canvas Canvas, usedIDs map[string]struct{
 	if len(layer.Position) >= 2 {
 		position = []float64{layer.Position[0], layer.Position[1]}
 	}
-	opacity := 1.0
-	if background.Opacity != nil && finite(*background.Opacity) && *background.Opacity >= 0 && *background.Opacity <= 1 {
-		opacity = *background.Opacity
-	}
-	// The plate must fade with its text when a producer set a static layer
-	// opacity (for example a documentary phrase split into 0.88-opacity runs).
-	// Animation tracks are copied below; the static value is not an animation
-	// track and would otherwise leave an opaque plate behind transparent text.
-	if layer.Opacity != nil && finite(*layer.Opacity) && *layer.Opacity >= 0 && *layer.Opacity <= 1 {
-		opacity *= *layer.Opacity
-	}
+	opacity := textPlateOpacity(background, layer)
 	shapeType := "rect"
 	if radius > 0 {
 		shapeType = "rounded_rect"
@@ -140,6 +130,21 @@ func textBackgroundPlate(layer *Layer, canvas Canvas, usedIDs map[string]struct{
 		plate.TransitionIn = &transition
 	}
 	return plate, true
+}
+
+func textPlateOpacity(background *LayerBackground, layer *Layer) float64 {
+	opacity := 1.0
+	if background.Opacity != nil && finite(*background.Opacity) && *background.Opacity >= 0 && *background.Opacity <= 1 {
+		opacity = *background.Opacity
+	}
+	// The plate must fade with its text when a producer set a static layer
+	// opacity (for example a documentary phrase split into 0.88-opacity runs).
+	// Animation tracks are copied below; the static value is not an animation
+	// track and would otherwise leave an opaque plate behind transparent text.
+	if layer.Opacity != nil && finite(*layer.Opacity) && *layer.Opacity >= 0 && *layer.Opacity <= 1 {
+		opacity *= *layer.Opacity
+	}
+	return opacity
 }
 
 // applyTextPlateMotion copies the card entrance, or the text's own animation
@@ -203,21 +208,27 @@ func subtitleTextPlateBox(layer Layer, fontFile string) (float64, float64, bool)
 		return 0, 0, false
 	}
 	height := float64(len(lines)) * layer.Style.FontSize * 1.25
-	if len(layer.Size) == 2 {
-		// textBackgroundPlate adds the padding AFTER this measurement; reserve
-		// it here so the final plate still fits inside the safe-area box.
-		padX, padY := 0.0, 0.0
-		if layer.Style.Background != nil {
-			padX, padY = textPlatePadding(layer.Style.Background.Padding)
-		}
-		if maxWidth := layer.Size[0] - 2*padX; maxWidth > 0 && width > maxWidth {
-			width = maxWidth
-		}
-		if maxHeight := layer.Size[1] - 2*padY; maxHeight > 0 && height > maxHeight {
-			height = maxHeight
-		}
-	}
+	width, height = clampSubtitlePlateSize(layer, width, height)
 	return width, height, true
+}
+
+func clampSubtitlePlateSize(layer Layer, width, height float64) (float64, float64) {
+	if len(layer.Size) != 2 {
+		return width, height
+	}
+	// textBackgroundPlate adds the padding AFTER this measurement; reserve
+	// it here so the final plate still fits inside the safe-area box.
+	padX, padY := 0.0, 0.0
+	if layer.Style.Background != nil {
+		padX, padY = textPlatePadding(layer.Style.Background.Padding)
+	}
+	if maxWidth := layer.Size[0] - 2*padX; maxWidth > 0 && width > maxWidth {
+		width = maxWidth
+	}
+	if maxHeight := layer.Size[1] - 2*padY; maxHeight > 0 && height > maxHeight {
+		height = maxHeight
+	}
+	return width, height
 }
 
 const (

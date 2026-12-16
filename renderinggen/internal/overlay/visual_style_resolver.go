@@ -74,55 +74,90 @@ func parseStyleBlock(raw map[string]any) (*styleBlock, error) {
 		return nil, nil
 	}
 	out := &styleBlock{}
-	if err := parseStyleStringField(raw, "font", &out.Font); err != nil {
+	if err := parseStyleFields(raw, out); err != nil {
 		return nil, err
 	}
-	if err := parseStyleStringField(raw, "position", &out.Position); err != nil {
+	if err := parseStyleDecorations(raw, out); err != nil {
 		return nil, err
-	}
-	if err := parseStyleFloatField(raw, "size", &out.Size); err != nil {
-		return nil, err
-	}
-	if err := parseStyleStringField(raw, "color", &out.Color); err != nil {
-		return nil, err
-	}
-	if err := parseStyleFloatField(raw, "font_size_px", &out.FontSizePX); err != nil {
-		return nil, err
-	}
-	if err := parseStyleIntField(raw, "width_px", &out.WidthPX); err != nil {
-		return nil, err
-	}
-	if err := parseStyleIntField(raw, "height_px", &out.HeightPX); err != nil {
-		return nil, err
-	}
-	if err := parseStyleFloatField(raw, "scale_percent", &out.ScalePercent); err != nil {
-		return nil, err
-	}
-	if v, ok := raw["stroke"]; ok && v != nil {
-		stroke, err := parseStyleStrokeBlock(v)
-		if err != nil {
-			return nil, err
-		}
-		out.Stroke = stroke
-	}
-	if v, ok := raw["shadow"]; ok && v != nil {
-		shadow, err := parseStyleShadowBlock(v)
-		if err != nil {
-			return nil, err
-		}
-		out.Shadow = shadow
-	}
-	if v, ok := raw["background"]; ok && v != nil {
-		background, err := decodeRuntimeTextBackground(v)
-		if err != nil {
-			return nil, err
-		}
-		out.Background = background
 	}
 	if _, ok := raw["transition_in"]; ok {
 		return nil, fmt.Errorf("overlay: style.transition_in is not supported by the Chronon lowering; render transitions via PipelineGen keyframes instead")
 	}
 	return out, nil
+}
+
+func parseStyleFields(raw map[string]any, out *styleBlock) error {
+	if err := parseStyleStringField(raw, "font", &out.Font); err != nil {
+		return err
+	}
+	if err := parseStyleStringField(raw, "position", &out.Position); err != nil {
+		return err
+	}
+	if err := parseStyleFloatField(raw, "size", &out.Size); err != nil {
+		return err
+	}
+	if err := parseStyleStringField(raw, "color", &out.Color); err != nil {
+		return err
+	}
+	if err := parseStyleFloatField(raw, "font_size_px", &out.FontSizePX); err != nil {
+		return err
+	}
+	if err := parseStyleIntField(raw, "width_px", &out.WidthPX); err != nil {
+		return err
+	}
+	if err := parseStyleIntField(raw, "height_px", &out.HeightPX); err != nil {
+		return err
+	}
+	return parseStyleFloatField(raw, "scale_percent", &out.ScalePercent)
+}
+
+func parseStyleDecorations(raw map[string]any, out *styleBlock) error {
+	if err := parseStyleStrokeDecoration(raw, out); err != nil {
+		return err
+	}
+	if err := parseStyleShadowDecoration(raw, out); err != nil {
+		return err
+	}
+	return parseStyleBackgroundDecoration(raw, out)
+}
+
+func parseStyleStrokeDecoration(raw map[string]any, out *styleBlock) error {
+	v, ok := raw["stroke"]
+	if !ok || v == nil {
+		return nil
+	}
+	stroke, err := parseStyleStrokeBlock(v)
+	if err != nil {
+		return err
+	}
+	out.Stroke = stroke
+	return nil
+}
+
+func parseStyleShadowDecoration(raw map[string]any, out *styleBlock) error {
+	v, ok := raw["shadow"]
+	if !ok || v == nil {
+		return nil
+	}
+	shadow, err := parseStyleShadowBlock(v)
+	if err != nil {
+		return err
+	}
+	out.Shadow = shadow
+	return nil
+}
+
+func parseStyleBackgroundDecoration(raw map[string]any, out *styleBlock) error {
+	v, ok := raw["background"]
+	if !ok || v == nil {
+		return nil
+	}
+	background, err := decodeRuntimeTextBackground(v)
+	if err != nil {
+		return err
+	}
+	out.Background = background
+	return nil
 }
 
 func parseStyleStringField(raw map[string]any, key string, dst *string) error {

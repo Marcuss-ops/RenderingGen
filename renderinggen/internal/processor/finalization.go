@@ -185,13 +185,17 @@ func (f *ParentFinalizer) finalize(ctx context.Context, parentID string, start, 
 		f.recordParentRetry(workCtx, parentID, claimedJob, artifact, err)
 		return false, artifact, err
 	}
-	if err := workCtx.Err(); err != nil {
+	return f.completeFinalizedParent(workCtx, parentID, claimedJob, artifact)
+}
+
+func (f *ParentFinalizer) completeFinalizedParent(ctx context.Context, parentID string, claimedJob *queue.Job, artifact queue.Artifact) (bool, queue.Artifact, error) {
+	if err := ctx.Err(); err != nil {
 		return false, artifact, err
 	}
-	if err := f.queue.Complete(workCtx, parentID, claimedJob.LeaseGeneration, artifact); err != nil {
+	if err := f.queue.Complete(ctx, parentID, claimedJob.LeaseGeneration, artifact); err != nil {
 		// The publish may have succeeded; keep the Drive identity on the
 		// rendered artifact so the retry only re-reports completion.
-		f.recordParentRetry(workCtx, parentID, claimedJob, artifact, err)
+		f.recordParentRetry(ctx, parentID, claimedJob, artifact, err)
 		return false, artifact, err
 	}
 	return true, artifact, nil
@@ -535,30 +539,38 @@ func anchorAudioSource(job *queue.Job) (anchorAudio, error) {
 	if result.Plan != nil {
 		audio.canvasFrames = int(result.Plan.Canvas.DurationFrames)
 	}
-	// An external master track (for example a source whose audio was mixed with
-	// SFX) is the family's audio owner. It is keyed by its own hash, so the
-	// anchor never re-derives it from the video source layer.
-	if result.Plan != nil && result.Plan.Output.Audio != nil && result.Plan.Output.Audio.ExternalAudioSHA256 != "" {
-		return anchorAudio{
-			sourceHash:       result.Plan.Output.Audio.ExternalAudioSHA256,
-			targetSampleRate: result.Plan.Output.Audio.SampleRate,
-			canvasFrames:     audio.canvasFrames,
-			want:             true,
-		}, nil
+	if external, ok := externalAudioAnchor(result.Plan, audio.canvasFrames); ok {
+		return external, nil
 	}
 	if result.Plan == nil || result.Plan.Output.Audio == nil || result.Plan.Output.Audio.Mode == "" {
 		return audio, nil
 	}
-	for _, layer := range result.Plan.Layers {
+	return sourceAudioAnchor(result.Plan, result.Assets, audio.canvasFrames)
+}
+
+func externalAudioAnchor(plan *overlay.Plan, canvasFrames int) (anchorAudio, bool) {
+	if plan == nil || plan.Output.Audio == nil || plan.Output.Audio.ExternalAudioSHA256 == "" {
+		return anchorAudio{}, false
+	}
+	return anchorAudio{
+		sourceHash:       plan.Output.Audio.ExternalAudioSHA256,
+		targetSampleRate: plan.Output.Audio.SampleRate,
+		canvasFrames:     canvasFrames,
+		want:             true,
+	}, true
+}
+
+func sourceAudioAnchor(plan *overlay.Plan, assets []overlay.Asset, canvasFrames int) (anchorAudio, error) {
+	for _, layer := range plan.Layers {
 		if layer.ID != "source" || layer.Source == "" {
 			continue
 		}
-		for _, asset := range result.Assets {
+		for _, asset := range assets {
 			if asset.LogicalPath == layer.Source {
 				return anchorAudio{
 					sourceHash:       asset.Hash,
-					targetSampleRate: result.Plan.Output.Audio.SampleRate,
-					canvasFrames:     audio.canvasFrames,
+					targetSampleRate: plan.Output.Audio.SampleRate,
+					canvasFrames:     canvasFrames,
 					want:             true,
 				}, nil
 			}

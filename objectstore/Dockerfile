@@ -1,10 +1,10 @@
 # Central object store (L3) service.
 FROM golang:1.25 AS builder
 WORKDIR /src
-# Shared content-address grammar, resolved through the local replace in go.mod.
+# Shared content-address grammar, resolved through an explicit build workspace.
 COPY contentaddress /contentaddress
 COPY objectstore/go.mod ./
-RUN go mod download
+RUN go work init . /contentaddress && go mod download
 COPY objectstore/ ./
 # Build identity (internal/buildinfo). These three ARGs are stamped into
 # symbols that actually exist, so the published image can prove which revision

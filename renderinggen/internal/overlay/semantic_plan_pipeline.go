@@ -151,18 +151,8 @@ func resolvePlan(validated validatedPlan, opts CompileOptions) (resolvedPlan, er
 		return resolvedPlan{}, err
 	}
 
-	if sub := src.Subtitles; sub != nil {
-		if len(sub.AssetRefs) == 0 {
-			return resolvedPlan{}, fmt.Errorf("overlay: subtitles require at least one asset_ref")
-		}
-		if _, err := registry.Register(sub.AssetRefs[0]); err != nil {
-			return resolvedPlan{}, fmt.Errorf("overlay: subtitle asset: %w", err)
-		}
-		if sub.FontRef != nil {
-			if _, err := registry.Register(*sub.FontRef); err != nil {
-				return resolvedPlan{}, fmt.Errorf("overlay: subtitle font asset: %w", err)
-			}
-		}
+	if err := registerSubtitleAssets(src, registry); err != nil {
+		return resolvedPlan{}, err
 	}
 
 	wmLayer, wmPresent, err := compileWatermarkLayer(src, registry, plan.Canvas.DurationFrames)
@@ -182,6 +172,25 @@ func resolvePlan(validated validatedPlan, opts CompileOptions) (resolvedPlan, er
 		Cameras:     cameras, PendingSFX: pendingSFX, Duration: plan.Canvas.DurationFrames,
 		SourceLayerIndex: sourceLayerIndex, Unknown: unknown,
 	}, nil
+}
+
+func registerSubtitleAssets(src *semanticPlan, registry *assetRegistry) error {
+	sub := src.Subtitles
+	if sub == nil {
+		return nil
+	}
+	if len(sub.AssetRefs) == 0 {
+		return fmt.Errorf("overlay: subtitles require at least one asset_ref")
+	}
+	if _, err := registry.Register(sub.AssetRefs[0]); err != nil {
+		return fmt.Errorf("overlay: subtitle asset: %w", err)
+	}
+	if sub.FontRef != nil {
+		if _, err := registry.Register(*sub.FontRef); err != nil {
+			return fmt.Errorf("overlay: subtitle font asset: %w", err)
+		}
+	}
+	return nil
 }
 
 // registerExternalAudio resolves the optional pre-mixed master track into the

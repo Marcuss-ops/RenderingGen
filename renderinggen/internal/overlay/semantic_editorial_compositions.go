@@ -474,7 +474,7 @@ func attachEditorialEntityData(src *semanticPlan, composition editorialCompositi
 	// (no portrait was acquired) is still a typed entity layer and can carry
 	// its date/metric beside its own text box. The lowering picks the card's
 	// text layer as the parent when there is no image layer.
-	if len(parent.Assets) == 0 && len(parent.ImageLayers) == 0 && strings.TrimSpace(parent.Text) == "" {
+	if !editorialAttachmentParentHasContent(parent) {
 		return fmt.Errorf("entity attachment member %q has no image or text parent", member.MemberID)
 	}
 	if src.editorialAttachments == nil {
@@ -489,6 +489,10 @@ func attachEditorialEntityData(src *semanticPlan, composition editorialCompositi
 	}
 	src.editorialAttachments[member.MemberID] = admitted
 	return nil
+}
+
+func editorialAttachmentParentHasContent(parent semanticItem) bool {
+	return len(parent.Assets) > 0 || len(parent.ImageLayers) > 0 || strings.TrimSpace(parent.Text) != ""
 }
 
 // validateEntityAttachmentMember owns the two gates that read only the wire:

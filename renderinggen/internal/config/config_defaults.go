@@ -157,38 +157,28 @@ func applyLoggingDefaults(l *LoggingConfig) {
 // deployment that does not spell out all ten timings. A negative value, by
 // contrast, can only be deliberate, and no deployment can mean it.
 func applyPipelineDefaults(p *PipelineConfig) {
-	if p.ClaimLongPoll == 0 {
-		p.ClaimLongPoll = 25 * time.Second
+	setZeroDuration(&p.ClaimLongPoll, 25*time.Second)
+	setZeroDuration(&p.ClaimRetryDelay, 5*time.Second)
+	setZeroDuration(&p.HeartbeatInterval, 20*time.Second)
+	setZeroInt(&p.DegradedAfterFailures, 3)
+	setZeroDuration(&p.WorkspaceSweepInterval, 10*time.Minute)
+	setZeroDuration(&p.WorkspaceStaleAfter, time.Hour)
+	setZeroDuration(&p.WorkspaceLeaseRefresh, 10*time.Minute)
+	setZeroDuration(&p.WorkspaceLeaseTTL, 2*time.Hour)
+	setZeroInt(&p.LeaseRenewAttempts, 3)
+	setZeroDuration(&p.LeaseRenewBackoff, 2*time.Second)
+	setZeroInt(&p.AdmissionLookahead, 1)
+}
+
+func setZeroDuration(dst *time.Duration, fallback time.Duration) {
+	if *dst == 0 {
+		*dst = fallback
 	}
-	if p.ClaimRetryDelay == 0 {
-		p.ClaimRetryDelay = 5 * time.Second
-	}
-	if p.HeartbeatInterval == 0 {
-		p.HeartbeatInterval = 20 * time.Second
-	}
-	if p.DegradedAfterFailures == 0 {
-		p.DegradedAfterFailures = 3
-	}
-	if p.WorkspaceSweepInterval == 0 {
-		p.WorkspaceSweepInterval = 10 * time.Minute
-	}
-	if p.WorkspaceStaleAfter == 0 {
-		p.WorkspaceStaleAfter = time.Hour
-	}
-	if p.WorkspaceLeaseRefresh == 0 {
-		p.WorkspaceLeaseRefresh = 10 * time.Minute
-	}
-	if p.WorkspaceLeaseTTL == 0 {
-		p.WorkspaceLeaseTTL = 2 * time.Hour
-	}
-	if p.LeaseRenewAttempts == 0 {
-		p.LeaseRenewAttempts = 3
-	}
-	if p.LeaseRenewBackoff == 0 {
-		p.LeaseRenewBackoff = 2 * time.Second
-	}
-	if p.AdmissionLookahead == 0 {
-		p.AdmissionLookahead = 1
+}
+
+func setZeroInt(dst *int, fallback int) {
+	if *dst == 0 {
+		*dst = fallback
 	}
 }
 func defaultWorkspaceRoot() string {

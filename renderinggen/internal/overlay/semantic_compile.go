@@ -199,51 +199,9 @@ type itemPresentation struct {
 func resolveSemanticItems(src *semanticPlan) ([]resolvedItem, error) {
 	out := make([]resolvedItem, 0, len(src.Items))
 	for _, item := range src.Items {
-		envelope, err := resolveItemEnvelope(item, src)
+		ri, err := resolveSemanticItem(item, src)
 		if err != nil {
 			return nil, err
-		}
-		if isSummaryHostItem(item) {
-			// The host has no visual contract to resolve: the summary sidecar
-			// owns its content, and compileItem emits no layer for it. Keep the
-			// timeline envelope so the child plan still has a valid item.
-			out = append(out, resolvedItem{
-				Item: item, Kind: ItemKind("summary"),
-				Start: envelope.Start, End: envelope.End, Params: item.Params,
-			})
-			continue
-		}
-		spec, kind, err := classifyItem(item)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateResolvedItem(item, spec, kind, src); err != nil {
-			return nil, err
-		}
-		presentation, err := resolveItemPresentation(item, spec, kind, src)
-		if err != nil {
-			return nil, err
-		}
-		mapSpec, err := resolveItemMap(item, kind, src, envelope)
-		if err != nil {
-			return nil, err
-		}
-		// A chain's segments are decoded ONCE here, at the same stage that
-		// validates the item and resolves its params. The lowering then reads
-		// the typed list, so a decode failure can no longer surface halfway
-		// through layer construction (or twice for the camera controller).
-		if isChainKind(kind) {
-			segments, err := decodeChainSegments(presentation.Params, item.ID)
-			if err != nil {
-				return nil, err
-			}
-			item.chainSegments = segments
-		}
-		ri := resolvedItem{
-			Item: item, Spec: spec, Kind: kind, Params: presentation.Params,
-			Start: envelope.Start, End: envelope.End,
-			PresetID: presentation.PresetID, Preset: presentation.Preset,
-			ImagePreset: presentation.ImagePreset, Map: mapSpec,
 		}
 		out = append(out, ri)
 	}
@@ -251,6 +209,54 @@ func resolveSemanticItems(src *semanticPlan) ([]resolvedItem, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+func resolveSemanticItem(item semanticItem, src *semanticPlan) (resolvedItem, error) {
+	envelope, err := resolveItemEnvelope(item, src)
+	if err != nil {
+		return resolvedItem{}, err
+	}
+	if isSummaryHostItem(item) {
+		// The host has no visual contract to resolve: the summary sidecar
+		// owns its content, and compileItem emits no layer for it. Keep the
+		// timeline envelope so the child plan still has a valid item.
+		return resolvedItem{
+			Item: item, Kind: ItemKind("summary"),
+			Start: envelope.Start, End: envelope.End, Params: item.Params,
+		}, nil
+	}
+	spec, kind, err := classifyItem(item)
+	if err != nil {
+		return resolvedItem{}, err
+	}
+	if err := validateResolvedItem(item, spec, kind, src); err != nil {
+		return resolvedItem{}, err
+	}
+	presentation, err := resolveItemPresentation(item, spec, kind, src)
+	if err != nil {
+		return resolvedItem{}, err
+	}
+	mapSpec, err := resolveItemMap(item, kind, src, envelope)
+	if err != nil {
+		return resolvedItem{}, err
+	}
+	// A chain's segments are decoded ONCE here, at the same stage that
+	// validates the item and resolves its params. The lowering then reads
+	// the typed list, so a decode failure can no longer surface halfway
+	// through layer construction (or twice for the camera controller).
+	if isChainKind(kind) {
+		segments, err := decodeChainSegments(presentation.Params, item.ID)
+		if err != nil {
+			return resolvedItem{}, err
+		}
+		item.chainSegments = segments
+	}
+	return resolvedItem{
+		Item: item, Spec: spec, Kind: kind, Params: presentation.Params,
+		Start: envelope.Start, End: envelope.End,
+		PresetID: presentation.PresetID, Preset: presentation.Preset,
+		ImagePreset: presentation.ImagePreset, Map: mapSpec,
+	}, nil
 }
 
 // resolveItemEnvelope validates the item identity and timeline. It performs no
@@ -458,21 +464,7 @@ func compileItem(ri resolvedItem, src *semanticPlan, registry *assetRegistry, ge
 	case isImageKind(ri.Kind):
 		return compileImageItem(ri, src, registry)
 	case isShapeKind(ri.Kind):
-		layer, err := resolveShape(ri, src)
-		if err != nil {
-			return nil, err
-		}
-		if ri.Item.MotionID != "" {
-			if !isChartBarItem(ri) {
-				return nil, fmt.Errorf("overlay: data visualization motion %q is only supported on chart_bar shapes", ri.Item.MotionID)
-			}
-			animation, err := animationForMotionTarget(ri.Item.MotionID, ri.Item.MotionParams, "", layer.DurationFrames, 0, ri.Item.ID, "data", false)
-			if err != nil {
-				return nil, err
-			}
-			applyMotionRouting(&layer, animation)
-		}
-		return []Layer{layer}, nil
+		return compileShapeItem(ri, src)
 	case isMapKind(ri.Kind):
 		if isModernMap1(ri.Item) {
 			return compileModernMap1Layers(ri, src, registry, geoRegistry)
@@ -488,6 +480,24 @@ func compileItem(ri resolvedItem, src *semanticPlan, registry *assetRegistry, ge
 		}
 		return compileTextVisualAccentLayers(ri, src, layer)
 	}
+}
+
+func compileShapeItem(ri resolvedItem, src *semanticPlan) ([]Layer, error) {
+	layer, err := resolveShape(ri, src)
+	if err != nil {
+		return nil, err
+	}
+	if ri.Item.MotionID != "" {
+		if !isChartBarItem(ri) {
+			return nil, fmt.Errorf("overlay: data visualization motion %q is only supported on chart_bar shapes", ri.Item.MotionID)
+		}
+		animation, err := animationForMotionTarget(ri.Item.MotionID, ri.Item.MotionParams, "", layer.DurationFrames, 0, ri.Item.ID, "data", false)
+		if err != nil {
+			return nil, err
+		}
+		applyMotionRouting(&layer, animation)
+	}
+	return []Layer{layer}, nil
 }
 
 // resolveBackgroundFit validates the requested background fit.
