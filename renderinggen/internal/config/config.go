@@ -48,6 +48,19 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
+	// applyDefaults forces chronon.report=true for the gpu-vulkan-native
+	// profile (the historical default). Record an explicit YAML value so an
+	// operator can turn the per-frame timing sidecar OFF (ticket 01,
+	// 2026-12-16: 232 ms/clip of JSON I/O) instead of being overridden.
+	var explicit struct {
+		Chronon struct {
+			Report *bool `yaml:"report"`
+		} `yaml:"chronon"`
+	}
+	if err := yaml.Unmarshal(data, &explicit); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+
 	// Environment before defaults: an operator override must beat the file,
 	// and a field the environment did NOT set must still receive the
 	// profile-aware default below.
@@ -56,6 +69,9 @@ func Load(path string) (*Config, error) {
 	}
 
 	applyDefaults(&cfg)
+	if explicit.Chronon.Report != nil {
+		cfg.Chronon.Report = *explicit.Chronon.Report
+	}
 	if err := cfg.ArtifactStore.resolveToken(); err != nil {
 		return nil, err
 	}

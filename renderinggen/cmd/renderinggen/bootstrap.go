@@ -200,6 +200,9 @@ func buildRenderers(cfg *config.Config) rendererSet {
 	if err != nil {
 		log.Fatalf("chronon renderer capabilities: %v", err)
 	}
+	if err := declared.RequireReleaseBuild(); err != nil {
+		log.Fatalf("chronon: %v", err)
+	}
 	set.capabilities = declared.RendererCapabilities()
 	// Advertise the GPU lane itself, not only the certified effect ids. The
 	// queue refuses to hand a gpu_only job to a worker whose inventory cannot

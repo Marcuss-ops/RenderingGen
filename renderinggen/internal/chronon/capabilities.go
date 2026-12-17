@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -37,6 +38,10 @@ type Capabilities struct {
 	// Requirements, or it becomes a field nothing enforces.
 	IPC      bool   `json:"ipc"`
 	BuildSHA string `json:"build_sha"`
+	// BuildType is the compile-time Chronon build mode (Release/Debug).
+	// Production workers refuse anything other than Release unless the
+	// explicit RENDERINGGEN_ALLOW_DEBUG_CHRONON=1 override is set.
+	BuildType string `json:"build_type"`
 	// GPUEffects is Chronon's canonical effect catalog projected by doctor.
 	// Only entries marked supported on an enabled backend are advertised to
 	// producers; there is no Go-side allowlist.
@@ -105,6 +110,28 @@ type doctorJSON struct {
 		Status  string `json:"status"`
 		Message string `json:"message"`
 	} `json:"checks"`
+}
+
+// RequireReleaseBuild fails closed when the Chronon binary was compiled
+// without optimization (Debug), which shipped once as a 2.7 GB -O0 binary
+// and starved the GPU. The explicit override exists only for development.
+func (caps *Capabilities) RequireReleaseBuild() error {
+	if caps == nil {
+		return fmt.Errorf("chronon build type unknown: capabilities are missing")
+	}
+	if strings.EqualFold(strings.TrimSpace(caps.BuildType), "Release") {
+		return nil
+	}
+	if os.Getenv("RENDERINGGEN_ALLOW_DEBUG_CHRONON") == "1" {
+		return nil
+	}
+	buildType := strings.TrimSpace(caps.BuildType)
+	if buildType == "" {
+		buildType = "unknown"
+	}
+	return fmt.Errorf(
+		"refusing to start production worker with non-Release chronon3d_cli (build_type=%s); rebuild with --preset linux-video-release or set RENDERINGGEN_ALLOW_DEBUG_CHRONON=1",
+		buildType)
 }
 
 // doctorTimeout bounds one `doctor --json` invocation. The command probes

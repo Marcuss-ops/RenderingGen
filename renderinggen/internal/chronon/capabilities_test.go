@@ -39,6 +39,7 @@ const doctorReadyDoc = `{
     "nvenc": true,
     "ipc": false,
     "build_sha": "abc1234",
+    "build_type": "Release",
     "gpu_effects": [
       {"id":"color.vignette","route":"native_zero_readback","backend_enabled":true,"supported":true,"diagnostic":""},
       {"id":"image.rounded_mask","route":"unsupported","backend_enabled":true,"supported":false,"diagnostic":"native route missing"},
@@ -67,6 +68,34 @@ func TestCapabilitiesParsesDoctorJSON(t *testing.T) {
 	got := caps.RendererCapabilities()
 	if len(got) != 2 || got[0] != "overlay.effect.color.vignette" || got[1] != "overlay.effect.vignette" {
 		t.Fatalf("renderer capabilities = %v, want canonical id and public alias only for the supported native effect", got)
+	}
+}
+
+func TestRequireReleaseBuildRejectsDebug(t *testing.T) {
+	t.Setenv("RENDERINGGEN_ALLOW_DEBUG_CHRONON", "")
+	doc := strings.Replace(doctorReadyDoc, `"build_type": "Release"`, `"build_type": "Debug"`, 1)
+	caps, err := fakeCLI(t, doc).Capabilities(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = caps.RequireReleaseBuild()
+	if err == nil || !strings.Contains(err.Error(), "non-Release chronon3d_cli") {
+		t.Fatalf("expected non-Release rejection, got %v", err)
+	}
+	t.Setenv("RENDERINGGEN_ALLOW_DEBUG_CHRONON", "1")
+	if err := caps.RequireReleaseBuild(); err != nil {
+		t.Fatalf("override should allow Debug build: %v", err)
+	}
+}
+
+func TestRequireReleaseBuildAcceptsRelease(t *testing.T) {
+	t.Setenv("RENDERINGGEN_ALLOW_DEBUG_CHRONON", "")
+	caps, err := fakeCLI(t, doctorReadyDoc).Capabilities(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := caps.RequireReleaseBuild(); err != nil {
+		t.Fatalf("Release build should be accepted: %v", err)
 	}
 }
 

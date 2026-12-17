@@ -10,10 +10,11 @@
 # `systemctl enable --now chronon3d-b chronon3d-c`.
 worker:
   id: renderinggen-single
-  pipeline_workers: 3
+  pipeline_workers: 4
   # One daemon executes one RENDER_JOB at a time; lanes only pipeline the
-  # per-worker preparation and post-processing chain.
-  gpu_lanes: 2
+  # per-worker preparation and post-processing chain. Kept at 3 to match the
+  # native role contract (ticket 04, 2026-12-16).
+  gpu_lanes: 3
 
 queue:
   endpoint: http://127.0.0.1:8081
