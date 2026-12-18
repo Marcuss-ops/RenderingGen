@@ -43,17 +43,20 @@ type semanticPlan struct {
 	// DurationMS is the explicit clip duration. When provided it seeds the
 	// canvas duration before items are processed; items can only extend it.
 	// Required when items is empty (clip render without entity overlays).
-	DurationMS       int64                    `json:"duration_ms,omitempty"`
-	SceneCamera      *SemanticSceneCamera     `json:"scene_camera,omitempty"`
-	OutputProfileID  string                   `json:"output_profile_id"`
-	MediaContract    string                   `json:"media_contract,omitempty"` // producer media metadata
-	Background       *semanticBackground      `json:"background,omitempty"`
-	Subtitles        *semanticSubtitles       `json:"subtitles,omitempty"`
-	Watermark        *semanticWatermark       `json:"watermark,omitempty"`
-	Audio            *semanticAudio           `json:"audio,omitempty"`
-	MapCompositionID string                   `json:"map_composition_id,omitempty"`
-	Items            []semanticItem           `json:"items"`
-	AnimationGroups  []semanticAnimationGroup `json:"animation_groups,omitempty"`
+	DurationMS      int64                `json:"duration_ms,omitempty"`
+	SceneCamera     *SemanticSceneCamera `json:"scene_camera,omitempty"`
+	OutputProfileID string               `json:"output_profile_id"`
+	// RequiredExtradataSHA256 pins the avcC the episode assembly requires
+	// (empty = profile default). It travels verbatim to the concrete plan.
+	RequiredExtradataSHA256 string                   `json:"required_extradata_sha256,omitempty"`
+	MediaContract           string                   `json:"media_contract,omitempty"` // producer media metadata
+	Background              *semanticBackground      `json:"background,omitempty"`
+	Subtitles               *semanticSubtitles       `json:"subtitles,omitempty"`
+	Watermark               *semanticWatermark       `json:"watermark,omitempty"`
+	Audio                   *semanticAudio           `json:"audio,omitempty"`
+	MapCompositionID        string                   `json:"map_composition_id,omitempty"`
+	Items                   []semanticItem           `json:"items"`
+	AnimationGroups         []semanticAnimationGroup `json:"animation_groups,omitempty"`
 	// EditorialCompositions carries planner-owned contracts for compositions
 	// whose source timing must be lowered through the normal semantic pipeline.
 	EditorialCompositions []json.RawMessage `json:"editorial_compositions,omitempty"`

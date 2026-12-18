@@ -222,6 +222,7 @@ func registerExternalAudio(plan *Plan, src *semanticPlan, registry *assetRegistr
 func newResolvedPlanShell(src *semanticPlan) *Plan {
 	plan := newPlan(src.PlanID, src.Width, src.Height, src.FPSNum, src.FPSDen, 0)
 	plan.Output.ProfileID = src.OutputProfileID
+	plan.Output.RequiredExtradataSHA256 = src.RequiredExtradataSHA256
 	plan.Output.ColorSpace = canonicalProfileColorSpace(src.OutputProfileID)
 	if src.DurationMS > 0 {
 		_, endFrame := msFrames(0, src.DurationMS, int64(src.FPSNum), int64(src.FPSDen))

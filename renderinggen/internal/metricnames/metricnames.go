@@ -74,6 +74,16 @@ const (
 	ProbeMS               = "probe_ms"
 	SHA256MS              = "sha256_ms"
 	CanonicalizeOverlayMS = "canonicalize_overlay_ms"
+	// Per-outcome canonicalization metrics (ticket 20). The legacy total
+	// (CanonicalizeOverlayUS/MS) stays the wall of the whole pass for existing
+	// consumers; these counters and walls split what the pass actually did, so
+	// an A/B can count passthrough/remux/encode without selecting only the
+	// artifacts that needed work.
+	CanonicalizePassthroughReceiptMS = "canonicalize_passthrough_receipt_ms"
+	CanonicalizePassthroughProbeMS   = "canonicalize_passthrough_probe_ms"
+	CanonicalizeRemuxCopyMS          = "canonicalize_remux_copy_ms"
+	CanonicalizeEncodeX264MS         = "canonicalize_encode_x264_ms"
+	CanonicalizeFailureMS            = "canonicalize_failure_ms"
 
 	WorkerDecodeMS      = "worker_decode_ms"
 	ObjectStoreUploadMS = "objectstore_upload_ms"
@@ -214,6 +224,17 @@ const (
 	// escalated to the complete decode. It is the per-artifact total; the
 	// escalation is ALSO counted by WorkerDecodeEscalated, never hidden here.
 	ArtifactDecodePasses = "artifact_decode_passes"
+	// Canonicalization outcome counters (ticket 20). Each eligible artifact
+	// increments exactly one success counter or Failure, so the denominator of
+	// an A/B is every artifact the pass examined, not only the changed ones.
+	CanonicalizePassthroughReceiptCount = "canonicalize_passthrough_receipt_count"
+	CanonicalizePassthroughProbeCount   = "canonicalize_passthrough_probe_count"
+	CanonicalizeRemuxCopyCount          = "canonicalize_remux_copy_count"
+	CanonicalizeEncodeX264Count         = "canonicalize_encode_x264_count"
+	CanonicalizeFailureCount            = "canonicalize_failure_count"
+	// CanonicalizeFallbackRemuxDeclinedCount records the fallback cause when a
+	// remux was attempted and declined before the x264 encode succeeded.
+	CanonicalizeFallbackRemuxDeclinedCount = "canonicalize_fallback_remux_declined_count"
 
 	// WorkerDecodeVerified counts an artifact whose promised full decode was
 	// performed by the WORKER's post-lane gate (and passed). Its absence under
@@ -305,9 +326,20 @@ var vocab = map[string]string{
 
 	OverlayCompileMS: UnitMS, AssetMaterializeMS: UnitMS, PlanMS: UnitMS,
 	SubtitleBurnMS: UnitMS, RenderMS: UnitMS, ProbeMS: UnitMS, SHA256MS: UnitMS,
-	CanonicalizeOverlayMS: UnitMS,
-	WorkerDecodeMS:        UnitMS,
-	ObjectStoreUploadMS:   UnitMS, PublishMS: UnitMS, DrivePublishMS: UnitMS,
+	CanonicalizeOverlayMS:                  UnitMS,
+	CanonicalizePassthroughReceiptMS:       UnitMS,
+	CanonicalizePassthroughProbeMS:         UnitMS,
+	CanonicalizeRemuxCopyMS:                UnitMS,
+	CanonicalizeEncodeX264MS:               UnitMS,
+	CanonicalizeFailureMS:                  UnitMS,
+	CanonicalizePassthroughReceiptCount:    UnitCount,
+	CanonicalizePassthroughProbeCount:      UnitCount,
+	CanonicalizeRemuxCopyCount:             UnitCount,
+	CanonicalizeEncodeX264Count:            UnitCount,
+	CanonicalizeFailureCount:               UnitCount,
+	CanonicalizeFallbackRemuxDeclinedCount: UnitCount,
+	WorkerDecodeMS:                         UnitMS,
+	ObjectStoreUploadMS:                    UnitMS, PublishMS: UnitMS, DrivePublishMS: UnitMS,
 	TotalMS: UnitMS, GPULaneWaitMS: UnitMS, DaemonAdmissionWaitMS: UnitMS,
 	ChrononReceiptDaemonAdmissionWaitMS: UnitMS,
 

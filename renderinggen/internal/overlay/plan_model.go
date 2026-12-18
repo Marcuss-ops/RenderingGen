@@ -181,6 +181,11 @@ type Output struct {
 	Format    string `json:"format"`
 	Codec     string `json:"codec"`
 	ProfileID string `json:"profile_id,omitempty"`
+	// RequiredExtradataSHA256 pins the decoder configuration (avcC) this
+	// episode's assembly requires. Empty keeps the profile default. When set,
+	// the canonical pass must emit or preserve that identity instead of
+	// accepting another allowlisted lane (ticket 16).
+	RequiredExtradataSHA256 string `json:"required_extradata_sha256,omitempty"`
 	// ColorSpace is the concrete Chronon output colour contract. Canonical
 	// profiles declare rec709 explicitly so the renderer cannot fall back to
 	// its sRGB default.

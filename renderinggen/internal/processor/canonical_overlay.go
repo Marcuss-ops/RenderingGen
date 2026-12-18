@@ -72,7 +72,7 @@ func (p *Processor) canonicalizePreparedOutputs(ctx context.Context, prepared *P
 	for _, segment := range prepared.Segments {
 		paths = append(paths, segment.OutputPath)
 	}
-	return p.canonicalizeOutputPaths(ctx, prepared.Job.ID, paths, prepared.Metrics, policy.ProfileID)
+	return p.canonicalizeOutputPathsWithRequirement(ctx, prepared.Job.ID, paths, prepared.Metrics, policy.ProfileID, planMetadataOf(prepared.Plan).RequiredExtradataSHA256)
 }
 
 // canonicalizeConcurrency bounds how many canonical encodes run at once inside
@@ -88,6 +88,13 @@ const canonicalizeConcurrency = 2
 // batch's output set is deterministic regardless of which encode finished
 // first.
 func (p *Processor) canonicalizeOutputPaths(ctx context.Context, jobID string, paths []string, metrics map[string]float64, profileID string) (bool, error) {
+	return p.canonicalizeOutputPathsWithRequirement(ctx, jobID, paths, metrics, profileID, "")
+}
+
+// canonicalizeOutputPathsWithRequirement is canonicalizeOutputPaths with the
+// episode's required avcC identity (ticket 16). Empty keeps the historical
+// profile-only policy.
+func (p *Processor) canonicalizeOutputPathsWithRequirement(ctx context.Context, jobID string, paths []string, metrics map[string]float64, profileID, requiredExtradata string) (bool, error) {
 	unique := make([]string, 0, len(paths))
 	seen := make(map[string]struct{}, len(paths))
 	for _, path := range paths {
@@ -105,8 +112,9 @@ func (p *Processor) canonicalizeOutputPaths(ctx context.Context, jobID string, p
 	}
 
 	type canonicalizeResult struct {
-		encoded bool
-		err     error
+		result canonicalPassResult
+		wallMS float64
+		err    error
 	}
 	results := make([]canonicalizeResult, len(unique))
 	workers := len(unique)
@@ -125,8 +133,9 @@ func (p *Processor) canonicalizeOutputPaths(ctx context.Context, jobID string, p
 					results[index] = canonicalizeResult{err: err}
 					continue
 				}
-				encoded, err := canonicalizeOutputMP4(ctx, unique[index], profileID, p.acceptedCodecConfigSHA256...)
-				results[index] = canonicalizeResult{encoded: encoded, err: err}
+				started := time.Now()
+				result, err := canonicalizeOutputMP4Result(ctx, unique[index], profileID, requiredExtradata, p.acceptedCodecConfigSHA256...)
+				results[index] = canonicalizeResult{result: result, wallMS: float64(time.Since(started).Microseconds()) / 1000, err: err}
 			}
 		}()
 	}
@@ -140,14 +149,42 @@ func (p *Processor) canonicalizeOutputPaths(ctx context.Context, jobID string, p
 	changed := false
 	encodedCount := 0
 	var failures []error
+	outcomeCounts := map[canonicalOutcome]int{}
+	outcomeWalls := map[canonicalOutcome]float64{}
+	failureCount := 0
+	fallbackRemuxDeclined := 0
 	for index, result := range results {
 		if result.err != nil {
+			failureCount++
 			failures = append(failures, fmt.Errorf("canonicalize %s: %w", filepath.Base(unique[index]), result.err))
 			continue
 		}
-		if result.encoded {
+		outcomeCounts[result.result.Outcome]++
+		outcomeWalls[result.result.Outcome] += result.wallMS
+		if result.result.FallbackCause == canonicalFallbackRemuxDeclined {
+			fallbackRemuxDeclined++
+		}
+		if result.result.Outcome.changed() {
 			changed = true
 			encodedCount++
+		}
+	}
+	// Record the outcome split for EVERY examined artifact, including the ones
+	// that were already final: an A/B denominator that counts only the changed
+	// artifacts hides how much of the corpus needed no work at all.
+	if metrics != nil {
+		metrics[metricnames.CanonicalizePassthroughReceiptCount] = float64(outcomeCounts[canonicalOutcomePassthroughReceipt])
+		metrics[metricnames.CanonicalizePassthroughProbeCount] = float64(outcomeCounts[canonicalOutcomePassthroughProbe])
+		metrics[metricnames.CanonicalizeRemuxCopyCount] = float64(outcomeCounts[canonicalOutcomeRemuxCopy])
+		metrics[metricnames.CanonicalizeEncodeX264Count] = float64(outcomeCounts[canonicalOutcomeEncodeX264])
+		metrics[metricnames.CanonicalizeFailureCount] = float64(failureCount)
+		metrics[metricnames.CanonicalizePassthroughReceiptMS] = outcomeWalls[canonicalOutcomePassthroughReceipt]
+		metrics[metricnames.CanonicalizePassthroughProbeMS] = outcomeWalls[canonicalOutcomePassthroughProbe]
+		metrics[metricnames.CanonicalizeRemuxCopyMS] = outcomeWalls[canonicalOutcomeRemuxCopy]
+		metrics[metricnames.CanonicalizeEncodeX264MS] = outcomeWalls[canonicalOutcomeEncodeX264]
+		metrics[metricnames.CanonicalizeFailureMS] = 0
+		if fallbackRemuxDeclined > 0 {
+			metrics[metricnames.CanonicalizeFallbackRemuxDeclinedCount] = float64(fallbackRemuxDeclined)
 		}
 	}
 	if changed {
@@ -155,8 +192,10 @@ func (p *Processor) canonicalizeOutputPaths(ctx context.Context, jobID string, p
 			metrics[metricnames.CanonicalizeOverlayUS] = float64(wall.Microseconds())
 			metrics[metricnames.CanonicalizeOverlayMS] = float64(wall.Microseconds()) / 1000
 		}
-		workerlog.ByJobID(jobID).Infof("canonical output emitted: %d/%d artifact(s) canonicalized to the canonical avcC (profile %s, wall=%.0fms)",
-			encodedCount, len(unique), profileID, float64(wall.Microseconds())/1000)
+		workerlog.ByJobID(jobID).Infof("canonical output emitted: %d/%d artifact(s) canonicalized to the canonical avcC (profile %s, wall=%.0fms, remux=%d encode=%d passthrough=%d)",
+			encodedCount, len(unique), profileID, float64(wall.Microseconds())/1000,
+			outcomeCounts[canonicalOutcomeRemuxCopy], outcomeCounts[canonicalOutcomeEncodeX264],
+			outcomeCounts[canonicalOutcomePassthroughReceipt]+outcomeCounts[canonicalOutcomePassthroughProbe])
 	}
 	if len(failures) > 0 {
 		return changed, errors.Join(failures...)

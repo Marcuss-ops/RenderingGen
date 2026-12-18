@@ -130,13 +130,14 @@ func publishedRenderBackend(backend string, nativeCertified bool) string {
 }
 
 type planMetadata struct {
-	Width      int
-	Height     int
-	FPSNum     int
-	FPSDen     int
-	FrameCount int
-	DurationUS int64
-	ProfileID  string
+	Width                   int
+	Height                  int
+	FPSNum                  int
+	FPSDen                  int
+	FrameCount              int
+	DurationUS              int64
+	ProfileID               string
+	RequiredExtradataSHA256 string
 }
 
 // renderMetadata extracts only the stable canvas facts needed by the
@@ -148,9 +149,10 @@ func planMetadataOf(plan *overlay.Plan) planMetadata {
 	return planMetadata{
 		Width: plan.Canvas.Width, Height: plan.Canvas.Height,
 		FPSNum: plan.Canvas.FPSNum, FPSDen: plan.Canvas.FPSDen,
-		FrameCount: int(plan.Canvas.DurationFrames),
-		DurationUS: plan.Canvas.DurationFrames * 1_000_000 * int64(plan.Canvas.FPSDen) / int64(plan.Canvas.FPSNum),
-		ProfileID:  plan.Output.ProfileID,
+		FrameCount:              int(plan.Canvas.DurationFrames),
+		DurationUS:              plan.Canvas.DurationFrames * 1_000_000 * int64(plan.Canvas.FPSDen) / int64(plan.Canvas.FPSNum),
+		ProfileID:               plan.Output.ProfileID,
+		RequiredExtradataSHA256: plan.Output.RequiredExtradataSHA256,
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/hashio"
@@ -88,23 +89,84 @@ func canonicalOutputFFmpegArgs(input, output string, keepAudio bool, fpsNum, fps
 // probed and certified, and only then is it renamed over the artifact. A
 // failed encode therefore leaves the original bytes untouched, and no other
 // process can observe a half-written MP4.
+// canonicalOutcome is the typed result of one canonicalization attempt. It
+// replaces the ambiguous boolean that used to mean both "remuxed" and
+// "re-encoded" (ticket 20): the caller can now count passthrough, remux and
+// encode separately, including the artifacts that were already final.
+type canonicalOutcome string
+
+const (
+	canonicalOutcomePassthroughReceipt canonicalOutcome = "passthrough_receipt"
+	canonicalOutcomePassthroughProbe   canonicalOutcome = "passthrough_probe"
+	canonicalOutcomeRemuxCopy          canonicalOutcome = "remux_copy"
+	canonicalOutcomeEncodeX264         canonicalOutcome = "encode_x264"
+)
+
+func (o canonicalOutcome) changed() bool {
+	return o == canonicalOutcomeRemuxCopy || o == canonicalOutcomeEncodeX264
+}
+
+// canonicalPassResult pairs the outcome with the fallback cause, so a remux
+// that was attempted and declined before the x264 encode is observable without
+// conflating the attempt with the final result.
+type canonicalPassResult struct {
+	Outcome       canonicalOutcome
+	FallbackCause string
+}
+
+// canonicalFallbackRemuxDeclined names the only fallback path the canonical
+// pass has today: the packet-copy remux was attempted and rejected, then the
+// x264 encode produced the final bytes.
+const canonicalFallbackRemuxDeclined = "remux_declined"
+
+// canonicalizeOutputMP4 keeps the historical boolean signature for existing
+// callers and tests; the implementation reports the typed outcome.
 func canonicalizeOutputMP4(ctx context.Context, path, profileID string, acceptedCodecConfig ...string) (bool, error) {
-	profile, err := media.ResolveProfile(profileID)
+	result, err := canonicalizeOutputMP4Result(ctx, path, profileID, "", acceptedCodecConfig...)
 	if err != nil {
 		return false, err
 	}
+	return result.Outcome.changed(), nil
+}
+
+// canonicalizeOutputMP4Result rewrites one artifact to the canonical stream of
+// the requested profile and reports WHAT it did. When requiredExtradata is
+// non-empty the emitted bytes MUST carry that decoder configuration: the
+// episode-level lane decision (ticket 16) locks the canonical x264 avcC before
+// the render, and an allowlisted NVENC output must then be rewritten instead of
+// accepted untouched.
+func canonicalizeOutputMP4Result(ctx context.Context, path, profileID, requiredExtradata string, acceptedCodecConfig ...string) (canonicalPassResult, error) {
+	profile, err := media.ResolveProfile(profileID)
+	if err != nil {
+		return canonicalPassResult{}, err
+	}
+	requiredExtradata = normalizeCodecConfig(requiredExtradata)
 	if len(acceptedCodecConfig) > 0 {
 		profile.AcceptedCodecConfigSHA256 = append(append([]string(nil), profile.AcceptedCodecConfigSHA256...), acceptedCodecConfig...)
+	}
+	if requiredExtradata != "" {
+		if requiredExtradata == normalizeCodecConfig(profile.CodecConfigSHA256) {
+			// The episode requires the canonical x264 identity: a recertified
+			// native avcC is a valid SOURCE but not this episode's deliverable.
+			// Drop the allowlist for this artifact so the pass emits x264.
+			profile.AcceptedCodecConfigSHA256 = nil
+		} else if !profile.AcceptsCodecConfig(requiredExtradata) {
+			return canonicalPassResult{}, fmt.Errorf("%w: required avcC %s is not a certified identity for profile %s", ErrCanonicalProfileRejected, requiredExtradata, profileID)
+		}
 	}
 	logCanonicalSourceProbe(ctx, path)
 	// The single-session canonical lane publishes the avcC it emitted in the
 	// renderer receipt (TICKET-CANONICAL-X264-SINGLE-SESSION). When that
-	// receipt certifies the profile's exact parameter sets for THIS file, the
-	// artifact is already the deliverable: the pass has nothing to decide, so
-	// it neither re-encodes nor pays the confirmation ffprobe that used to be
-	// the last duplicated read in the finalize.
-	if receiptCertifiesCanonicalIdentity(path, profile.CodecConfigSHA256) {
-		return false, nil
+	// receipt certifies the required parameter sets for THIS file, the artifact
+	// is already the deliverable: the pass has nothing to decide, so it neither
+	// re-encodes nor pays the confirmation ffprobe that used to be the last
+	// duplicated read in the finalize.
+	receiptTarget := normalizeCodecConfig(profile.CodecConfigSHA256)
+	if requiredExtradata != "" {
+		receiptTarget = requiredExtradata
+	}
+	if receiptCertifiesCanonicalIdentity(path, receiptTarget) {
+		return canonicalPassResult{Outcome: canonicalOutcomePassthroughReceipt}, nil
 	}
 	// A renderer receipt describes bytes the renderer just wrote. With no
 	// NVENC allowlist configured those bytes cannot already carry the canonical
@@ -114,31 +176,47 @@ func canonicalizeOutputMP4(ctx context.Context, path, profileID string, accepted
 	// kept exactly where it can change it — an allowlist may accept a
 	// recertified native avcC as-is, and an artifact with no render receipt (a
 	// retry of a previously canonicalized file) may already be canonical.
-	if needsCanonicalEncodeFromRenderReceipt(path, profile.CodecConfigSHA256, len(profile.AcceptedCodecConfigSHA256) > 0) {
-		return encodeCanonicalOutput(ctx, path, profile, profileID)
+	if needsCanonicalEncodeFromRenderReceipt(path, receiptTarget, len(profile.AcceptedCodecConfigSHA256) > 0) {
+		return encodeOutcome(ctx, path, profile, profileID, "")
 	}
 	existing, err := media.ProbeFile(ctx, path)
 	if err != nil {
-		return false, fmt.Errorf("probe source: %w", err)
+		return canonicalPassResult{}, fmt.Errorf("probe source: %w", err)
 	}
 	if err := profile.ValidateProbe(existing); err == nil {
-		return false, nil
+		if requiredExtradata == "" || normalizeCodecConfig(existing.CodecConfigSHA256) == requiredExtradata {
+			return canonicalPassResult{Outcome: canonicalOutcomePassthroughProbe}, nil
+		}
 	}
+	fallback := ""
 	// The native lane can already carry the accepted avcC and every stream
 	// fact; what a chunk does not guarantee is the container contract (track
 	// timebase and zero start PTS). Try the packet-copy remux before paying
 	// for a full x264 re-encode. It validates the temp file against the same
 	// profile and returns false when the bytes need a real encode.
-	if isCanonicalOverlayV3(profileID) && profile.AcceptsCodecConfig(existing.CodecConfigSHA256) {
+	if isCanonicalOverlayV3(profileID) && profile.AcceptsCodecConfig(existing.CodecConfigSHA256) &&
+		(requiredExtradata == "" || normalizeCodecConfig(existing.CodecConfigSHA256) == requiredExtradata) {
 		remuxed, err := remuxCanonicalV3(ctx, path, profile)
 		if err != nil {
-			return false, err
+			return canonicalPassResult{}, err
 		}
 		if remuxed {
-			return true, nil
+			return canonicalPassResult{Outcome: canonicalOutcomeRemuxCopy}, nil
 		}
+		fallback = canonicalFallbackRemuxDeclined
 	}
-	return encodeCanonicalOutput(ctx, path, profile, profileID)
+	return encodeOutcome(ctx, path, profile, profileID, fallback)
+}
+
+func encodeOutcome(ctx context.Context, path string, profile media.OutputProfile, profileID, fallback string) (canonicalPassResult, error) {
+	if _, err := encodeCanonicalOutput(ctx, path, profile, profileID); err != nil {
+		return canonicalPassResult{}, err
+	}
+	return canonicalPassResult{Outcome: canonicalOutcomeEncodeX264, FallbackCause: fallback}, nil
+}
+
+func normalizeCodecConfig(hash string) string {
+	return strings.ToLower(strings.TrimSpace(hash))
 }
 
 // logCanonicalSourceProbe logs the raw artifact identity only when an operator

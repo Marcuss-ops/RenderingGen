@@ -1780,6 +1780,11 @@
       "type": "string",
       "minLength": 1
     },
+    "required_extradata_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Optional avcC (SPS/PPS) SHA-256 the episode assembly requires. Empty keeps the profile default."
+    },
     "media_contract": {
       "type": "string"
     },
