@@ -425,8 +425,80 @@ func (c *Client) WorkerHealth(ctx context.Context) (WorkerHealth, error) {
 // It is the queue-side answer to "what can this render backend do right now?"
 // and the only source a producer may use for a render preflight. An empty list
 // is a real answer (no live worker advertises anything), never a default.
+//
+// Since the VeloxEditiingg #47 step-2 contract the endpoint answers with the
+// versioned InventoryDocument; the legacy bare array stays accepted so a
+// queue older than the contract keeps working. The document's extra fields
+// (revisions, freshness, copy-only) are read through Inventory, which shares
+// this one wire shape.
 func (c *Client) Capabilities(ctx context.Context) ([]string, error) {
-	return getJSON[[]string](ctx, c, "/capabilities", "capabilities")
+	doc, err := c.Inventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return doc.Capabilities, nil
+}
+
+// InventoryDocument is the versioned capability/inventory contract. The wire
+// keys mirror the queue server's model.InventoryDocument and the producer's
+// PipelineGen internal/platform/renderinggen.InventoryDocument: the three
+// sides move together in one contract change.
+type InventoryDocument struct {
+	ContractVersion int      `json:"contract_version"`
+	MasterRevision  string   `json:"master_revision,omitempty"`
+	WorkerRevision  string   `json:"worker_revision,omitempty"`
+	IssuedAt        string   `json:"issued_at,omitempty"`
+	TTLSeconds      int      `json:"ttl_seconds,omitempty"`
+	Codecs          []string `json:"codecs,omitempty"`
+	CopyOnly        bool     `json:"copy_only,omitempty"`
+	Capabilities    []string `json:"capabilities"`
+}
+
+// Inventory reads the capability inventory as the versioned document and
+// tolerates both wire shapes: a bare JSON array is the legacy shape
+// (contract_version 0), an object is the versioned contract. An object
+// without a capabilities field is a malformed answer, not an empty fleet.
+func (c *Client) Inventory(ctx context.Context) (InventoryDocument, error) {
+	var zero InventoryDocument
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/capabilities", nil)
+	if err != nil {
+		return zero, fmt.Errorf("queue capabilities request: %w", err)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return zero, fmt.Errorf("queue capabilities do: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return zero, fmt.Errorf("queue capabilities: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return zero, fmt.Errorf("queue capabilities read: %w", err)
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(trimmed, "[") {
+		var capabilities []string
+		if err := json.Unmarshal([]byte(trimmed), &capabilities); err != nil {
+			return zero, fmt.Errorf("queue capabilities decode: %w", err)
+		}
+		if capabilities == nil {
+			capabilities = []string{}
+		}
+		return InventoryDocument{Capabilities: capabilities}, nil
+	}
+	var doc InventoryDocument
+	if err := json.Unmarshal([]byte(trimmed), &doc); err != nil {
+		return zero, fmt.Errorf("queue capabilities decode: %w", err)
+	}
+	if doc.Capabilities == nil {
+		return zero, fmt.Errorf("queue capabilities: document has no capabilities field")
+	}
+	if doc.ContractVersion == 0 {
+		doc.ContractVersion = 1
+	}
+	return doc, nil
 }
 
 // Retry resets a failed job back to pending state so it can be re-claimed. It

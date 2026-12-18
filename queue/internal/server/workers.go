@@ -48,20 +48,22 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, workers)
 }
 
-// workerCapabilities handles GET /capabilities: the capability inventory the
-// live workers advertise, sorted and de-duplicated. A producer validates the
-// plan it is about to render against this answer instead of a hand-written
-// allowlist, so the reply is exactly what the running worker proves.
+// workerCapabilities handles GET /capabilities: the versioned capability
+// inventory the live workers prove (VeloxEditiingg #47, step 2). The reply is
+// a model.InventoryDocument: contract version, issuing revisions, freshness
+// bounds, codecs, the copy-only lane and the same sorted/de-duplicated
+// capability union the legacy bare-array shape carried. A producer validates
+// the plan it is about to render against this answer instead of a hand-written
+// allowlist, and classifies a stale answer from ttl_seconds/issued_at instead
+// of trusting it forever.
 func (s *Server) workerCapabilities(w http.ResponseWriter, r *http.Request) {
-	capabilities, err := s.svc.WorkerCapabilities(r.Context())
+	doc, err := s.svc.WorkerInventory(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if capabilities == nil {
-		capabilities = []string{}
-	}
-	writeJSON(w, http.StatusOK, capabilities)
+	doc.MasterRevision = s.revision
+	writeJSON(w, http.StatusOK, doc)
 }
 
 // workerHealth handles GET /workers/health.

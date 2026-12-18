@@ -135,6 +135,35 @@ func (s *Service) WorkerCapabilities(ctx context.Context) ([]string, error) {
 	return capabilities, nil
 }
 
+// WorkerInventory assembles the versioned capability/inventory document
+// (VeloxEditiingg #47, step 2) from the SAME live-worker classification
+// WorkerCapabilities uses. The legacy union stays the capabilities field of
+// the document, so a consumer reading only that field sees no change; the
+// extra fields (worker revision, freshness bounds, codecs, copy-only lane)
+// are what the running fleet proves, never values the queue invents.
+func (s *Service) WorkerInventory(ctx context.Context) (model.InventoryDocument, error) {
+	if s.workerRepo == nil {
+		return model.InventoryDocument{}, fmt.Errorf("worker repository is not configured")
+	}
+	workers, err := s.workerRepo.List(ctx)
+	if err != nil {
+		return model.InventoryDocument{}, err
+	}
+	boundaries := s.livenessWindow()
+	now := s.now()
+	live := make([]model.Worker, 0, len(workers))
+	for _, worker := range workers {
+		if model.WorkerIsLive(worker, boundaries, now) {
+			live = append(live, worker)
+		}
+	}
+	ttl := 0
+	if s.staleAfter > 0 {
+		ttl = int(s.staleAfter.Seconds())
+	}
+	return model.BuildInventoryDocument(live, ttl, now), nil
+}
+
 // RefreshWorkerHealth recomputes the worker-health metrics from the current
 // registry snapshot. It is called on register/heartbeat and periodically by
 // the server so the ready/offline gauges decay as heartbeats age.

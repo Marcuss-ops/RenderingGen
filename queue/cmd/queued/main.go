@@ -44,6 +44,11 @@ func main() {
 	requeueRetryBaseDelay := flag.Duration("requeue-retry-base-delay", 0, "base delay before the first requeue retry (defaults to 100ms when retries are enabled)")
 	requeueRetryJitter := flag.Float64("requeue-retry-jitter", 0, "fraction of the requeue retry delay to randomize, clamped to [0,1]")
 	workerStale := flag.Duration("worker-stale-after", 90*time.Second, "worker heartbeat staleness threshold")
+	// The queue build revision, surfaced as the versioned capability
+	// inventory's master_revision (VeloxEditiingg #47, step 2). A flag, not a
+	// constant: the deploy pipeline pins it to the built SHA so a producer
+	// preflight can name the exact binary it validated a plan against.
+	queueRevision := flag.String("queue-revision", "", "queue build revision advertised in the capability inventory (master_revision)")
 	// Graceful shutdown. A rolling deploy sends SIGTERM to every replica; with
 	// the previous ListenAndServe + log.Fatal shape the process died mid-flight,
 	// cutting long polls and submit requests with no chance to answer. This is
@@ -177,6 +182,7 @@ func main() {
 	}()
 
 	srv := server.New(svc)
+	srv.SetRevision(*queueRevision)
 	srv.SetMetricsHandler(m.Handler())
 	if postgresDSN != "" {
 		// Every queue replica owns a dedicated LISTEN connection. Migrations 016

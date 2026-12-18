@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/queue/internal/service"
@@ -37,11 +38,25 @@ const maxSubmitBytes = 10 << 20 // 10 MiB: large semantic plans + asset refs; un
 type Server struct {
 	svc            *service.Service
 	metricsHandler http.Handler
+	// revision names the queue build; it is the master_revision of the
+	// versioned capability inventory (VeloxEditiingg #47, step 2). Empty by
+	// default: the document omits what the process does not know.
+	revision string
 }
 
 // New creates a server backed by the given job service.
 func New(s *service.Service) *Server {
 	return &Server{svc: s}
+}
+
+// SetRevision records the queue build revision surfaced as the inventory's
+// master_revision. Wired from the queued -queue-revision flag so the document
+// a producer parses names the binary that emitted it.
+func (s *Server) SetRevision(revision string) {
+	if s == nil {
+		return
+	}
+	s.revision = strings.TrimSpace(revision)
 }
 
 // SetMetricsHandler attaches an optional Prometheus exposition handler served
