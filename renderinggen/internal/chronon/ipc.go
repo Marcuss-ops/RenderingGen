@@ -45,6 +45,7 @@ const (
 	ipcCommandGetJobStatus            = 8
 	ipcCommandRenderBatch             = 9
 	ipcCommandCacheStats              = 10
+	ipcCommandCapabilities            = 11
 	ipcMaxBatchJobs                   = 64
 	ipcStatusOk                       = 0
 	ipcStatusError                    = 1
@@ -78,6 +79,7 @@ var ipcCommandNames = map[uint32]string{
 	ipcCommandGetJobStatus:     "GetJobStatus",
 	ipcCommandRenderBatch:      "RenderBatch",
 	ipcCommandCacheStats:       "CacheStats",
+	ipcCommandCapabilities:     "Capabilities",
 }
 
 // ipcStatusNames is the reply-status enum by value.

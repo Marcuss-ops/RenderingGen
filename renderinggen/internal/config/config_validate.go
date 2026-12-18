@@ -85,7 +85,7 @@ func (c *Config) validateChrononTransport() error {
 	default:
 		return fmt.Errorf("chronon.encoder_backend must be empty, %q or %q, got %q", "native", "pipe", c.Chronon.EncoderBackend)
 	}
-	if err := c.validateSocketPaths(); err != nil {
+	if err := c.validateLaneTopology(); err != nil {
 		return err
 	}
 	if c.Chronon.Mode == "ipc" && c.Chronon.SocketPath == "" && len(c.Chronon.SocketPaths) == 0 {
@@ -105,10 +105,18 @@ func (c *Config) validateChrononTransport() error {
 	return nil
 }
 
-// validateSocketPaths rejects blank or repeated daemon sockets. The ipc
-// transport spreads lanes across this list, so a doubtful entry would silently
-// halve throughput instead of failing at load.
-func (c *Config) validateSocketPaths() error {
+// validateLaneTopology rejects blank or repeated daemon sockets and invalid
+// lane policy/interval values. The ipc transport spreads lanes across the
+// socket list, so a doubtful entry would silently halve throughput instead of
+// failing at load; the lane policy decides whether an unattested daemon stops
+// startup (fail_closed) or reduces the advertised capacity (healthy_only).
+func (c *Config) validateLaneTopology() error {
+	if _, err := chronon.ParseDaemonLanePolicy(c.Chronon.LanePolicy); err != nil {
+		return err
+	}
+	if c.Chronon.LaneProbeInterval < 0 {
+		return fmt.Errorf("chronon.lane_probe_interval must not be negative, got %v", c.Chronon.LaneProbeInterval)
+	}
 	seenSockets := make(map[string]struct{}, len(c.Chronon.SocketPaths))
 	for _, socket := range c.Chronon.SocketPaths {
 		trimmed := strings.TrimSpace(socket)

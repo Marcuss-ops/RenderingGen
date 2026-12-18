@@ -288,6 +288,7 @@ func TestIPCWireContractValuesArePinnedToV1(t *testing.T) {
 		8:  "GetJobStatus",
 		9:  "RenderBatch",
 		10: "CacheStats",
+		11: "Capabilities",
 	}
 	assertStatusTable(t, "command", wantCommands, ipcCommandNames)
 	wantStatuses := map[uint32]string{

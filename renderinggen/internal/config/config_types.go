@@ -227,6 +227,17 @@ type ChrononConfig struct {
 	// config_env.go), so existing deployments keep their override while the
 	// worker keeps ONE authority for the value.
 	StallTimeout time.Duration `yaml:"stall_timeout"`
+	// LanePolicy is the declared behaviour when a configured daemon socket
+	// cannot serve: "fail_closed" (default) refuses to register a worker whose
+	// lanes are not ALL attested healthy and compatible; "healthy_only"
+	// publishes ONLY the healthy lanes with the reduced slot and capability set
+	// they prove. A worker never advertises slots a daemon cannot serve.
+	LanePolicy string `yaml:"lane_policy"`
+	// LaneProbeInterval is the cadence of the periodic daemon lane
+	// re-attestation (default chronon.DefaultLaneProbeInterval). Each probe is
+	// bounded by the probe timeout, so a hung daemon is withdrawn, not waited
+	// on.
+	LaneProbeInterval time.Duration `yaml:"lane_probe_interval"`
 }
 
 type GPUConfig struct {

@@ -52,7 +52,7 @@ func main() {
 
 	cfg := loadWorkerConfig(ctx, *configPath)
 	gpuInfo := detectGPU(cfg)
-	renderers := buildRenderers(cfg)
+	renderers := buildRenderers(ctx, cfg)
 	pipeline := buildWorkerPipeline(ctx, cfg, renderers)
 	registration := startWorkerSurface(ctx, cfg, gpuInfo, renderers, pipeline)
 

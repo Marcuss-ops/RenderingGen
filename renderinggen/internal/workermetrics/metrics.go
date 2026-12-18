@@ -49,7 +49,13 @@ type Metrics struct {
 	gpuGapSecond   prometheus.Histogram
 	laneWaitSecond prometheus.Histogram
 	laneStateSec   *prometheus.CounterVec
-	registry       *prometheus.Registry
+	// Daemon lane attestation (ticket RenderingGen #2): configured sockets,
+	// sockets that answered the capability handshake healthy, and the GPU
+	// lanes those healthy daemons prove (the number actually admitted).
+	laneHealthy       prometheus.Gauge
+	laneConfigured    prometheus.Gauge
+	gpuLanesEffective prometheus.Gauge
+	registry          *prometheus.Registry
 }
 
 // PhaseBuckets covers a phase from ~50 ms to ~2 min. Render phases on the
@@ -113,8 +119,27 @@ func New() *Metrics {
 			Name:      "lane_state_seconds_total",
 			Help:      "Wall time each GPU lane spent idle (no prepared job), ready (a prepared job was waiting) or rendering. The three states sum to the lane span.",
 		}, []string{"state"}),
+		laneHealthy: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: Namespace,
+			Subsystem: "worker",
+			Name:      "daemon_lanes_healthy",
+			Help:      "Daemon sockets whose last IPC capability attestation was healthy (Release build, matching build SHA, protocol and requirements satisfied).",
+		}),
+		laneConfigured: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: Namespace,
+			Subsystem: "worker",
+			Name:      "daemon_lanes_configured",
+			Help:      "Daemon sockets configured for this worker (chronon.socket_paths).",
+		}),
+		gpuLanesEffective: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: Namespace,
+			Subsystem: "worker",
+			Name:      "gpu_lanes_effective",
+			Help:      "GPU lanes this worker admitted at startup, proven by the healthy daemon attestation (configured lanes reduced when lanes were unavailable).",
+		}),
 	}
-	reg.MustRegister(m.outcomesTotal, m.phaseSecond, m.gpuGapSecond, m.laneWaitSecond, m.laneStateSec)
+	reg.MustRegister(m.outcomesTotal, m.phaseSecond, m.gpuGapSecond, m.laneWaitSecond, m.laneStateSec,
+		m.laneHealthy, m.laneConfigured, m.gpuLanesEffective)
 	reg.MustRegister(collectors.NewGoCollector())
 	return m
 }
@@ -203,6 +228,18 @@ func (m *Metrics) ObserveLaneState(state string, d time.Duration) {
 }
 
 // LaneWaitHook adapts ObserveLaneWait to processor.Options.LaneWaitHook.
+// SetLaneCapacity publishes the daemon lane attestation: configured sockets,
+// healthy sockets and the GPU lanes the healthy daemons prove. A worker with
+// 2 healthy daemons out of 3 therefore reports gpu_lanes_effective=2, never 3.
+func (m *Metrics) SetLaneCapacity(healthy, configured, effective int) {
+	if m == nil || m.laneHealthy == nil {
+		return
+	}
+	m.laneHealthy.Set(float64(healthy))
+	m.laneConfigured.Set(float64(configured))
+	m.gpuLanesEffective.Set(float64(effective))
+}
+
 func (m *Metrics) LaneWaitHook() func(wait time.Duration) {
 	return func(wait time.Duration) { m.ObserveLaneWait(wait) }
 }

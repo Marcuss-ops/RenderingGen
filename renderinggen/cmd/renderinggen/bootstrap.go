@@ -114,11 +114,15 @@ type rendererSet struct {
 	chrononVersion string
 	gpuLanes       int
 	sockets        []string
+	// laneMonitor is the per-daemon lane attestation (ipc transport only): it
+	// owns the health-aware routing state, the /health lane view and the
+	// periodic re-probe.
+	laneMonitor *daemonLaneSetup
 }
 
 // buildRenderers selects the renderer backend: CLI subprocess (default) or the
 // persistent Chronon3d daemon over IPC.
-func buildRenderers(cfg *config.Config) rendererSet {
+func buildRenderers(ctx context.Context, cfg *config.Config) rendererSet {
 	set := rendererSet{
 		chrononVersion: "unknown",
 		gpuLanes:       cfg.Worker.GPULanes,
@@ -138,23 +142,31 @@ func buildRenderers(cfg *config.Config) rendererSet {
 		set.chrononVersion = v
 	}
 
+	// The deployed binary's own declaration: its Release verdict is required in
+	// every transport, and in ipc mode its build SHA is the reference the
+	// RUNNING daemons are attested against (never the capability proof — that
+	// comes from each daemon's CAPABILITIES reply).
+	declared, err := probe.Capabilities(ctx)
+	if err != nil {
+		log.Fatalf("chronon renderer capabilities: %v", err)
+	}
+	if err := declared.RequireReleaseBuild(); err != nil {
+		log.Fatalf("chronon: %v", err)
+	}
+
 	if cfg.Chronon.Mode == "ipc" {
-		// Renders spread round-robin over every configured daemon socket
+		// Renders spread over every configured daemon socket
 		// (chronon.socket_paths; a single socket_path keeps the historical
-		// one-daemon shape), so gpu_lanes > 1 across N sockets is N daemons
-		// rendering concurrently instead of one daemon queueing every lane.
+		// one-daemon shape). Before any capability or slot is advertised, each
+		// daemon is attested over the IPC CAPABILITIES handshake: only the
+		// healthy, Release, same-build lanes contribute capacity, and the
+		// spread withdraws a lane the attestation says cannot serve.
 		// Assembly and asset warm-up are serialized parent-side operations and
-		// stay on the first socket — spreading them would buy nothing and would
-		// make the parent's ordering depend on which daemon answered.
-		spread, spreadErr := chronon.SpreadAcrossSocketsWithStallTimeout(set.sockets, cfg.Worker.GPULanes, cfg.Chronon.StallTimeout)
-		if spreadErr != nil {
-			log.Fatalf("chronon: %v", spreadErr)
+		// stay on the FIRST HEALTHY socket — spreading them would buy nothing,
+		// and a socket the attestation says is down cannot serve them at all.
+		if err := setupIPCRenderers(ctx, cfg, declared, &set); err != nil {
+			log.Fatalf("chronon lanes: %v", err)
 		}
-		ipc := chronon.NewIPCClient(set.sockets[0])
-		ipc.SetStallTimeout(cfg.Chronon.StallTimeout)
-		set.renderer = spread
-		set.assembler = ipc
-		set.prefetcher = ipc
 	} else {
 		// The Client carries the semantic knobs its Verify() handshake
 		// validates against: a worker configured for the native GPU hot path
@@ -193,31 +205,12 @@ func buildRenderers(cfg *config.Config) rendererSet {
 	} else {
 		set.snapshot = chronon.LimitConcurrency(snapshotCLI, 1)
 	}
-	// Publish effect support from the same Chronon doctor catalog used by the
-	// renderer. The queue's live capability endpoint is consumed by producers
-	// during preflight; an empty inventory stays fail-closed.
-	declared, err := probe.Capabilities(context.Background())
-	if err != nil {
-		log.Fatalf("chronon renderer capabilities: %v", err)
-	}
-	if err := declared.RequireReleaseBuild(); err != nil {
-		log.Fatalf("chronon: %v", err)
-	}
-	set.capabilities = declared.RendererCapabilities()
-	// Advertise the GPU lane itself, not only the certified effect ids. The
-	// queue refuses to hand a gpu_only job to a worker whose inventory cannot
-	// prove a GPU, and a host with Vulkan but no certified effect would
-	// otherwise advertise an empty inventory even though it can execute the
-	// lane. The capability comes from the same doctor verdict as the effects.
-	//
-	// Two proofs are required: the host must have a GPU lane (doctor verdict)
-	// AND this worker must actually be configured to serve it. A worker started
-	// on the software profile is a CPU lane by operator choice; advertising
-	// gpu would let the queue hand it gpu_only work it would then execute
-	// without a GPU, which is exactly the silent downgrade the policy forbids.
-	if declared.ProvidesGPULane() && !strings.EqualFold(cfg.Chronon.Backend, "software") {
-		set.capabilities = append(set.capabilities, queue.CapabilityGPU)
-	}
+	// Publish effect support from the canonical Chronon declaration. The queue's
+	// live capability endpoint is consumed by producers during preflight; an
+	// empty inventory stays fail-closed. In ipc mode the inventory is the
+	// INTERSECTION of what the healthy daemons declared (setupDaemonLanes), not
+	// the CLI snapshot: a snapshot cannot prove what the serving process is.
+	publishChrononCapabilities(cfg, declared, &set)
 
 	// CPU/I/O stages execute concurrently, and all GPU-backed render surfaces
 	// share this process-wide lane: snapshots run during PrepareJob while normal
@@ -441,6 +434,7 @@ func startWorkerSurface(ctx context.Context, cfg *config.Config, gpuInfo gpu.Inf
 		Backend:       cfg.Chronon.Backend,
 		Status:        "ready",
 		Build:         &identity,
+		GPULanes:      renderers.gpuLanes,
 	}
 	healthServer := health.NewServer(cfg.Health.Addr, healthInfo)
 	// Live render progress: the tracker receives every frame milestone the
@@ -450,6 +444,12 @@ func startWorkerSurface(ctx context.Context, cfg *config.Config, gpuInfo gpu.Inf
 	// workerMetrics were built before the processor and handed to it through
 	// Options, so this step only wires the health surface to them.
 	healthServer.SetProgressFunc(pipeline.progress.Current)
+	// Per-socket daemon attestation on /health (ipc transport only) and the
+	// periodic re-probe that keeps it — and the routing health — current.
+	if renderers.laneMonitor != nil {
+		healthServer.SetLaneReportFunc(renderers.laneMonitor.liveLanes)
+		renderers.laneMonitor.startMonitor(ctx, pipeline.metrics)
+	}
 	// Fail-open degradations (workspace cleanup failures today) must be visible
 	// on the worker's own surface, not only in the log stream.
 	healthServer.SetDegradationFunc(pipeline.proc.Degradations)
@@ -564,4 +564,48 @@ func runWorkerPools(ctx context.Context, cfg *config.Config, renderers rendererS
 	}
 	cancelDrain()
 	log.Println("shutting down")
+}
+
+// setupIPCRenderers wires the ipc transport: the per-daemon lane attestation
+// decides which sockets serve work, how many GPU lanes are admitted, and which
+// capabilities may be advertised. The assembler and prefetcher anchor on the
+// first HEALTHY socket: a socket the attestation says is down cannot serve the
+// parent's serialized assembly/prefetch, and the contract allows no failover
+// beyond choosing a serving lane.
+func setupIPCRenderers(ctx context.Context, cfg *config.Config, declared *chronon.Capabilities, set *rendererSet) error {
+	setup, err := setupDaemonLanes(ctx, cfg, declared)
+	if err != nil {
+		return err
+	}
+	anchor := chronon.NewIPCClient(setup.anchorSocket)
+	anchor.SetStallTimeout(cfg.Chronon.StallTimeout)
+	set.renderer = setup.renderer
+	set.assembler = anchor
+	set.prefetcher = anchor
+	set.laneMonitor = setup
+	set.gpuLanes = setup.gpuLanes
+	set.capabilities = setup.capabilities
+	return nil
+}
+
+// publishChrononCapabilities advertises the effect inventory and the GPU lane
+// from the declaration that actually proves them: in ipc mode the intersection
+// of the healthy daemons' declarations (setupDaemonLanes), in cli mode the CLI
+// snapshot. A host/daemon with Vulkan but no certified effect would otherwise
+// advertise an empty inventory even though it can execute the lane.
+//
+// Two proofs are required for the gpu lane: the declaration must provide it AND
+// this worker must be configured to serve it (a worker started on the software
+// profile is a CPU lane by operator choice).
+func publishChrononCapabilities(cfg *config.Config, declared *chronon.Capabilities, set *rendererSet) {
+	if cfg.Chronon.Mode != "ipc" {
+		set.capabilities = declared.RendererCapabilities()
+	}
+	providesGPULane := declared.ProvidesGPULane()
+	if set.laneMonitor != nil {
+		providesGPULane = set.laneMonitor.providesGPULane
+	}
+	if providesGPULane && !strings.EqualFold(cfg.Chronon.Backend, "software") {
+		set.capabilities = append(set.capabilities, queue.CapabilityGPU)
+	}
 }

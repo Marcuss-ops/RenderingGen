@@ -77,6 +77,16 @@ chronon:
   # Abort a render that produced no output at all for this long. The legacy
   # CHRONON_STALL_TIMEOUT variable is still honored as an alias of this setting.
   stall_timeout: 3m
+  # Per-daemon lane attestation (IPC CAPABILITIES handshake): each socket must
+  # declare itself healthy, Release, on the same build SHA as the deployed
+  # binary and satisfying this worker's requirements before its slots and
+  # capabilities are advertised. fail_closed (default) refuses to start when a
+  # configured lane is unavailable; healthy_only serves only the attested lanes
+  # with the reduced slot count they prove. The attestation is re-probed every
+  # lane_probe_interval (default 15s): a dead lane is withdrawn from routing, a
+  # recovered lane re-admitted under the startup-proven slot cap.
+  lane_policy: fail_closed
+  lane_probe_interval: 15s
 
 # External certification tools (probe, closed-GOP scan, decode/visibility
 # check). Point these at a pinned build instead of relying on PATH.

@@ -35,6 +35,18 @@ type Info struct {
 	// while leaking its tmpfs scratch space. Omitted when there is nothing to
 	// report, so a healthy worker's payload is unchanged.
 	Degradations map[string]int64 `json:"degradations,omitempty"`
+	// GPULanes is the number of GPU lanes this worker admitted at startup: the
+	// configured count, reduced to what the healthy daemon attestation proves.
+	// Never the configured count when fewer daemons answered.
+	GPULanes int `json:"gpu_lanes,omitempty"`
+	// Lanes is the last per-socket daemon attestation (build SHA, build type,
+	// protocol version, pid, active jobs, static capabilities, health and
+	// reason). Static declaration and temporary availability are separate
+	// fields. Omitted for transports without daemon sockets (cli mode).
+	Lanes []chronon.DaemonLaneStatus `json:"lanes,omitempty"`
+	// LanesHealthy is how many configured daemon sockets were healthy at the
+	// last attestation.
+	LanesHealthy int `json:"lanes_healthy,omitempty"`
 }
 
 // DegradationFunc reports the current fail-open degradation counters. Called
@@ -44,6 +56,10 @@ type DegradationFunc func() map[string]int64
 // ProgressFunc returns the current render progress snapshot, or nil when no
 // render is in flight. Called per request so /progress is always live.
 type ProgressFunc func() *chronon.Progress
+
+// LaneReportFunc returns the last per-socket daemon attestation and the healthy
+// lane count. Called per request so /health reflects the most recent probe.
+type LaneReportFunc func() ([]chronon.DaemonLaneStatus, int)
 
 // Server serves the /health endpoint until ctx is cancelled.
 type Server struct {
@@ -57,6 +73,9 @@ type Server struct {
 	queueStatus func() string
 	// degradations, when set, is attached to every /health response.
 	degradations DegradationFunc
+	// laneReport, when set, supplies the live per-socket daemon attestation
+	// (ticket RenderingGen #2) attached to every /health response.
+	laneReport LaneReportFunc
 	// metricsHandler, when set, serves GET /metrics (Prometheus exposition) on
 	// the same admin port as /health. Without it the worker was the one process
 	// in the chain with no scrapeable surface: an operator could see the queue's
@@ -85,6 +104,12 @@ func (s *Server) SetQueueStatus(fn func() string) { s.queueStatus = fn }
 // its non-empty result is attached to every /health response.
 func (s *Server) SetDegradationFunc(fn DegradationFunc) { s.degradations = fn }
 
+// SetLaneReportFunc installs the daemon lane attestation source. When set, the
+// per-socket lanes and healthy count are attached to every /health response,
+// so an operator can see WHICH daemon socket is down, its build SHA and why,
+// instead of a single boolean.
+func (s *Server) SetLaneReportFunc(fn LaneReportFunc) { s.laneReport = fn }
+
 // SetMetricsHandler installs the Prometheus exposition handler served at
 // GET /metrics. A nil handler leaves the route unregistered (404), which is
 // the honest answer for a worker whose metrics were not wired.
@@ -104,6 +129,11 @@ func (s *Server) handle(w http.ResponseWriter, _ *http.Request) {
 	}
 	if s.degradations != nil {
 		info.Degradations = s.degradations()
+	}
+	if s.laneReport != nil {
+		lanes, healthy := s.laneReport()
+		info.Lanes = lanes
+		info.LanesHealthy = healthy
 	}
 	// Encode into a buffer BEFORE touching the status line: writing the
 	// header first and then failing Encode would emit a 200 with a truncated
