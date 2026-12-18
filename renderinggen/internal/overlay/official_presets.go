@@ -83,6 +83,26 @@ var runtimeFontsByFamily = map[string]string{
 	"playfair_display":        "assets/fonts/PlayfairDisplay.ttf",
 	"oswald":                  "assets/fonts/Oswald.ttf",
 	"abril_fatface":           "assets/fonts/AbrilFatface-Regular.ttf",
+	// Faces registered by PipelineGen's single font registry (fontface):
+	// every burnable subtitle face must have a bundle path here so the
+	// worker's font staging and Chronon's glyph loading can never drift.
+	"montserrat":              "assets/fonts/Montserrat-Bold.ttf",
+	"manrope":                 "assets/fonts/Manrope.ttf",
+	"dm_sans":                 "assets/fonts/DM-Sans.ttf",
+	"instrument_sans":         "assets/fonts/Instrument-Sans.ttf",
+	"plus_jakarta_sans":       "assets/fonts/Plus-Jakarta-Sans.ttf",
+	"sora":                    "assets/fonts/Sora.ttf",
+	"space_grotesk":           "assets/fonts/Space-Grotesk.ttf",
+	"outfit":                  "assets/fonts/Outfit.ttf",
+	"urbanist":                "assets/fonts/Urbanist.ttf",
+	"google_sans":             "assets/fonts/Google-Sans.ttf",
+	"changa_one":              "assets/fonts/Changa-One.ttf",
+	"dm_serif_display":        "assets/fonts/DM-Serif-Display.ttf",
+	"dm_serif_display_italic": "assets/fonts/DM-Serif-Display-Italic.ttf",
+	"impact":                  "assets/fonts/Impact.ttf",
+	"anton":                   "assets/fonts/Anton-Regular.ttf",
+	"bebas_neue":              "assets/fonts/BebasNeue-Regular.ttf",
+	"roboto_bold":             "assets/fonts/Roboto-Bold.ttf",
 }
 
 // runtimeFontPath resolves a closed runtime font-family ID to its workspace

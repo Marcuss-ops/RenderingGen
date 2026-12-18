@@ -445,6 +445,13 @@ func (p *Processor) prepareSubtitles(st *prepareState) error {
 	if err != nil {
 		return err
 	}
+	// CR-06 pre-NVENC frame gate: the lowered plan must respect the rendered
+	// frame contract (<=2 real lines, safe-area box, no overlap, one active
+	// cue, real glyph coverage). Fail closed here, before any GPU encode.
+	gateReport, err := overlay.ValidateSubtitleBurn(st.plan, burnBox, burnBox.FontFile)
+	if err != nil {
+		return fmt.Errorf("processor: subtitle frame gate: %w", err)
+	}
 	// Burn-in appends concrete Chronon text layers to the plan, so the
 	// sidecar must be rebuilt from the final plan: its overlay bindings have
 	// to stay 1:1 with plan.Layers, which the Chronon boundary validates
@@ -457,7 +464,8 @@ func (p *Processor) prepareSubtitles(st *prepareState) error {
 	// in the plan after lowering (0 is possible when every cue was skipped
 	// as empty or degenerate).
 	st.metrics[metricnames.SubtitleLayers] = float64(subtitleCount)
-	workerlog.ByJobID(job.ID).Infof("lowered %d ASS cues into Chronon GPU text layers", subtitleCount)
+	workerlog.ByJobID(job.ID).Infof("lowered %d ASS cues into Chronon GPU text layers (gate: cues=%d max_lines=%d max_width=%.1f/%.0fpx)",
+		subtitleCount, gateReport.CueCount, gateReport.MaxLines, gateReport.MaxLineW, gateReport.BoxW)
 	return nil
 }
 
