@@ -71,6 +71,7 @@ type Report struct {
 	PeakDeviceMiB   int               `json:"peak_device_mib"`
 	PeakDaemonMiB   int               `json:"peak_daemon_mib"`
 	PeakUtilization int               `json:"peak_utilization_pct"`
+	ProcessPeaks    []ProcessPeak     `json:"process_peaks,omitempty"`
 	DeviceDeltaMiB  int               `json:"device_delta_mib"`
 	DaemonDeltaMiB  int               `json:"daemon_delta_mib"`
 	Samples         int               `json:"samples"`
@@ -176,6 +177,7 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 		PeakDeviceMiB:   facts.PeakDeviceMiB,
 		PeakDaemonMiB:   facts.PeakDaemonMiB,
 		PeakUtilization: facts.PeakUtilization,
+		ProcessPeaks:    facts.ProcessPeaks,
 		SourceManifest:  opts.SourceManifest,
 		ProbeManifest:   opts.ProbeManifest,
 		Samples:         collector.count(),

@@ -9,9 +9,10 @@ worker:
   # Keep PipelineGen's RENDERINGGEN_GPU_SLOTS equal to this value — the shipped
   # systemd drop-in is scripts/systemd/pipelinegen.service.d/gpu-slots.conf.
   #
-  # 2026-12-16 (ticket 04): 2 -> 3 after the Release Chronon binary and the
-  # Whisper/embedding idle VRAM release freed ~3.4 GiB of the 16.3 GB A4000.
-  # Rationale mirrored in infra/native/renderinggen-native.yaml.
+  # Configured target is three lanes. This is capacity configuration, not a
+  # throughput or VRAM certification: keep the deployed value at or below the
+  # startup-attested daemon capacity and only raise it after controlled
+  # 2-vs-3-lane measurements on this host.
   gpu_lanes: 3
 
 queue:
@@ -54,13 +55,11 @@ chronon:
   # Warm render shell: render through the persistent Chronon daemon started
   # by worker-entrypoint.sh (caches alive across jobs).
   mode: ipc
-  # One socket per daemon. The shipped deployment runs three daemons
-  # (chronon3d, -b, -c), one job slot each, while the worker keeps
-  # gpu_lanes: 2 for the VRAM reason documented at worker.gpu_lanes above.
-  # LanesPerSocket(2, 3) is 1, so a render goes to a least-loaded free socket
-  # and at most two renders run at once: the third daemon is headroom, not
-  # extra concurrency. Raising gpu_lanes to len(socket_paths) reopens the
-  # VK_ERROR_OUT_OF_DEVICE_MEMORY this topology was reduced to avoid.
+  # One socket per daemon. The listed deployment topology has three daemons
+  # (chronon3d, -b, -c). Effective render concurrency is the startup-attested
+  # lane capacity, bounded by gpu_lanes and socket health. This topology alone
+  # does not certify that three concurrent renders fit in VRAM; use the
+  # controlled lane benchmark before changing deployed concurrency.
   # Keeping the list here makes the certified topology reproducible from the
   # repository instead of only from /etc (TICKET-FINAL-JOB-SPEEDUP-LEVERS L3).
   socket_paths:
@@ -141,12 +140,12 @@ pipeline:
   # Leave a finished job's workspace on disk for inspection. Off by default —
   # the jobs root is often tmpfs (RAM), so this is a deliberate debugging aid.
   keep_workspace: false
-  # NVENC recertification allowlist: additional avcC (SPS/PPS) SHA-256 hashes
-  # accepted by canonical profiles without the x264 re-encode. Empty keeps the
-  # canonical x264-only gate; add a hash only after the downstream packet-copy
-  # assembly contract has recertified the same parameter sets.
-  native_avcc_sha256:
-    - "fee62853c6f6e500c24bf2b83b4c0f7b4a9a143fc7b747da0f2410d7e4bddd4d"
+  # NVENC recertification allowlist: avcC (SPS/PPS) SHA-256 hashes accepted by
+  # canonical profiles without the x264 re-encode. Empty keeps the canonical
+  # x264-only gate. Any populated value must be explicitly coordinated with
+  # the deployment config, producer target, and downstream packet-copy
+  # assembly contract; keep source and deployed config aligned.
+  native_avcc_sha256: []
 
 gpu:
   device: 0

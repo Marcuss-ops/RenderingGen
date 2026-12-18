@@ -2,12 +2,33 @@ package vramprobe
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+func mergeProcessPeaks(current, sample []ProcessPeak) []ProcessPeak {
+	peaks := make(map[string]ProcessPeak, len(current)+len(sample))
+	for _, peak := range current {
+		peaks[peak.Identity] = peak
+	}
+	for _, observed := range sample {
+		previous, ok := peaks[observed.Identity]
+		if !ok || observed.PeakMiB > previous.PeakMiB {
+			peaks[observed.Identity] = observed
+		}
+	}
+	out := make([]ProcessPeak, 0, len(peaks))
+	for _, peak := range peaks {
+		out = append(out, peak)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Identity < out[j].Identity })
+	return out
+}
 
 // pool_sampler.go owns the phase sampler: the goroutine that samples VRAM on
 // its own clock, the phase switch the run drives, and the sample file it
@@ -65,12 +86,14 @@ func (s *poolSampler) loop() {
 			if err != nil {
 				continue
 			}
+			processes := gpuProcessMemory(s.ctx)
 			entry := poolSample{
 				phase:       s.currentPhase(),
 				at:          time.Since(s.started),
 				device:      device,
-				daemon:      daemonMiB(s.ctx),
+				daemon:      daemonMiBFromProcessPeaks(processes),
 				utilization: utilization,
+				processes:   processes,
 			}
 			s.samplesMu.Lock()
 			s.samples = append(s.samples, entry)
@@ -98,13 +121,24 @@ func (s *poolSampler) snapshot() poolSample {
 	device, utilization, err := deviceSample(s.ctx)
 	entry := poolSample{phase: s.currentPhase(), at: time.Since(s.started), device: device, utilization: utilization}
 	if err == nil {
-		entry.daemon = daemonMiB(s.ctx)
+		entry.processes = gpuProcessMemory(s.ctx)
+		entry.daemon = daemonMiBFromProcessPeaks(entry.processes)
 	}
 	s.samplesMu.Lock()
 	s.samples = append(s.samples, entry)
 	s.samplesMu.Unlock()
 	s.counter.Add(1)
 	return entry
+}
+
+func daemonMiBFromProcessPeaks(processes []ProcessPeak) int {
+	total := 0
+	for _, process := range processes {
+		if process.Kind == "chronon" {
+			total += process.PeakMiB
+		}
+	}
+	return total
 }
 
 func (s *poolSampler) stop() {
@@ -153,6 +187,7 @@ func (s *poolSampler) phaseFacts() map[string]PoolPhaseFacts {
 		}
 		current.DeviceDeltaMiB = current.PeakDeviceMiB - current.IdleDeviceMiB
 		current.DaemonDeltaMiB = current.PeakDaemonMiB - current.IdleDaemonMiB
+		current.ProcessPeaks = mergeProcessPeaks(current.ProcessPeaks, entry.processes)
 		facts[key] = current
 	}
 	return facts
@@ -162,9 +197,10 @@ func (s *poolSampler) phaseFacts() map[string]PoolPhaseFacts {
 // instead of trusting the summary.
 func (s *poolSampler) writeSamples(path string) error {
 	var builder strings.Builder
-	builder.WriteString("# phase elapsed_s device_used_mib chronon3d_cli_used_mib gpu_util_pct\n")
+	builder.WriteString("# phase elapsed_s device_used_mib chronon3d_cli_used_mib gpu_util_pct process_peaks_json\n")
 	for _, entry := range s.all() {
-		fmt.Fprintf(&builder, "%s %.2f %d %d %d\n", entry.phase, entry.at.Seconds(), entry.device, entry.daemon, entry.utilization)
+		encoded, _ := json.Marshal(entry.processes)
+		fmt.Fprintf(&builder, "%s %.2f %d %d %d %s\n", entry.phase, entry.at.Seconds(), entry.device, entry.daemon, entry.utilization, encoded)
 	}
 	return writeFile(path, []byte(builder.String()))
 }

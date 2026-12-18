@@ -20,7 +20,10 @@ func TestPhaseFactsDeltaIsMeasuredAgainstEachPhasesFirstSample(t *testing.T) {
 		{phase: phaseWarmPools, device: 1400, daemon: 300},
 		{phase: phaseWarmPools, device: 1500, daemon: 350},
 		{phase: phaseRendering, device: 1400, daemon: 300},
-		{phase: phaseRendering, device: 2400, daemon: 900, utilization: 97},
+		{phase: phaseRendering, device: 2400, daemon: 900, utilization: 97,
+			processes: []ProcessPeak{{Identity: "ollama/pid-7", Kind: "ollama", PID: 7, PeakMiB: 500}}},
+		{phase: phaseRendering, device: 2300, daemon: 850,
+			processes: []ProcessPeak{{Identity: "ollama/pid-7", Kind: "ollama", PID: 7, PeakMiB: 620}, {Identity: "whisper/pid-8", Kind: "whisper", PID: 8, PeakMiB: 168}}},
 	}
 	facts := sampler.phaseFacts()
 
@@ -38,6 +41,9 @@ func TestPhaseFactsDeltaIsMeasuredAgainstEachPhasesFirstSample(t *testing.T) {
 	}
 	if render.DaemonDeltaMiB != 600 || render.PeakUtilization != 97 {
 		t.Fatalf("rendering daemon facts = %+v, want peak daemon delta 600 and utilization 97", render)
+	}
+	if len(render.ProcessPeaks) != 2 || render.ProcessPeaks[0].Identity != "ollama/pid-7" || render.ProcessPeaks[0].PeakMiB != 620 || render.ProcessPeaks[1].PeakMiB != 168 {
+		t.Fatalf("rendering process peaks = %+v, want Ollama 620 MiB and Whisper 168 MiB", render.ProcessPeaks)
 	}
 }
 
@@ -68,7 +74,8 @@ func TestWriteSamplesKeepsEveryColumn(t *testing.T) {
 	sampler := &poolSampler{}
 	sampler.samples = []poolSample{
 		{phase: phaseIdle, at: 1500 * time.Millisecond, device: 1000, daemon: 100},
-		{phase: phaseRendering, at: 2 * time.Second, device: 2400, daemon: 900, utilization: 97},
+		{phase: phaseRendering, at: 2 * time.Second, device: 2400, daemon: 900, utilization: 97,
+			processes: []ProcessPeak{{Identity: "ollama/pid-7", Kind: "ollama", PID: 7, PeakMiB: 620}}},
 	}
 	path := filepath.Join(t.TempDir(), "samples.tsv")
 	if err := sampler.writeSamples(path); err != nil {
@@ -85,10 +92,10 @@ func TestWriteSamplesKeepsEveryColumn(t *testing.T) {
 	if !strings.HasPrefix(lines[0], "# phase elapsed_s device_used_mib") {
 		t.Fatalf("header = %q", lines[0])
 	}
-	if lines[1] != "idle 1.50 1000 100 0" {
+	if lines[1] != "idle 1.50 1000 100 0 null" {
 		t.Fatalf("idle row = %q", lines[1])
 	}
-	if lines[2] != "rendering 2.00 2400 900 97" {
+	if lines[2] != `rendering 2.00 2400 900 97 [{"identity":"ollama/pid-7","kind":"ollama","pid":7,"peak_mib":620}]` {
 		t.Fatalf("rendering row = %q", lines[2])
 	}
 }

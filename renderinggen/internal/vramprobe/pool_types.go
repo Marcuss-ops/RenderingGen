@@ -166,14 +166,25 @@ type PoolRuntime struct {
 
 // PoolPhaseFacts is the memory picture inside one labelled window.
 type PoolPhaseFacts struct {
-	Samples         int `json:"samples"`
-	IdleDeviceMiB   int `json:"idle_device_mib"`
-	PeakDeviceMiB   int `json:"peak_device_mib"`
-	DeviceDeltaMiB  int `json:"device_delta_mib"`
-	PeakDaemonMiB   int `json:"peak_daemon_mib"`
-	IdleDaemonMiB   int `json:"idle_daemon_mib"`
-	DaemonDeltaMiB  int `json:"daemon_delta_mib"`
-	PeakUtilization int `json:"peak_utilization_pct"`
+	Samples         int           `json:"samples"`
+	IdleDeviceMiB   int           `json:"idle_device_mib"`
+	PeakDeviceMiB   int           `json:"peak_device_mib"`
+	DeviceDeltaMiB  int           `json:"device_delta_mib"`
+	PeakDaemonMiB   int           `json:"peak_daemon_mib"`
+	IdleDaemonMiB   int           `json:"idle_daemon_mib"`
+	DaemonDeltaMiB  int           `json:"daemon_delta_mib"`
+	PeakUtilization int           `json:"peak_utilization_pct"`
+	ProcessPeaks    []ProcessPeak `json:"process_peaks,omitempty"`
+}
+
+// ProcessPeak is the greatest VRAM sample attributed to one GPU process in a
+// phase. The identity deliberately contains only a classified name and PID;
+// command-line arguments may contain credentials and are never persisted.
+type ProcessPeak struct {
+	Identity string `json:"identity"`
+	Kind     string `json:"kind"`
+	PID      int    `json:"pid"`
+	PeakMiB  int    `json:"peak_mib"`
 }
 
 // PoolJobFacts is one rendered artifact.
@@ -197,4 +208,5 @@ type poolSample struct {
 	device      int
 	daemon      int
 	utilization int
+	processes   []ProcessPeak
 }
