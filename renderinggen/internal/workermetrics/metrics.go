@@ -19,6 +19,7 @@ package workermetrics
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,7 +56,15 @@ type Metrics struct {
 	laneHealthy       prometheus.Gauge
 	laneConfigured    prometheus.Gauge
 	gpuLanesEffective prometheus.Gauge
-	registry          *prometheus.Registry
+	// VS-12: per-lane GPU resource gauges. lane_index is bounded by
+	// gpu_lanes (1..6 here); no clip/job id is ever used as a label.
+	gpuLaneVRAM      *prometheus.GaugeVec
+	gpuLaneSM        *prometheus.GaugeVec
+	gpuLaneEncoder   *prometheus.GaugeVec
+	gpuLaneDecoder   *prometheus.GaugeVec
+	gpuLanePower     *prometheus.GaugeVec
+	gpuLaneRenderSec *prometheus.HistogramVec
+	registry         *prometheus.Registry
 }
 
 // PhaseBuckets covers a phase from ~50 ms to ~2 min. Render phases on the
@@ -137,9 +146,34 @@ func New() *Metrics {
 			Name:      "gpu_lanes_effective",
 			Help:      "GPU lanes this worker admitted at startup, proven by the healthy daemon attestation (configured lanes reduced when lanes were unavailable).",
 		}),
+		gpuLaneVRAM: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: Namespace, Subsystem: "worker", Name: "gpu_lane_memory_bytes",
+			Help: "Peak VRAM observed for one GPU render lane (VS-12).",
+		}, []string{"lane_index"}),
+		gpuLaneSM: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: Namespace, Subsystem: "worker", Name: "gpu_lane_sm_ratio",
+			Help: "p95 SM utilisation for one GPU render lane (VS-12).",
+		}, []string{"lane_index"}),
+		gpuLaneEncoder: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: Namespace, Subsystem: "worker", Name: "gpu_lane_encoder_ratio",
+			Help: "p95 encoder utilisation for one GPU render lane (VS-12).",
+		}, []string{"lane_index"}),
+		gpuLaneDecoder: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: Namespace, Subsystem: "worker", Name: "gpu_lane_decoder_ratio",
+			Help: "p95 decoder utilisation for one GPU render lane (VS-12).",
+		}, []string{"lane_index"}),
+		gpuLanePower: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: Namespace, Subsystem: "worker", Name: "gpu_lane_power_watts",
+			Help: "Median GPU power during one lane's render (VS-12).",
+		}, []string{"lane_index"}),
+		gpuLaneRenderSec: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Namespace: Namespace, Subsystem: "worker", Name: "gpu_lane_render_seconds",
+			Help: "Wall time of a render attributed to one GPU lane (VS-12).", Buckets: PhaseBuckets,
+		}, []string{"lane_index"}),
 	}
 	reg.MustRegister(m.outcomesTotal, m.phaseSecond, m.gpuGapSecond, m.laneWaitSecond, m.laneStateSec,
-		m.laneHealthy, m.laneConfigured, m.gpuLanesEffective)
+		m.laneHealthy, m.laneConfigured, m.gpuLanesEffective,
+		m.gpuLaneVRAM, m.gpuLaneSM, m.gpuLaneEncoder, m.gpuLaneDecoder, m.gpuLanePower, m.gpuLaneRenderSec)
 	reg.MustRegister(collectors.NewGoCollector())
 	return m
 }
@@ -238,6 +272,34 @@ func (m *Metrics) SetLaneCapacity(healthy, configured, effective int) {
 	m.laneHealthy.Set(float64(healthy))
 	m.laneConfigured.Set(float64(configured))
 	m.gpuLanesEffective.Set(float64(effective))
+}
+
+// GPUSample is one VS-12 sample for a single lane. Ratios are 0..1,
+// MemoryBytes is the PEAK observed during the render, PowerWatts the median.
+type GPUSample struct {
+	MemoryBytes int64
+	SMRatio     float64
+	Encoder     float64
+	Decoder     float64
+	PowerWatts  float64
+	RenderTime  time.Duration
+}
+
+// ObserveGPUSample publishes a per-lane resource sample. The caller must use a
+// bounded lane index (0..gpu_lanes-1): no high-cardinality label is accepted.
+func (m *Metrics) ObserveGPUSample(lane int, s GPUSample) {
+	if m == nil || m.gpuLaneVRAM == nil || lane < 0 {
+		return
+	}
+	label := strconv.Itoa(lane)
+	m.gpuLaneVRAM.WithLabelValues(label).Set(float64(s.MemoryBytes))
+	m.gpuLaneSM.WithLabelValues(label).Set(s.SMRatio)
+	m.gpuLaneEncoder.WithLabelValues(label).Set(s.Encoder)
+	m.gpuLaneDecoder.WithLabelValues(label).Set(s.Decoder)
+	m.gpuLanePower.WithLabelValues(label).Set(s.PowerWatts)
+	if s.RenderTime > 0 {
+		m.gpuLaneRenderSec.WithLabelValues(label).Observe(s.RenderTime.Seconds())
+	}
 }
 
 func (m *Metrics) LaneWaitHook() func(wait time.Duration) {
