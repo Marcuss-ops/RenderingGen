@@ -111,3 +111,40 @@ func TestPruneRenderEventsBatchesLongLedgers(t *testing.T) {
 		t.Fatalf("deleted = %d, want all %d rows across batches", deleted, rows)
 	}
 }
+
+// TestPruneProcessingMetricsAndRenderTelemetry bounds both telemetry tables
+// introduced in migration 036: only rows older than the cutoff are deleted.
+func TestPruneProcessingMetricsAndRenderTelemetry(t *testing.T) {
+	db := retentionTestDB(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `INSERT INTO render_jobs (id, job_type, state) VALUES ('retention-metrics', 'overlay', 'completed')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, ts := range []string{"2026-01-01T00:00:00Z", "2026-11-25T00:00:00Z"} {
+		if _, err := db.ExecContext(ctx,
+			`INSERT INTO processing_metrics (job_id, attempt_id, metric_name, metric_value, created_at)
+			 VALUES ('retention-metrics', 'a1', 'gpu_ms', 1, $1)`, ts); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx,
+			`INSERT INTO render_telemetry (job_id, attempt_id, schema, telemetry, created_at)
+			 VALUES ('retention-metrics', 'a1', 'v1', '{}'::jsonb, $1)`, ts); err != nil {
+			t.Fatalf("insert render_telemetry: %v", err)
+		}
+	}
+	cutoff := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	deleted, err := pruneByID(ctx, db, "processing_metrics", cutoff, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 1 {
+		t.Fatalf("processing_metrics deleted = %d, want 1", deleted)
+	}
+	deleted, err = pruneRenderTelemetry(ctx, db, cutoff, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 1 {
+		t.Fatalf("render_telemetry deleted = %d, want 1", deleted)
+	}
+}

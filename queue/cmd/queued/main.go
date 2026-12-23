@@ -60,7 +60,7 @@ func main() {
 	// the DEPLOYMENT: N replicas share one database, so the per-replica bound is
 	// what keeps the fleet from opening connections faster than the server can
 	// serve them.
-	dbMaxOpenConns := flag.Int("db-max-open-conns", 25, "maximum open PostgreSQL connections per queue replica")
+	dbMaxOpenConns := flag.Int("db-max-open-conns", 10, "maximum open PostgreSQL connections per queue replica")
 	dbMaxIdleConns := flag.Int("db-max-idle-conns", 10, "maximum idle PostgreSQL connections per queue replica (must not exceed -db-max-open-conns)")
 	dbConnMaxLifetime := flag.Duration("db-conn-max-lifetime", time.Hour, "maximum lifetime of a pooled PostgreSQL connection")
 	dbConnMaxIdleTime := flag.Duration("db-conn-max-idle-time", 5*time.Minute, "maximum idle time of a pooled PostgreSQL connection")
@@ -77,6 +77,11 @@ func main() {
 	// month of job history for incident review while bounding growth; 0 disables
 	// the sweep explicitly.
 	renderEventsRetention := flag.Duration("render-events-retention", 30*24*time.Hour, "delete render_events rows older than this window; 0 disables the sweep")
+	// processing_metrics (~1.5M rows, ~1.2 GB) and render_telemetry had no
+	// retention path at all; 14 days bounds telemetry history (audit
+	// 2026-12-23, ticket 05). 0 disables the corresponding sweep.
+	processingMetricsRetention := flag.Duration("processing-metrics-retention", 14*24*time.Hour, "delete processing_metrics rows older than this window; 0 disables the sweep")
+	renderTelemetryRetention := flag.Duration("render-telemetry-retention", 14*24*time.Hour, "delete render_telemetry rows older than this window; 0 disables the sweep")
 	flag.Parse()
 
 	if err := validateCapacity(*dbMaxOpenConns, *dbMaxIdleConns, *dbConnMaxLifetime, *dbConnMaxIdleTime, *dbConnectTimeout, *shutdownTimeout); err != nil {
@@ -135,9 +140,7 @@ func main() {
 		log.Printf("using postgres job repository")
 		// Bound the append-only event ledger. The sweep is bound to the root
 		// context, so shutdown stops it instead of racing the process teardown.
-		if *renderEventsRetention > 0 {
-			go runRenderEventsRetention(ctx, db, *renderEventsRetention, log.Printf)
-		}
+		go runRenderRetention(ctx, db, *renderEventsRetention, *processingMetricsRetention, *renderTelemetryRetention, log.Printf)
 	} else if selected == "memory" {
 		log.Printf("WARNING: using volatile in-memory job repository by explicit -backend=memory: all jobs are lost on restart")
 	} else {
