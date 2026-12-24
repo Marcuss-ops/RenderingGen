@@ -67,6 +67,20 @@ func TestTransitionHandlersShareTheWorkerLeaseGuard(t *testing.T) {
 	}
 }
 
+// TestCLISlugifyHasOneOwner keeps slug generation in internal/cli. The two map
+// demo commands used to carry their own slightly different copies.
+func TestCLISlugifyHasOneOwner(t *testing.T) {
+	var offenders []string
+	walkProductionGo(t, filepath.Join(RepoRoot(), "renderinggen", "cmd"), func(path, text string) {
+		if strings.Contains(text, "func slugify(") {
+			offenders = append(offenders, path)
+		}
+	})
+	if len(offenders) > 0 {
+		t.Fatalf("slug generation must use cli.Slugify; local copy found in %v", offenders)
+	}
+}
+
 // TestMicrosecondWindowValidationHasOneOwner keeps the overflow-safe span
 // predicate in internal/timewindow. A local maxInt64()/uint64(0)>>1 overflow
 // guard is how the editorial validators drifted apart before.

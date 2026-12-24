@@ -71,7 +71,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "editorial-map: create output directory: %v\n", err)
 		return 1
 	}
-	slug := slugify(document.Style)
+	slug := cli.Slugify(document.Style)
 	if slug == "" {
 		slug = "editorial-map"
 	}
@@ -223,21 +223,4 @@ func resolveEmitter(explicit string) string {
 		return binary
 	}
 	return ""
-}
-
-func slugify(value string) string {
-	var builder strings.Builder
-	lastDash := false
-	for _, r := range strings.ToLower(strings.TrimSpace(value)) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			builder.WriteRune(r)
-			lastDash = false
-			continue
-		}
-		if !lastDash && builder.Len() > 0 {
-			builder.WriteByte('-')
-			lastDash = true
-		}
-	}
-	return strings.Trim(builder.String(), "-")
 }

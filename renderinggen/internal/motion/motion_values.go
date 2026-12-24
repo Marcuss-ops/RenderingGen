@@ -2,7 +2,6 @@ package motion
 
 import (
 	"math"
-	"slices"
 )
 
 func finiteMotionValue(value float64) bool {
@@ -89,10 +88,6 @@ func finiteMotionValueTree(value any) bool {
 		}
 	}
 	return true
-}
-
-func containsMotionString(values []string, wanted string) bool {
-	return slices.Contains(values, wanted)
 }
 
 func validMotionHexColor(value string) bool {

@@ -12,7 +12,6 @@ cmd/date-animation/main.go	run	15	21
 cmd/date-animation/main.go	runMaterialized	14	17
 cmd/editorial-map/main.go	run	14	0
 cmd/map-tactical-fill/main.go	run	15	16
-cmd/modernmap-demo/main.go	slugify	12	0
 cmd/overlay-timeline/main.go	buildTimeline	15	18
 cmd/overlay-timeline/main.go	run	13	0
 cmd/p5idsprobe/main.go	main	16	23
@@ -171,7 +170,7 @@ internal/overlay/semantic_compile.go	compileItem	23	20
 internal/overlay/semantic_compile.go	resolveItemPresentation	23	24
 internal/overlay/semantic_compile.go	resolveMapFeatureMoves	15	27
 internal/overlay/semantic_compile.go	validateResolvedItem	18	19
-internal/overlay/semantic_contract_types.go	normalizeSemanticItemTiming	15	20
+internal/overlay/semantic_contract_types.go	normalizeSemanticItemTiming	12	16
 internal/overlay/semantic_contract_types.go	validateSemanticDataBlocks	18	24
 internal/overlay/semantic_contract_types.go	validateSemanticItemContract	22	23
 internal/overlay/semantic_editorial_chain_attachments.go	attachmentParentItem	12	0

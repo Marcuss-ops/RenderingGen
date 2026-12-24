@@ -2,6 +2,8 @@ package motion
 
 import "sort"
 
+import "slices"
+
 // PhraseMotionClass is the length class a catalog motion declares for phrase
 // copy. It is derived from the target declarations only, never from the id.
 type PhraseMotionClass int
@@ -29,14 +31,14 @@ func ClassifyPhraseMotion(definition *MotionDefinition) PhraseMotionClass {
 	// Specialized content never enters a generic phrase lane: a motion that
 	// also declares metric/date/entity ownership is ambiguous, exactly as the
 	// admission gate's deny-first rule says.
-	if containsMotionString(targets, "metric") ||
-		containsMotionString(targets, "date") ||
-		containsMotionString(targets, "entity") {
+	if slices.Contains(targets, "metric") ||
+		slices.Contains(targets, "date") ||
+		slices.Contains(targets, "entity") {
 		return PhraseMotionNone
 	}
-	short := containsMotionString(targets, "short_phrase")
-	long := containsMotionString(targets, "important_phrase") ||
-		containsMotionString(targets, "long_phrase")
+	short := slices.Contains(targets, "short_phrase")
+	long := slices.Contains(targets, "important_phrase") ||
+		slices.Contains(targets, "long_phrase")
 	if short {
 		if long {
 			return PhraseMotionBoth
@@ -44,8 +46,8 @@ func ClassifyPhraseMotion(definition *MotionDefinition) PhraseMotionClass {
 		return PhraseMotionShort
 	}
 	if long ||
-		containsMotionString(targets, "phrase") ||
-		containsMotionString(targets, "text") {
+		slices.Contains(targets, "phrase") ||
+		slices.Contains(targets, "text") {
 		return PhraseMotionLong
 	}
 	return PhraseMotionNone

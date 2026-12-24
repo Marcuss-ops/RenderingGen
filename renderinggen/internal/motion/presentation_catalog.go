@@ -3,6 +3,7 @@ package motion
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -86,7 +87,7 @@ func validateEntityPresentationCatalog(raw json.RawMessage, motions []MotionDefi
 				return fmt.Errorf("motion: entity presentation preset %q does not match canonical family metadata or motion definition", preset.ID)
 			}
 			for _, content := range family.SupportedContent {
-				if !containsMotionString(d.SupportedContent, content) {
+				if !slices.Contains(d.SupportedContent, content) {
 					return fmt.Errorf("motion: entity presentation preset %q omits supported content %q", preset.ID, content)
 				}
 			}
@@ -153,7 +154,7 @@ func validateEntityPresentationMotion(d MotionDefinition) error {
 		return fmt.Errorf("motion %q: %s motions must animate the card layer only (unit=%q, animators=%d)", d.ID, d.Category, d.Unit, len(d.TextAnimators))
 	}
 	for _, content := range d.SupportedContent {
-		if !containsMotionString(d.Targets, content) {
+		if !slices.Contains(d.Targets, content) {
 			return fmt.Errorf("motion %q: supported content %q is absent from targets", d.ID, content)
 		}
 	}

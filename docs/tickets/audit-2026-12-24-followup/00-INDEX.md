@@ -21,6 +21,9 @@ Verifiche eseguite in questa sessione:
 - [x] [P1] [02 — `editoriallayers.Window` non valida l'overflow e `EndUS()` può andare in wrap-around](02-P1-EDITORIALLAYERS-WINDOW-OVERFLOW.md)
 - [x] [P2] [03 — Helper numerici/stringa duplicati con bug di precisione (`minInt64` via float64)](03-P2-NUMERIC-HOSKELETON-DUPLICATION.md)
 - [x] [P0] [04 — Fix dell'audit precedente non committati e file nuovi untracked](04-P0-UNCOMMITTED-AUDIT-FIXES.md)
+- [x] [P1] [05 — Overflow int64 nella proiezione µs delle finestre legacy in millisecondi](05-P1-LEGACY-MS-WINDOW-OVERFLOW.md)
+- [x] [P2] [06 — `slugify` duplicata nei due comandi demo mappa](06-P2-CLI-SLUGIFY-SSOT.md)
+- [x] [P3] [07 — Wrapper locali residui di membership su `[]string`](07-P3-STRING-MEMBERSHIP-WRAPPERS.md)
 
 ## Esito atteso
 

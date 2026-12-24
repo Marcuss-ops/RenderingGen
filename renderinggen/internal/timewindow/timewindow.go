@@ -32,3 +32,14 @@ func Contains(outer, inner Span) bool {
 	return inner.StartUS >= outer.StartUS &&
 		inner.StartUS+inner.DurationUS <= outer.StartUS+outer.DurationUS
 }
+
+// FromMillis converts a legacy half-open millisecond interval
+// [startMS, endMS) to a microsecond Span. It rejects negative starts,
+// inverted/empty ranges and any endpoint whose microsecond projection would
+// overflow int64.
+func FromMillis(startMS, endMS int64) (Span, bool) {
+	if startMS < 0 || endMS <= startMS || endMS > math.MaxInt64/1000 {
+		return Span{}, false
+	}
+	return Span{StartUS: startMS * 1000, DurationUS: (endMS - startMS) * 1000}, true
+}

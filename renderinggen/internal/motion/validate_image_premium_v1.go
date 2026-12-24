@@ -3,6 +3,7 @@ package motion
 import (
 	"fmt"
 	"math"
+	"slices"
 )
 
 // validateImagePremiumV1 is the family gate for image_premium_v1 recipes. It is
@@ -26,7 +27,7 @@ func validateImagePremiumV1(d MotionDefinition) error {
 		d.Enter <= 0 || int64(d.Enter) > d.DurationBounds.MaximumFrames || d.Exit < 0 ||
 		int64(d.Exit) >= d.DurationBounds.MinimumFrames ||
 		len(d.Tracks) == 0 || len(d.ImageRecipe.Components) == 0 ||
-		len(d.SupportedContent) == 0 || !containsMotionString(d.SupportedContent, "image") ||
+		len(d.SupportedContent) == 0 || !slices.Contains(d.SupportedContent, "image") ||
 		len(d.RequiredProperties) == 0 {
 		return fmt.Errorf("motion %q: image_premium_v1 requires a layer recipe, render safety, enter and valid duration bounds", d.ID)
 	}
@@ -122,7 +123,7 @@ func validatePremiumRecipeShape(d MotionDefinition, recipe *ImageMotionRecipe) e
 	if recipe.Stack && recipe.ActiveLayerParam != "active_layer_id" {
 		return fmt.Errorf("motion %q: multi-image recipe must use active_layer_id", d.ID)
 	}
-	if recipe.RequireCaption && (len(recipe.CaptionTracks) == 0 || !containsMotionString(d.Targets, "image")) {
+	if recipe.RequireCaption && (len(recipe.CaptionTracks) == 0 || !slices.Contains(d.Targets, "image")) {
 		return fmt.Errorf("motion %q: required image captions need an image target and caption_tracks", d.ID)
 	}
 	return nil
@@ -358,7 +359,7 @@ func validatePremiumMask(d MotionDefinition, recipe *ImageMotionRecipe) error {
 	if recipe.Mask == nil {
 		return nil
 	}
-	if recipe.Mask.Kind != "wipe_left" || !finiteMotionValue(recipe.Mask.Feather) || recipe.Mask.Feather < 0 || recipe.Mask.Feather > 1000000 || !containsMotionString(d.Targets, "image") {
+	if recipe.Mask.Kind != "wipe_left" || !finiteMotionValue(recipe.Mask.Feather) || recipe.Mask.Feather < 0 || recipe.Mask.Feather > 1000000 || !slices.Contains(d.Targets, "image") {
 		return fmt.Errorf("motion %q: image mask must be a bounded wipe_left recipe", d.ID)
 	}
 	if err := validateTrackDefinition(d.ID, "image mask progress", recipe.Mask.Progress); err != nil {

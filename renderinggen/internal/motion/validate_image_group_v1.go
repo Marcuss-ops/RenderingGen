@@ -2,6 +2,8 @@ package motion
 
 import "fmt"
 
+import "slices"
+
 func validateImageGroupV1(d MotionDefinition) error {
 	if d.Category != "image_group_v1" {
 		if d.GroupRecipe != nil {
@@ -11,7 +13,7 @@ func validateImageGroupV1(d MotionDefinition) error {
 	}
 	validTargets := len(d.Targets) == 1 && d.Targets[0] == "image_group"
 	if d.GroupRecipe != nil && d.GroupRecipe.ApplyToAllMembers && len(d.Targets) == 2 &&
-		containsMotionString(d.Targets, "image_group") && containsMotionString(d.Targets, "image") {
+		slices.Contains(d.Targets, "image_group") && slices.Contains(d.Targets, "image") {
 		validTargets = true
 	}
 	if d.GroupRecipe == nil || d.Unit != "group" || d.SupportedTemplate != "image_popup" ||
@@ -29,10 +31,10 @@ func validateImageGroupV1(d MotionDefinition) error {
 	if d.GroupRecipe.Has3DTracks() != *d.Requires3D || d.GroupRecipe.Has3DTracks() != *d.RequiresCamera {
 		return fmt.Errorf("motion %q: group recipe 3D/camera metadata does not match member tracks", d.ID)
 	}
-	if !containsMotionString(d.RequiredProperties, "position_x") ||
-		!containsMotionString(d.RequiredProperties, "position_y") ||
-		!containsMotionString(d.RequiredProperties, "scale") ||
-		!containsMotionString(d.RequiredProperties, "opacity") {
+	if !slices.Contains(d.RequiredProperties, "position_x") ||
+		!slices.Contains(d.RequiredProperties, "position_y") ||
+		!slices.Contains(d.RequiredProperties, "scale") ||
+		!slices.Contains(d.RequiredProperties, "opacity") {
 		return fmt.Errorf("motion %q: group required_properties must include position_x, position_y, scale and opacity", d.ID)
 	}
 	for _, track := range d.GroupRecipe.MemberTracks {

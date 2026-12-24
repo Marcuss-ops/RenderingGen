@@ -2,6 +2,8 @@ package motion
 
 import "testing"
 
+import "slices"
+
 // phraseTargetMotions returns the canonical registry population the phrase
 // projections are defined over. It is the membership oracle the tests compare
 // against, so no test needs a hardcoded pool size that a catalog update would
@@ -61,28 +63,28 @@ func TestLongPhrasePoolIsExactlyTheLongCompatibleMembership(t *testing.T) {
 func TestShortPhrasePoolsContainTheirOwnClassAndTheSharedGestures(t *testing.T) {
 	shared := 0
 	for id, definition := range phraseTargetMotions(t) {
-		isShort := containsMotionString(definition.Targets, "short_phrase")
-		isLongCapable := containsMotionString(definition.Targets, "important_phrase") ||
-			containsMotionString(definition.Targets, "long_phrase")
+		isShort := slices.Contains(definition.Targets, "short_phrase")
+		isLongCapable := slices.Contains(definition.Targets, "important_phrase") ||
+			slices.Contains(definition.Targets, "long_phrase")
 		if !isShort || isLongCapable {
 			continue
 		}
 		for words := 1; words <= 5; words++ {
-			if !containsMotionString(PhraseMotionIDsForWords(words), id) {
+			if !slices.Contains(PhraseMotionIDsForWords(words), id) {
 				t.Errorf("short-only %q missing from the %d-word pool", id, words)
 			}
 		}
 	}
 	for id, definition := range phraseTargetMotions(t) {
-		if !containsMotionString(definition.Targets, "short_phrase") ||
-			!containsMotionString(definition.Targets, "important_phrase") {
+		if !slices.Contains(definition.Targets, "short_phrase") ||
+			!slices.Contains(definition.Targets, "important_phrase") {
 			continue
 		}
 		shared++
-		if !containsMotionString(PhraseMotionIDsForWords(3), id) {
+		if !slices.Contains(PhraseMotionIDsForWords(3), id) {
 			t.Errorf("shared gesture %q disappeared from the short pool", id)
 		}
-		if !containsMotionString(PhraseMotionIDsForWords(6), id) {
+		if !slices.Contains(PhraseMotionIDsForWords(6), id) {
 			t.Errorf("shared gesture %q disappeared from the long pool", id)
 		}
 	}
@@ -113,7 +115,7 @@ func TestPhrasePoolsAreSortedAndDisjointByClass(t *testing.T) {
 		if PhraseMotionIsShortOnly(&declarative.Definition) {
 			// It belongs to the short class only, so the long pool must not
 			// contain it. The inverse is checked in the membership test.
-			if containsMotionString(long, id) {
+			if slices.Contains(long, id) {
 				t.Errorf("short-only motion %q leaked into the long pool", id)
 			}
 		}

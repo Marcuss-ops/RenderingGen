@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,7 +94,7 @@ func parseShortPhraseStyles() ([]shortPhraseRecipe, error) {
 		if !*recipe.RuntimeEnabled {
 			continue
 		}
-		if !containsMotionString(recipe.Targets, "short_phrase") {
+		if !slices.Contains(recipe.Targets, "short_phrase") {
 			return nil, fmt.Errorf("motion: runtime-enabled short phrase recipe %q must declare short_phrase target", recipe.ID)
 		}
 		if recipe.Enter <= 0 {

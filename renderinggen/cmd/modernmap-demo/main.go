@@ -16,8 +16,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/cli"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay"
 )
 
@@ -48,7 +48,10 @@ func main() {
 	if err != nil {
 		fail("compile semantic plan: %v", err)
 	}
-	slug := slugify(*place)
+	slug := cli.Slugify(*place)
+	if slug == "" {
+		slug = "place"
+	}
 	semanticPath := filepath.Join(*outDir, slug+".semantic.json")
 	renderPath := filepath.Join(*outDir, slug+".render-plan.json")
 	if err := os.WriteFile(semanticPath, raw, 0o644); err != nil {
@@ -74,10 +77,14 @@ func main() {
 
 func buildPlan(place string, width, height, fps int, seconds float64) map[string]any {
 	durationMS := int64(seconds * 1000)
+	idSlug := cli.Slugify(place)
+	if idSlug == "" {
+		idSlug = "place"
+	}
 	return map[string]any{
 		"schema_version": overlay.SemanticSchema,
-		"plan_id":        "modernmap1-" + slugify(place),
-		"video_id":       "modernmap1-" + slugify(place),
+		"plan_id":        "modernmap1-" + idSlug,
+		"video_id":       "modernmap1-" + idSlug,
 		"width":          width, "height": height,
 		"fps_num": fps, "fps_den": 1,
 		"duration_ms": durationMS,
@@ -130,26 +137,6 @@ func stageLogo(plan map[string]any, source, outDir string) error {
 		"media_type": "image/png",
 	}}
 	return nil
-}
-
-func slugify(value string) string {
-	var builder strings.Builder
-	for _, r := range strings.ToLower(strings.TrimSpace(value)) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			builder.WriteRune(r)
-		case r == ' ' || r == '_' || r == '-' || r == ':' || r == '/':
-			builder.WriteRune('-')
-		}
-	}
-	slug := strings.Trim(builder.String(), "-")
-	for strings.Contains(slug, "--") {
-		slug = strings.ReplaceAll(slug, "--", "-")
-	}
-	if slug == "" {
-		slug = "place"
-	}
-	return slug
 }
 
 func fail(format string, args ...any) {

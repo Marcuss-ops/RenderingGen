@@ -239,7 +239,7 @@ func (r *Registry) ByNameUnder(name, parentID string) (Feature, error) {
 	var match *Feature
 	for _, childID := range r.children[parent.ID] {
 		candidate := r.byID[childID]
-		if contains(r.aliases[childID], normalize(name)) {
+		if slices.Contains(r.aliases[childID], normalize(name)) {
 			if match != nil {
 				return Feature{}, fmt.Errorf("%w: %q under %q", ErrAmbiguous, name, parentID)
 			}
@@ -306,11 +306,11 @@ func (r *Registry) add(parsed parsedFeature, parent *Feature) error {
 		if key == "" {
 			continue
 		}
-		if !contains(r.aliases[feature.ID], key) {
+		if !slices.Contains(r.aliases[feature.ID], key) {
 			r.aliases[feature.ID] = append(r.aliases[feature.ID], key)
 		}
 		ids := r.byName[key]
-		if !contains(ids, feature.ID) {
+		if !slices.Contains(ids, feature.ID) {
 			r.byName[key] = append(ids, feature.ID)
 			sort.Strings(r.byName[key])
 		}
@@ -612,10 +612,6 @@ func ensureEOF(decoder *json.Decoder) error {
 
 func normalize(value string) string {
 	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
-}
-
-func contains(values []string, value string) bool {
-	return slices.Contains(values, value)
 }
 
 func clone(feature Feature) Feature {

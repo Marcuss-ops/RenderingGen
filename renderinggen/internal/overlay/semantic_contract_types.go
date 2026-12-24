@@ -641,10 +641,25 @@ func normalizeSemanticItemTiming(i *semanticItem) error {
 		if i.DurationMS != nil && *i.DurationMS != (endUS+999)/1000-*i.StartUS/1000 {
 			return fmt.Errorf("overlay: item %q duration_ms %d diverges from canonical microsecond projection", i.ID, *i.DurationMS)
 		}
-	} else if i.DurationMS != nil {
-		if *i.DurationMS <= 0 {
-			return fmt.Errorf("overlay: item %q duration_ms must be positive", i.ID)
+	} else {
+		return normalizeLegacyMillisTiming(i)
+	}
+	return nil
+}
+
+func normalizeLegacyMillisTiming(i *semanticItem) error {
+	if i.StartMS >= 0 && i.EndMS > i.StartMS {
+		if _, ok := timewindow.FromMillis(i.StartMS, i.EndMS); !ok {
+			return fmt.Errorf("overlay: item %q start_ms/end_ms overflow the microsecond projection", i.ID)
 		}
+	}
+	if i.DurationMS == nil {
+		return nil
+	}
+	if *i.DurationMS <= 0 {
+		return fmt.Errorf("overlay: item %q duration_ms must be positive", i.ID)
+	}
+	if i.StartMS >= 0 && i.EndMS >= i.StartMS {
 		if want := i.EndMS - i.StartMS; *i.DurationMS != want {
 			return fmt.Errorf("overlay: item %q duration_ms %d does not match end_ms-start_ms %d", i.ID, *i.DurationMS, want)
 		}
