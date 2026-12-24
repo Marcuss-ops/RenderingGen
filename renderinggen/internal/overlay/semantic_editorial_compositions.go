@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay/editoriallayers"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/timewindow"
 )
 
 const editorialCompositionSchemaV1 = "editorial_composition.v1"
@@ -19,15 +20,10 @@ type editorialCompositionWire struct {
 	SchemaVersion string                       `json:"schema_version"`
 	CompositionID string                       `json:"composition_id"`
 	SceneID       string                       `json:"scene_id"`
-	Window        editorialCompositionWindow   `json:"window"`
+	Window        editoriallayers.Window       `json:"window"`
 	Background    json.RawMessage              `json:"background,omitempty"`
 	Chapter       json.RawMessage              `json:"chapter,omitempty"`
 	Members       []editorialCompositionMember `json:"members"`
-}
-
-type editorialCompositionWindow struct {
-	StartUS    int64 `json:"start_us"`
-	DurationUS int64 `json:"duration_us"`
 }
 
 type editorialCompositionMember struct {
@@ -217,9 +213,7 @@ func validateEditorialEnvelope(composition editorialCompositionWire) error {
 	if composition.SchemaVersion != editorialCompositionSchemaV1 ||
 		strings.TrimSpace(composition.CompositionID) == "" ||
 		strings.TrimSpace(composition.SceneID) == "" ||
-		composition.Window.StartUS < 0 ||
-		composition.Window.DurationUS <= 0 ||
-		composition.Window.StartUS > maxInt64()-composition.Window.DurationUS {
+		!(timewindow.Span{StartUS: composition.Window.StartUS, DurationUS: composition.Window.DurationUS}).Valid() {
 		return fmt.Errorf("requires schema_version %q, composition_id, scene_id, and a positive non-overflowing window", editorialCompositionSchemaV1)
 	}
 	return nil
@@ -290,8 +284,10 @@ func attachEditorialMapCallouts(src *semanticPlan, composition editorialComposit
 // identity and timing inside the composition window, the composition fields
 // this lowering cannot preserve, and the presence of callout pins.
 func validateMapCalloutMember(composition editorialCompositionWire, member editorialCompositionMember) error {
-	if strings.TrimSpace(member.MemberID) == "" || member.StartUS < composition.Window.StartUS || member.DurationUS <= 0 ||
-		member.StartUS > maxInt64()-member.DurationUS || member.StartUS+member.DurationUS > composition.Window.StartUS+composition.Window.DurationUS ||
+	memberSpan := timewindow.Span{StartUS: member.StartUS, DurationUS: member.DurationUS}
+	windowSpan := timewindow.Span{StartUS: composition.Window.StartUS, DurationUS: composition.Window.DurationUS}
+	if strings.TrimSpace(member.MemberID) == "" || member.StartUS < composition.Window.StartUS ||
+		!memberSpan.Valid() || !timewindow.Contains(windowSpan, memberSpan) ||
 		len(composition.Background) > 0 || len(composition.Chapter) > 0 || member.Link != nil || member.Persistent || member.Z != 0 || len(member.Pins) == 0 {
 		return fmt.Errorf("map callout member requires bounded identity, no unsupported composition fields, and callout pins")
 	}
@@ -422,7 +418,7 @@ func mapCalloutWindowUS(pinID string, callout editorialMapCalloutWire, mapStartU
 		return 0, 0, nil
 	}
 	startUS, durationUS := callout.StartUS, callout.DurationUS
-	if startUS < 0 || durationUS <= 0 || startUS > maxInt64()-durationUS {
+	if !(timewindow.Span{StartUS: startUS, DurationUS: durationUS}).Valid() {
 		return 0, 0, fmt.Errorf("map pin %q callout window needs start_us >= 0 and duration_us > 0", pinID)
 	}
 	if startUS < mapStartUS || startUS+durationUS > mapEndUS {
@@ -504,7 +500,7 @@ func validateEntityAttachmentMember(composition editorialCompositionWire, member
 	}
 	windowEnd := composition.Window.StartUS + composition.Window.DurationUS
 	if strings.TrimSpace(member.MemberID) == "" || strings.TrimSpace(member.EntityID) == "" || member.StartUS < composition.Window.StartUS ||
-		member.DurationUS <= 0 || member.StartUS > maxInt64()-member.DurationUS || member.StartUS+member.DurationUS > windowEnd || len(member.Attachments) == 0 {
+		!(timewindow.Span{StartUS: member.StartUS, DurationUS: member.DurationUS}).Valid() || member.StartUS+member.DurationUS > windowEnd || len(member.Attachments) == 0 {
 		return fmt.Errorf("entity attachment member requires identity, bounded timing, and at least one attachment")
 	}
 	return nil
@@ -660,7 +656,7 @@ func editorialAttachmentWindowUS(id string, member editorialCompositionMember, a
 		return member.StartUS, member.DurationUS, nil
 	}
 	startUS, durationUS := attachment.StartUS, attachment.DurationUS
-	if startUS < 0 || durationUS <= 0 || startUS > maxInt64()-durationUS {
+	if !(timewindow.Span{StartUS: startUS, DurationUS: durationUS}).Valid() {
 		return 0, 0, fmt.Errorf("attachment %q window needs start_us >= 0 and duration_us > 0", id)
 	}
 	if startUS < parentStartUS || startUS+durationUS > parentEndUS {
@@ -684,7 +680,7 @@ func validateEditorialSummary(composition editorialCompositionWire) error {
 		member.DurationUS <= 0 || len(member.Points) < 2 || len(member.Points) > 3 {
 		return fmt.Errorf("currently accepts one progressive summary member with 2..3 points")
 	}
-	if member.StartUS < 0 || member.DurationUS <= 0 || member.StartUS > maxInt64()-member.DurationUS {
+	if !(timewindow.Span{StartUS: member.StartUS, DurationUS: member.DurationUS}).Valid() {
 		return fmt.Errorf("summary member has invalid timing")
 	}
 	windowEnd := composition.Window.StartUS + composition.Window.DurationUS
@@ -695,7 +691,7 @@ func validateEditorialSummary(composition editorialCompositionWire) error {
 	previousStart := int64(-1)
 	previousEnd := int64(-1)
 	for index, point := range member.Points {
-		if point.StartUS < 0 || point.DurationUS <= 0 || point.StartUS > maxInt64()-point.DurationUS {
+		if !(timewindow.Span{StartUS: point.StartUS, DurationUS: point.DurationUS}).Valid() {
 			return fmt.Errorf("summary point %d has invalid timing", index)
 		}
 		end := point.StartUS + point.DurationUS
@@ -793,5 +789,3 @@ func ceilMicrosecondsToMilliseconds(value int64) int64 {
 }
 
 func int64Pointer(value int64) *int64 { return &value }
-
-func maxInt64() int64 { return int64(^uint64(0) >> 1) }

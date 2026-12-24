@@ -8,7 +8,6 @@ package overlay
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/motion"
@@ -421,35 +420,12 @@ func compileSingleImageLayerResolved(ri resolvedItem, src *semanticPlan, assetPa
 // is the one group recipe admitted here: all four directions support a single
 // image and settle at the neutral pose. IDs are sorted so selection is stable
 // across builds.
-var runtimeDefaultImageMotionIDs = func() []string {
-	var ids []string
-	for _, family := range []string{"overlay_v3_image", "image_25d_clean_v1", "editorial_image_v1"} {
-		ids = append(ids, motion.Registry.SelectableCategoryMotionIDs(family)...)
-	}
-	ids = append(ids, cameraPanMotionIDs...)
-	sort.Strings(ids)
-	unique := ids[:0]
-	for _, id := range ids {
-		if len(unique) == 0 || unique[len(unique)-1] != id {
-			unique = append(unique, id)
-		}
-	}
-	return unique
-}()
+var runtimeDefaultImageMotionIDs = defaultMotionPools["image"]
 
 // runtimeDefaultImageMotionID returns a deterministic but video/item-specific
 // choice. Explicit motion_id and animation groups are handled before this
 // fallback, and therefore remain authoritative.
-var runtimeDefaultCaptionMotionIDs = func() []string {
-	var ids []string
-	for _, id := range motion.Registry.List() {
-		if motionAdmitsTarget(id, TargetCaption) {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
-	return ids
-}()
+var runtimeDefaultCaptionMotionIDs = defaultMotionPools["caption"]
 
 func runtimeDefaultImageMotionID(src *semanticPlan, itemID string) string {
 	return runtimeDefaultImageMotionIDFor(runtimeDefaultImageMotionIDs, src, itemID)

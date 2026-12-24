@@ -32,6 +32,11 @@ const subtitlePlateFallbackWidthSafety = 1.1
 // re-parsing the same TTF for every plate would cost more than the pass itself.
 // A nil entry is a failed parse and is cached too: the same missing/corrupt
 // font must not be re-read once per cue.
+// captionFontCacheLimit bounds the number of parsed fonts kept for the life of
+// the process: the real bundle has a handful of fonts, and a per-job font path
+// must not grow the cache without bound.
+const captionFontCacheLimit = 64
+
 var captionFontMetrics = struct {
 	mu    sync.Mutex
 	fonts map[string]*sfnt.Font
@@ -79,20 +84,39 @@ func measuredLineWidth(line, fontFile string, fontSize float64) (float64, bool) 
 
 func captionFont(path string) *sfnt.Font {
 	captionFontMetrics.mu.Lock()
+	if cached, ok := captionFontMetrics.fonts[path]; ok {
+		captionFontMetrics.mu.Unlock()
+		return cached
+	}
+	captionFontMetrics.mu.Unlock()
+
+	// I/O + parse fuori dal lock: due goroutine sullo stesso path possono
+	// caricarlo in parallelo, ma solo il primo inserimento vince.
+	parsed := loadCaptionFont(path)
+
+	captionFontMetrics.mu.Lock()
 	defer captionFontMetrics.mu.Unlock()
 	if cached, ok := captionFontMetrics.fonts[path]; ok {
 		return cached
 	}
+	if len(captionFontMetrics.fonts) >= captionFontCacheLimit {
+		for key := range captionFontMetrics.fonts {
+			delete(captionFontMetrics.fonts, key)
+			break
+		}
+	}
+	captionFontMetrics.fonts[path] = parsed
+	return parsed
+}
+
+func loadCaptionFont(path string) *sfnt.Font {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		captionFontMetrics.fonts[path] = nil
 		return nil
 	}
 	parsed, err := sfnt.Parse(data)
 	if err != nil {
-		captionFontMetrics.fonts[path] = nil
 		return nil
 	}
-	captionFontMetrics.fonts[path] = parsed
 	return parsed
 }

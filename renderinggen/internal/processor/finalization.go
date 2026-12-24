@@ -7,11 +7,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/chronon"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/drive"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/leaserenew"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/media"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/metricnames"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay"
@@ -53,10 +53,25 @@ type ParentFinalizer struct {
 	// duration: a fragmented parent without nb_frames must never pay a full
 	// -count_frames decode of a 30-minute artifact just to re-derive it.
 	probeFile func(context.Context, string, int) (media.ProbeResult, error)
+	// leaseRenewAttempts/Backoff carry the shared lease renewal budget, the
+	// same policy the worker pools use. A single transient queue blip must
+	// not abort a long parent assembly.
+	leaseRenewAttempts int
+	leaseRenewBackoff  time.Duration
 }
 
 func NewParentFinalizer(q ParentQueue, store *storage.Client, assembler chronon.Assembler, publisher drive.Publisher, workerID, outputDir string) *ParentFinalizer {
-	return &ParentFinalizer{queue: q, store: store, assembler: assembler, publisher: publisher, workerID: workerID, outputDir: outputDir, probeFile: media.ProbeFileWithKnownFrameCount}
+	return &ParentFinalizer{
+		queue:              q,
+		store:              store,
+		assembler:          assembler,
+		publisher:          publisher,
+		workerID:           workerID,
+		outputDir:          outputDir,
+		probeFile:          media.ProbeFileWithKnownFrameCount,
+		leaseRenewAttempts: 3,
+		leaseRenewBackoff:  2 * time.Second,
+	}
 }
 
 // Finalize attempts one parent finalization for a caller that already knows the
@@ -309,10 +324,15 @@ func (f *ParentFinalizer) startParentLeaseRenewal(ctx context.Context, parentID 
 			case <-workCtx.Done():
 				return
 			case <-ticker.C:
-				if err := f.queue.Renew(workCtx, parentID, claimedJob.LeaseGeneration); err != nil {
-					cancel()
-					return
+				if leaserenew.RenewWithRetry(workCtx, f.queue, parentID, claimedJob.LeaseGeneration, interval, leaserenew.Policy{
+					Attempts: f.leaseRenewAttempts,
+					Backoff:  f.leaseRenewBackoff,
+				}) {
+					continue
 				}
+				log.Printf("parent %s: lease renew failed permanently, aborting finalization", parentID)
+				cancel()
+				return
 			}
 		}
 	}()
@@ -344,27 +364,15 @@ const parentInputFetchConcurrency = 4
 func (f *ParentFinalizer) parentInputPaths(ctx context.Context, children []*queue.Job) ([]string, error) {
 	inputs := make([]string, len(children))
 	errs := make([]error, len(children))
-	workers := parentInputFetchConcurrency
-	if len(children) < workers {
-		workers = len(children)
-	}
-	sem := make(chan struct{}, workers)
-	var wg sync.WaitGroup
-	for index, child := range children {
-		wg.Add(1)
-		go func(index int, child *queue.Job) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			path, _, err := f.store.LocalPath(ctx, child.Artifact.StorageKey)
-			if err != nil {
-				errs[index] = fmt.Errorf("chunk %d local path: %w", child.ChunkIndex, err)
-				return
-			}
-			inputs[index] = path
-		}(index, child)
-	}
-	wg.Wait()
+	forEachBounded(len(children), parentInputFetchConcurrency, func(index int) {
+		child := children[index]
+		path, _, err := f.store.LocalPath(ctx, child.Artifact.StorageKey)
+		if err != nil {
+			errs[index] = fmt.Errorf("chunk %d local path: %w", child.ChunkIndex, err)
+			return
+		}
+		inputs[index] = path
+	})
 	for index, err := range errs {
 		if err != nil {
 			return nil, fmt.Errorf("chunk %d of %d: %w", index, len(children), err)

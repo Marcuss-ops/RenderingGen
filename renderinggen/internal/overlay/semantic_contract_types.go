@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
+
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/timewindow"
 )
 
 // The struct fields below are the compiler's projection of
@@ -623,11 +626,13 @@ func normalizeSemanticItemTiming(i *semanticItem) error {
 		i.StartUS = nil
 	}
 	if i.StartUS != nil {
-		if *i.StartUS < 0 || *i.DurationUS <= 0 || *i.StartUS > int64(^uint64(0)>>1)-*i.DurationUS {
+		span := timewindow.Span{StartUS: *i.StartUS, DurationUS: *i.DurationUS}
+		if !span.Valid() {
 			return fmt.Errorf("overlay: item %q has invalid start_us/duration_us", i.ID)
 		}
-		endUS := *i.StartUS + *i.DurationUS
-		if endUS > int64(^uint64(0)>>1)-999 {
+		endUS, _ := span.EndUS()
+		const msCeilDivisor = int64(1000)
+		if endUS > math.MaxInt64-(msCeilDivisor-1) {
 			return fmt.Errorf("overlay: item %q end_us overflows millisecond projection", i.ID)
 		}
 		if i.StartMS != *i.StartUS/1000 || i.EndMS != (endUS+999)/1000 {

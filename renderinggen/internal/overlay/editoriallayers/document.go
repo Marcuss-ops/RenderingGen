@@ -17,6 +17,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/timewindow"
 )
 
 const (
@@ -84,8 +86,17 @@ type Window struct {
 	DurationUS int64 `json:"duration_us"`
 }
 
-// EndUS returns the exclusive end of the window.
-func (w Window) EndUS() int64 { return w.StartUS + w.DurationUS }
+// Valid reports whether the window is non-negative, non-empty and cannot
+// overflow int64 at its end. This is the ONLY window validity rule.
+func (w Window) Valid() bool {
+	return timewindow.Span{StartUS: w.StartUS, DurationUS: w.DurationUS}.Valid()
+}
+
+// EndUS returns the exclusive end. Callers must have checked Valid(); if they
+// have not, the second return is false and the value is 0.
+func (w Window) EndUS() (int64, bool) {
+	return timewindow.Span{StartUS: w.StartUS, DurationUS: w.DurationUS}.EndUS()
+}
 
 // Background is the producer's background policy, carried verbatim.
 type Background struct {
@@ -261,7 +272,7 @@ func (d *Document) admitHeader() error {
 	if strings.TrimSpace(d.SceneID) == "" {
 		return &Error{Code: CodeMissingField, Detail: "scene_id"}
 	}
-	if d.Window.DurationUS <= 0 || d.Window.StartUS < 0 {
+	if !d.Window.Valid() {
 		return &Error{Code: CodeInvalidWindow, Detail: fmt.Sprintf("start=%d duration=%d", d.Window.StartUS, d.Window.DurationUS)}
 	}
 	return nil
@@ -297,10 +308,13 @@ func (a *admission) admitLayer(index int, layer Layer) error {
 		return &Error{Code: CodeUnknownRole, LayerID: layerID, Detail: layer.Role}
 	}
 	a.roles[layer.Role] = struct{}{}
-	if layer.DurationUS <= 0 {
+	layerSpan := timewindow.Span{StartUS: layer.StartUS, DurationUS: layer.DurationUS}
+	if !layerSpan.Valid() {
 		return &Error{Code: CodeInvalidWindow, LayerID: layerID, Detail: fmt.Sprintf("duration=%d", layer.DurationUS)}
 	}
-	if layer.StartUS < a.document.Window.StartUS || layer.StartUS+layer.DurationUS > a.document.Window.EndUS() {
+	layerEnd, _ := layerSpan.EndUS()
+	windowEnd, _ := a.document.Window.EndUS()
+	if layer.StartUS < a.document.Window.StartUS || layerEnd > windowEnd {
 		return &Error{Code: CodeOutsideWindow, LayerID: layerID}
 	}
 	if index > 0 && (layer.StartUS < a.previousStart || layer.StartUS == a.previousStart && layer.Z < a.previousZ) {

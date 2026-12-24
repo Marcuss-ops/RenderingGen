@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,6 +40,11 @@ type finalizerQueue struct {
 	// claim — so a test can assert how many reads the completion path costs and
 	// that the claim sits between them.
 	events []string
+	// renewErrMu guards the scripted renewal failures used by the lease
+	// renewal test (the renewer runs in a background goroutine).
+	renewErrMu sync.Mutex
+	renewErrs  []error
+	renewCalls int
 }
 
 func (q *finalizerQueue) Children(context.Context, string) ([]*queue.Job, error) {
@@ -68,7 +74,23 @@ func (q *finalizerQueue) ClaimFinalization(context.Context, string) (*queue.Job,
 	}
 	return job, true, nil
 }
-func (q *finalizerQueue) Renew(context.Context, string, int64) error { return nil }
+func (q *finalizerQueue) Renew(context.Context, string, int64) error {
+	q.renewErrMu.Lock()
+	defer q.renewErrMu.Unlock()
+	q.renewCalls++
+	if len(q.renewErrs) == 0 {
+		return nil
+	}
+	err := q.renewErrs[0]
+	q.renewErrs = q.renewErrs[1:]
+	return err
+}
+
+func (q *finalizerQueue) renewCount() int {
+	q.renewErrMu.Lock()
+	defer q.renewErrMu.Unlock()
+	return q.renewCalls
+}
 func (q *finalizerQueue) Complete(_ context.Context, _ string, _ int64, artifact queue.Artifact) error {
 	q.completed = &artifact
 	return nil
@@ -130,6 +152,28 @@ func TestParentFinalizerRefusesToFinalizeWithoutStore(t *testing.T) {
 	}
 	if q.claimed {
 		t.Fatal("the parent must not be claimed when the finalizer cannot persist it")
+	}
+}
+
+// TestParentLeaseRenewalRetriesTransientFailures pins that a single queue blip
+// does not abort a long parent finalization: the renewal is retried with the
+// shared policy and the work context stays alive.
+func TestParentLeaseRenewalRetriesTransientFailures(t *testing.T) {
+	q := &finalizerQueue{renewErrs: []error{errors.New("blip 1"), errors.New("blip 2")}}
+	f := NewParentFinalizer(q, nil, nil, nil, "worker", t.TempDir())
+	f.leaseRenewBackoff = time.Millisecond
+	job := &queue.Job{ID: "parent", Lease: 40 * time.Millisecond, LeaseGeneration: 1}
+	workCtx, stop := f.startParentLeaseRenewal(context.Background(), "parent", job)
+	defer stop()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && q.renewCount() < 3 {
+		time.Sleep(2 * time.Millisecond)
+	}
+	if got := q.renewCount(); got < 3 {
+		t.Fatalf("renew calls = %d, want at least 3 (two retries then success)", got)
+	}
+	if workCtx.Err() != nil {
+		t.Fatalf("work context canceled after transient renew failures: %v", workCtx.Err())
 	}
 }
 

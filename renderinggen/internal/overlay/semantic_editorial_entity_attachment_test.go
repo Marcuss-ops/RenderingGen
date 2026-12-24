@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay/editoriallayers"
 )
 
 // These tests characterize attachEditorialEntityData BEFORE it is decomposed.
@@ -34,7 +36,7 @@ func entityAttachmentComposition() editorialCompositionWire {
 	return editorialCompositionWire{
 		SchemaVersion: editorialCompositionSchemaV1,
 		CompositionID: "entity-attachment", SceneID: "scene-1",
-		Window: editorialCompositionWindow{StartUS: 0, DurationUS: 2_000_000},
+		Window: editoriallayers.Window{StartUS: 0, DurationUS: 2_000_000},
 		Members: []editorialCompositionMember{{
 			MemberID: "photo", Kind: "entity", EntityID: "entity:test",
 			StartUS: 0, DurationUS: 2_000_000,

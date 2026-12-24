@@ -31,6 +31,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -201,7 +202,7 @@ func (s *spreadRenderer) Render(ctx context.Context, req RenderRequest) error {
 	lane := noLane
 	for {
 		best := noLane
-		bestLoad := int64(^uint64(0) >> 1) // max int64
+		bestLoad := int64(math.MaxInt64)
 		for offset := range s.lanes {
 			index := int((slot + uint64(offset)) % uint64(len(s.lanes)))
 			if s.unhealthy[index].Load() {

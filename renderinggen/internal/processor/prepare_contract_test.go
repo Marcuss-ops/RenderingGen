@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -50,7 +51,7 @@ func TestOverlayPrepareContractFileMatchesValidator(t *testing.T) {
 	// The validator rejects a document missing any of these; the contract must
 	// declare them required rather than merely mention them as properties.
 	for _, field := range []string{"schema_version", "plan_id", "video_id", "width", "height", "fps_num", "fps_den", "intents"} {
-		if !containsString(doc.Required, field) {
+		if !slices.Contains(doc.Required, field) {
 			t.Errorf("contract must require %q (validator enforces it)", field)
 		}
 	}
@@ -60,20 +61,11 @@ func TestOverlayPrepareContractFileMatchesValidator(t *testing.T) {
 		t.Fatal("contract must describe intents items")
 	}
 	for _, field := range []string{"template_id", "timing_state"} {
-		if !containsString(items.Required, field) {
+		if !slices.Contains(items.Required, field) {
 			t.Errorf("intent items must require %q (validator enforces it)", field)
 		}
 	}
 	if got := items.Properties["timing_state"].Const; got != "PENDING" {
 		t.Errorf("intent timing_state const = %q, validator requires PENDING", got)
 	}
-}
-
-func containsString(list []string, want string) bool {
-	for _, s := range list {
-		if s == want {
-			return true
-		}
-	}
-	return false
 }

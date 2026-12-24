@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/timewindow"
 )
 
 // chainSegmentIDSuffix separates a chain item's id from the segment index.
@@ -69,7 +71,7 @@ func attachmentParentItem(src *semanticPlan, memberID string) (semanticItem, boo
 		return semanticItem{}, false, nil
 	}
 	segment := segments[index]
-	if segment.StartUS < 0 || segment.DurationUS <= 0 || segment.StartUS > maxInt64()-segment.DurationUS {
+	if !(timewindow.Span{StartUS: segment.StartUS, DurationUS: segment.DurationUS}).Valid() {
 		return semanticItem{}, false, nil
 	}
 	startUS, durationUS := segment.StartUS, segment.StartUS+segment.DurationUS

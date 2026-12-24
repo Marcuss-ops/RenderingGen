@@ -3,7 +3,6 @@ package overlay
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -327,7 +326,7 @@ func captionLinesWidth(lines []string, fontSize float64) float64 {
 // fallback: authored text treatments and the
 // trump_entity_text_01..15 catalog recipes. Every id is registered in the
 // motion catalog and admits the "caption" target.
-var entityCaptionMotionPool = selectableEntityCaptionMotions()
+var entityCaptionMotionPool = defaultMotionPools["entity_caption"]
 
 // retiredEntityCaptionMotions are caption motions removed from the automatic
 // picker because another motion in the pool performs the same visual move
@@ -361,40 +360,10 @@ func filterRetiredEntityCaptionMotions(ids []string) []string {
 	return out
 }
 
-func selectableEntityCaptionMotions() []string {
-	var candidates []string
-	for _, category := range []string{"entity_caption_v1", "trump_entity_text_v1", "entity_card_v1"} {
-		candidates = append(candidates, motion.Registry.SelectableCategoryMotionIDs(category)...)
-	}
-	pool := candidates[:0]
-	for _, id := range candidates {
-		if _, retired := retiredEntityCaptionMotions[id]; retired {
-			continue
-		}
-		// Presentation recipes can admit caption by tag yet only contain image
-		// tracks; shared selection excludes them from standalone caption IDs.
-		if entityCaptionMotionSelectable(id) {
-			pool = append(pool, id)
-		}
-	}
-	for _, style := range premiumEntityStyles {
-		if entityCaptionMotionSelectable(style.CaptionMotionID) {
-			pool = append(pool, style.CaptionMotionID)
-		}
-	}
-	pool = compactMotionIDsAfterSort(pool)
-	return pool
-}
-
 func entityCaptionMotionSelectable(id string) bool {
 	definition, err := resolveMotionDefinition(id)
 	return err == nil && motionDefinitionAdmitsTarget(definition, TargetCaption) &&
 		definitionHasCaptionAnimation(definition)
-}
-
-func compactMotionIDsAfterSort(ids []string) []string {
-	sort.Strings(ids)
-	return motion.CompactMotionIDs(ids)
 }
 
 func definitionHasCaptionAnimation(definition *motion.MotionDefinition) bool {

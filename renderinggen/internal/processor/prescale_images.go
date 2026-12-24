@@ -146,27 +146,16 @@ func orderedPrescaleAssets(plan *overlay.Plan, mapAssets map[string]struct{}) []
 }
 
 func runImagePrescales(root string, order []string, bounds map[string]int, cacheDir string, sourceHashes map[string]string) (map[string]prescaleResult, []prescaledImage, error) {
+	indexed := make([]prescaleResult, len(order))
+	forEachBounded(len(order), prescaleWorkers, func(i int) {
+		asset := order[i]
+		image, ok, err := prescaleOneImage(root, asset, bounds[asset], cacheDir, sourceHashes[asset])
+		indexed[i] = prescaleResult{image: image, ok: ok, err: err}
+	})
 	results := make(map[string]prescaleResult, len(order))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	workers := prescaleWorkers
-	if len(order) < workers {
-		workers = len(order)
+	for i, asset := range order {
+		results[asset] = indexed[i]
 	}
-	sem := make(chan struct{}, workers)
-	for _, asset := range order {
-		wg.Add(1)
-		go func(asset string) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			image, ok, err := prescaleOneImage(root, asset, bounds[asset], cacheDir, sourceHashes[asset])
-			mu.Lock()
-			results[asset] = prescaleResult{image: image, ok: ok, err: err}
-			mu.Unlock()
-		}(asset)
-	}
-	wg.Wait()
 
 	// Errors are reported in the deterministic first-appearance order, not by
 	// whichever goroutine happened to finish first.

@@ -66,6 +66,47 @@ func TestFailPermanentlyMakesJobTerminal(t *testing.T) {
 	}
 }
 
+func TestFailPermanentlyRejectsInvalidBody(t *testing.T) {
+	ts := newServer(t)
+	resp := post(t, ts.URL+"/jobs", `{"id":"drive-invalid","render_plan":{},"assets":[]}`)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("submit: status=%d", resp.StatusCode)
+	}
+	resp = post(t, ts.URL+"/jobs/claim", `{"worker":"worker-1"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("claim: status=%d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"missing worker", `{"lease_generation":1,"data":{"reason":"boom"}}`},
+		{"missing reason", `{"worker":"worker-1","lease_generation":1,"data":{}}`},
+		{"missing generation", `{"worker":"worker-1","data":{"reason":"boom"}}`},
+	}
+	for _, tc := range cases {
+		resp := post(t, ts.URL+"/jobs/drive-invalid/fail-permanent", tc.body)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%s: status=%d, want 400", tc.name, resp.StatusCode)
+		}
+		resp.Body.Close()
+	}
+	resp, err := http.Get(ts.URL + "/jobs/drive-invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var job map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&job); err != nil {
+		t.Fatal(err)
+	}
+	if job["state"] == string(model.StateFailed) {
+		t.Fatalf("invalid fail-permanent mutated job state to %v", job["state"])
+	}
+}
+
 func TestSubmitClaimCompleteFlow(t *testing.T) {
 	ts := newServer(t)
 

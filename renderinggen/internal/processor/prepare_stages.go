@@ -394,47 +394,91 @@ func (p *Processor) prepareSubtitles(st *prepareState) error {
 	if !st.compiledSemantic || !st.result.Subtitle.Present || !st.result.Subtitle.Burn {
 		return nil
 	}
-	job := st.job
 	// The subtitle contract rides on the compile result (extracted by the SAME
 	// decode pass that lowered the plan), so the raw semantic document is
 	// never re-read on the prepare path.
-	sub := st.result.Subtitle
-	var subtitlePath, fontPath string
-	for _, asset := range st.assets {
+	subtitlePath, fontPath, err := resolveSubtitleAssetPaths(st.assets, st.result.Subtitle, st.ws.Root())
+	if err != nil {
+		return err
+	}
+	burn, err := p.burnLoweredSubtitles(st, subtitlePath, fontPath)
+	if err != nil {
+		return err
+	}
+	// Burn-in appends concrete Chronon text layers to the plan, so the
+	// sidecar must be rebuilt from the final plan: its overlay bindings have
+	// to stay 1:1 with plan.Layers, which the Chronon boundary validates
+	// before GPU compilation. The single rebuild below does it once.
+	st.packageStale = true
+	st.record(metricnames.PrepareBurnStem, burn.start)
+	st.metrics[metricnames.SubtitleBurnUS] = float64(time.Since(burn.start).Microseconds())
+	st.metrics[metricnames.SubtitleBurnMS] = st.metrics[metricnames.SubtitleBurnUS] / 1000
+	// The cue count is the number of subtitle_cue_ layers actually present
+	// in the plan after lowering (0 is possible when every cue was skipped
+	// as empty or degenerate).
+	st.metrics[metricnames.SubtitleLayers] = float64(burn.cues)
+	workerlog.ByJobID(st.job.ID).Infof("lowered %d ASS cues into Chronon GPU text layers (gate: cues=%d max_lines=%d max_width=%.1f/%.0fpx)",
+		burn.cues, burn.gate.CueCount, burn.gate.MaxLines, burn.gate.MaxLineW, burn.gate.BoxW)
+	return nil
+}
+
+type subtitleBurnResult struct {
+	cues  int
+	gate  overlay.SubtitleBurnReport
+	start time.Time
+}
+
+// resolveSubtitleAssetPaths resolves the materialized subtitle and font files
+// from the plan's subtitle contract in one pass over the assets.
+func resolveSubtitleAssetPaths(assets []queue.AssetRef, sub overlay.SubtitleRef, root string) (subtitlePath, fontPath string, err error) {
+	for _, asset := range assets {
 		if strings.EqualFold(asset.Hash, sub.Hash) {
-			subtitlePath = filepath.Join(st.ws.Root(), asset.LogicalPath)
+			subtitlePath = filepath.Join(root, asset.LogicalPath)
 		}
-		if ext := strings.ToLower(filepath.Ext(asset.LogicalPath)); ext == ".ttf" || ext == ".otf" {
-			// The plan's declared subtitle font WINS: font_ref is the caller's
-			// typography choice. The first-materialized fallback survives only
-			// for plans that predate the field (empty FontHash).
-			if sub.FontHash != "" && strings.EqualFold(asset.Hash, sub.FontHash) {
-				fontPath = asset.LogicalPath
-			} else if sub.FontHash == "" && fontPath == "" {
-				fontPath = asset.LogicalPath
-			}
-		}
+		fontPath = matchSubtitleFont(asset, sub, fontPath)
 	}
 	if subtitlePath == "" {
-		return fmt.Errorf("processor: burn subtitles asset %s was not materialized", sub.Hash)
+		return "", "", fmt.Errorf("processor: burn subtitles asset %s was not materialized", sub.Hash)
 	}
 	if fontPath == "" {
-		return fmt.Errorf("processor: burn subtitles requires a materialized .ttf or .otf font")
+		return "", "", fmt.Errorf("processor: burn subtitles requires a materialized .ttf or .otf font")
 	}
+	return subtitlePath, fontPath, nil
+}
+
+// matchSubtitleFont applies the font selection rule: a declared FontHash wins,
+// and for plans that predate the field the first materialized font is kept.
+func matchSubtitleFont(asset queue.AssetRef, sub overlay.SubtitleRef, current string) string {
+	ext := strings.ToLower(filepath.Ext(asset.LogicalPath))
+	if ext != ".ttf" && ext != ".otf" {
+		return current
+	}
+	if sub.FontHash != "" && strings.EqualFold(asset.Hash, sub.FontHash) {
+		return asset.LogicalPath
+	}
+	if sub.FontHash == "" && current == "" {
+		return asset.LogicalPath
+	}
+	return current
+}
+
+// burnLoweredSubtitles reads the verified ASS file, lowers it into Chronon
+// text layers and applies the CR-06 pre-NVENC frame gate.
+func (p *Processor) burnLoweredSubtitles(st *prepareState, subtitlePath, fontPath string) (subtitleBurnResult, error) {
 	burnStart := time.Now()
 	subtitleBytes, err := os.ReadFile(subtitlePath)
 	if err != nil {
-		return fmt.Errorf("processor: read subtitles %s: %w", subtitlePath, err)
+		return subtitleBurnResult{}, fmt.Errorf("processor: read subtitles %s: %w", subtitlePath, err)
 	}
 	// Style + safe-area box are resolved from the plan's typed subtitle
 	// block (ResolveSubtitleStyle, the compile-result view of
 	// SubtitleStyleAsset). The processor never invents typography.
 	burnStyle, burnBox, err := st.result.ResolveSubtitleStyle()
 	if err != nil {
-		return err
+		return subtitleBurnResult{}, err
 	}
 	if burnStyle == nil || burnBox.Width <= 0 || burnBox.Height <= 0 {
-		return fmt.Errorf("processor: burn subtitles requires a typed subtitle style block (font_size_px, width/height) in the plan")
+		return subtitleBurnResult{}, fmt.Errorf("processor: burn subtitles requires a typed subtitle style block (font_size_px, width/height) in the plan")
 	}
 	// The plate pass measures the cue with the real font instead of the
 	// font-agnostic layout estimate. fontPath is workspace-relative (Chronon
@@ -443,30 +487,16 @@ func (p *Processor) prepareSubtitles(st *prepareState) error {
 	burnBox.FontFile = filepath.Join(st.ws.Root(), filepath.FromSlash(fontPath))
 	subtitleCount, err := overlay.BurnASSIntoPlanTyped(st.plan, subtitleBytes, fontPath, burnStyle, burnBox)
 	if err != nil {
-		return err
+		return subtitleBurnResult{}, err
 	}
 	// CR-06 pre-NVENC frame gate: the lowered plan must respect the rendered
 	// frame contract (<=2 real lines, safe-area box, no overlap, one active
 	// cue, real glyph coverage). Fail closed here, before any GPU encode.
 	gateReport, err := overlay.ValidateSubtitleBurn(st.plan, burnBox, burnBox.FontFile)
 	if err != nil {
-		return fmt.Errorf("processor: subtitle frame gate: %w", err)
+		return subtitleBurnResult{}, fmt.Errorf("processor: subtitle frame gate: %w", err)
 	}
-	// Burn-in appends concrete Chronon text layers to the plan, so the
-	// sidecar must be rebuilt from the final plan: its overlay bindings have
-	// to stay 1:1 with plan.Layers, which the Chronon boundary validates
-	// before GPU compilation. The single rebuild below does it once.
-	st.packageStale = true
-	st.record(metricnames.PrepareBurnStem, burnStart)
-	st.metrics[metricnames.SubtitleBurnUS] = float64(time.Since(burnStart).Microseconds())
-	st.metrics[metricnames.SubtitleBurnMS] = st.metrics[metricnames.SubtitleBurnUS] / 1000
-	// The cue count is the number of subtitle_cue_ layers actually present
-	// in the plan after lowering (0 is possible when every cue was skipped
-	// as empty or degenerate).
-	st.metrics[metricnames.SubtitleLayers] = float64(subtitleCount)
-	workerlog.ByJobID(job.ID).Infof("lowered %d ASS cues into Chronon GPU text layers (gate: cues=%d max_lines=%d max_width=%.1f/%.0fpx)",
-		subtitleCount, gateReport.CueCount, gateReport.MaxLines, gateReport.MaxLineW, gateReport.BoxW)
-	return nil
+	return subtitleBurnResult{cues: subtitleCount, gate: gateReport, start: burnStart}, nil
 }
 
 // rebuildPreparedPackage rebuilds the sidecar exactly once from the final plan,

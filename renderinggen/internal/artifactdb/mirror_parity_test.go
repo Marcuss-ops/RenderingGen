@@ -3,6 +3,7 @@ package artifactdb
 import (
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -120,7 +121,7 @@ func TestMirrorUpsertListsEveryColumn(t *testing.T) {
 	setColumns := map[string]bool{}
 	for _, match := range setRe.FindAllStringSubmatch(setBlock, -1) {
 		setColumns[match[1]] = true
-		if !containsString(schemaColumns, match[1]) {
+		if !slices.Contains(schemaColumns, match[1]) {
 			t.Errorf("upsert SET updates column %q, which the schema does not declare", match[1])
 		}
 	}
@@ -129,7 +130,7 @@ func TestMirrorUpsertListsEveryColumn(t *testing.T) {
 	// write wins for the upsert's identity).
 	mutable := []string{"job_id", "created_at"}
 	for _, column := range schemaColumns {
-		if setColumns[column] || containsString(mutable, column) {
+		if setColumns[column] || slices.Contains(mutable, column) {
 			continue
 		}
 		t.Errorf("column %q is declared and inserted but never updated by the upsert SET list (a re-record would silently keep the stale value)", column)
@@ -149,7 +150,7 @@ func TestMirrorMetricKeysAreTheSharedVocabulary(t *testing.T) {
 		if !metricnames.Declared(key) {
 			t.Errorf("mirror metric key %q is not part of the shared vocabulary", key)
 		}
-		if !containsAny([]string{
+		if !slices.Contains([]string{
 			metricnames.OverlayCompileUS, metricnames.AssetMaterializeUS,
 		}, key) {
 			continue
@@ -167,14 +168,3 @@ func TestMirrorMetricKeysAreTheSharedVocabulary(t *testing.T) {
 		}
 	}
 }
-
-func containsString(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
-}
-
-func containsAny(list []string, want string) bool { return containsString(list, want) }

@@ -2,7 +2,6 @@ package overlay
 
 import (
 	"fmt"
-	"math"
 )
 
 // The minimal map FX lane. These are the same four ids authored by
@@ -133,7 +132,7 @@ func mapFxPulseAnimation(duration int64, from, to, peak float64) *LayerAnimation
 			Property: "opacity", Easing: "out_cubic",
 			Keyframes: []AnimationKeyframe{
 				{Frame: 0, Value: 0.0},
-				{Frame: minInt64(2, pulse), Value: peak},
+				{Frame: min(2, pulse), Value: peak},
 				{Frame: pulse, Value: 0.0},
 			},
 		},
@@ -141,11 +140,11 @@ func mapFxPulseAnimation(duration int64, from, to, peak float64) *LayerAnimation
 }
 
 func mapFxPopAnimation(duration int64) *LayerAnimation {
-	pop := minInt64(14, duration)
+	pop := min(14, duration)
 	if pop < 1 {
 		pop = 1
 	}
-	fade := minInt64(4, pop)
+	fade := min(4, pop)
 	return &LayerAnimation{Tracks: []AnimationTrack{
 		{
 			Property: "scale", Easing: "out_cubic",
@@ -344,8 +343,4 @@ func mapFxCityNetworkExpansion(ri resolvedItem, src *semanticPlan, pins []resolv
 		})
 	}
 	return layers
-}
-
-func minInt64(a, b int64) int64 {
-	return int64(math.Min(float64(a), float64(b)))
 }

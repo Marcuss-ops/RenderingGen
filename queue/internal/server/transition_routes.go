@@ -53,6 +53,16 @@ func requireLeaseGeneration(w http.ResponseWriter, generation int64) bool {
 	return true
 }
 
+// requireWorkerLease is the single guard for worker-owned transitions. It
+// writes the 400 response itself and returns false when either field is
+// invalid, so a handler cannot return a silent 2xx on a malformed body.
+func requireWorkerLease(w http.ResponseWriter, worker string, generation int64) bool {
+	if !requireWorker(w, worker) {
+		return false
+	}
+	return requireLeaseGeneration(w, generation)
+}
+
 func (s *Server) complete(w http.ResponseWriter, r *http.Request) {
 	id := parseJobID(r)
 	var req struct {
@@ -60,7 +70,7 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request) {
 		LeaseGeneration int64          `json:"lease_generation"`
 		Data            model.Artifact `json:"data"`
 	}
-	if !decodeRequestBody(w, r, &req) || !requireWorker(w, req.Worker) || !requireLeaseGeneration(w, req.LeaseGeneration) {
+	if !decodeRequestBody(w, r, &req) || !requireWorkerLease(w, req.Worker, req.LeaseGeneration) {
 		return
 	}
 
@@ -80,7 +90,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request) {
 			Reason string `json:"reason"`
 		} `json:"data"`
 	}
-	if !decodeRequestBody(w, r, &req) || !requireWorker(w, req.Worker) || !requireLeaseGeneration(w, req.LeaseGeneration) {
+	if !decodeRequestBody(w, r, &req) || !requireWorkerLease(w, req.Worker, req.LeaseGeneration) {
 		return
 	}
 
@@ -100,10 +110,11 @@ func (s *Server) failPermanently(w http.ResponseWriter, r *http.Request) {
 			Reason string `json:"reason"`
 		} `json:"data"`
 	}
-	if !decodeRequestBody(w, r, &req) {
+	if !decodeRequestBody(w, r, &req) || !requireWorkerLease(w, req.Worker, req.LeaseGeneration) {
 		return
 	}
-	if req.Worker == "" || req.Data.Reason == "" || !requireLeaseGeneration(w, req.LeaseGeneration) {
+	if req.Data.Reason == "" {
+		http.Error(w, "reason is required", http.StatusBadRequest)
 		return
 	}
 	if err := s.svc.FailPermanently(r.Context(), id, req.Worker, req.LeaseGeneration, req.Data.Reason); err != nil {
@@ -159,7 +170,7 @@ func (s *Server) rendered(w http.ResponseWriter, r *http.Request) {
 			Artifact model.Artifact `json:"artifact"`
 		} `json:"data"`
 	}
-	if !decodeRequestBody(w, r, &req) || !requireWorker(w, req.Worker) || !requireLeaseGeneration(w, req.LeaseGeneration) {
+	if !decodeRequestBody(w, r, &req) || !requireWorkerLease(w, req.Worker, req.LeaseGeneration) {
 		return
 	}
 
@@ -180,7 +191,7 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 		LeaseGeneration int64          `json:"lease_generation"`
 		Data            model.Progress `json:"data"`
 	}
-	if !decodeRequestBody(w, r, &req) || !requireWorker(w, req.Worker) || !requireLeaseGeneration(w, req.LeaseGeneration) {
+	if !decodeRequestBody(w, r, &req) || !requireWorkerLease(w, req.Worker, req.LeaseGeneration) {
 		return
 	}
 	if err := s.svc.SetProgress(r.Context(), id, req.Worker, req.LeaseGeneration, req.Data); err != nil {
@@ -196,7 +207,7 @@ func (s *Server) renew(w http.ResponseWriter, r *http.Request) {
 		Worker          string `json:"worker"`
 		LeaseGeneration int64  `json:"lease_generation"`
 	}
-	if !decodeRequestBody(w, r, &req) || !requireWorker(w, req.Worker) || !requireLeaseGeneration(w, req.LeaseGeneration) {
+	if !decodeRequestBody(w, r, &req) || !requireWorkerLease(w, req.Worker, req.LeaseGeneration) {
 		return
 	}
 

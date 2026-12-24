@@ -1,0 +1,27 @@
+# File size ratchet baseline — production .go files > 500 lines
+# outside renderinggen/internal/overlay (which has its own 800-line gate).
+# Refresh deliberately with RENDERINGGEN_UPDATE_FILE_SIZE_BASELINE=1 go test ./internal/architecture -run TestProductionFileSizeRatchet
+queue/client/client.go	787
+queue/client/worker.go	566
+queue/internal/repository/memory/repository.go	947
+queue/internal/repository/postgres/repository.go	754
+queue/scripts/claimbench/main.go	602
+renderinggen/cmd/renderinggen/bootstrap.go	611
+renderinggen/cmd/renderinggen/worker_pools.go	540
+renderinggen/internal/architecture/conformance.go	655
+renderinggen/internal/chronon/client.go	523
+renderinggen/internal/chronon/daemon_lanes.go	504
+renderinggen/internal/chronon/telemetry.go	628
+renderinggen/internal/drive/drive.go	526
+renderinggen/internal/geofeatures/geofeatures.go	638
+renderinggen/internal/media/probe.go	520
+renderinggen/internal/media/profile.go	574
+renderinggen/internal/motion/types.go	723
+renderinggen/internal/processor/cumulative_snapshot.go	505
+renderinggen/internal/processor/finalization.go	602
+renderinggen/internal/processor/prepare_stages.go	612
+renderinggen/internal/processor/processor.go	520
+renderinggen/internal/processor/segments.go	543
+renderinggen/internal/schemaval/schemaval.go	603
+renderinggen/internal/storage/storage.go	567
+renderinggen/internal/workspace/workspace.go	723

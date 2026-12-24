@@ -28,6 +28,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/timewindow"
+
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/geofeatures"
 )
 
@@ -106,8 +108,15 @@ func chainBoolParam(params map[string]any, key string) bool {
 //
 // stripPan clears the segment's own scene camera: the strip owns the camera,
 // and a second controller would fight the group track.
+// chainSegmentError is the single error shape for a failed chain segment.
+// Keeping it in one function prevents a format change from needing edits in
+// every lowering step.
+func chainSegmentError(chainID string, n int, err error) error {
+	return fmt.Errorf("overlay: chain item %q segment %d: %w", chainID, n, err)
+}
+
 func resolveChainSegment(ri resolvedItem, src *semanticPlan, registry *assetRegistry, seg chainSegment, n int, stripPan bool) (resolvedItem, ItemKind, error) {
-	if seg.DurationUS <= 0 || seg.StartUS < 0 || seg.StartUS > int64(^uint64(0)>>1)-seg.DurationUS {
+	if !(timewindow.Span{StartUS: seg.StartUS, DurationUS: seg.DurationUS}).Valid() {
 		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d has invalid timing", ri.Item.ID, n)
 	}
 	segEndUS := seg.StartUS + seg.DurationUS
@@ -128,19 +137,19 @@ func resolveChainSegment(ri resolvedItem, src *semanticPlan, registry *assetRegi
 	segSpec := templateSpecFor(segItem.Template)
 	segKind, err := segSpec.resolveKind(segItem.Kind, segID)
 	if err != nil {
-		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+		return resolvedItem{}, "", chainSegmentError(ri.Item.ID, n, err)
 	}
 	if strings.TrimSpace(segItem.Template) != "" && !segSpec.Registered {
 		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d names unknown template %q", ri.Item.ID, n, segItem.Template)
 	}
 	if err := validateTextElementContract(segItem); err != nil {
-		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+		return resolvedItem{}, "", chainSegmentError(ri.Item.ID, n, err)
 	}
 	if err := validateSemanticImageLayers(segItem, segKind); err != nil {
-		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+		return resolvedItem{}, "", chainSegmentError(ri.Item.ID, n, err)
 	}
 	if err := validateMapContract(segItem, segKind, src.Width, src.Height); err != nil {
-		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+		return resolvedItem{}, "", chainSegmentError(ri.Item.ID, n, err)
 	}
 	if isImageKind(segKind) {
 		segSpec.Family = PresetImage
@@ -150,23 +159,23 @@ func resolveChainSegment(ri resolvedItem, src *semanticPlan, registry *assetRegi
 	segParams := mergeSemanticParams(segItem.Params, segItem.Style)
 	segRI := resolvedItem{Item: segItem, Spec: segSpec, Kind: segKind, Params: segParams, Start: start, End: end}
 	if preset, err := presetFor(segItem, segSpec); err != nil {
-		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+		return resolvedItem{}, "", chainSegmentError(ri.Item.ID, n, err)
 	} else if preset != "" {
 		segRI.PresetID = preset
 		def, err := resolveOfficialPreset(preset, string(segSpec.Family))
 		if err != nil {
-			return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+			return resolvedItem{}, "", chainSegmentError(ri.Item.ID, n, err)
 		}
 		segRI.Preset = def
 	}
 	if err := validateChildCaptionStyles(segItem); err != nil {
-		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+		return resolvedItem{}, "", chainSegmentError(ri.Item.ID, n, err)
 	}
 	segHasImage := len(segItem.Assets) > 0
 	segHasCaption := itemHasCaption(segItem)
 	segParams = segParamsForKind(segParams, segKind, segHasImage, segHasCaption)
 	if err := validateTextRuntimeOverrides(segParams, segID, segKind, segRI.PresetID, segHasImage, segHasCaption); err != nil {
-		return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+		return resolvedItem{}, "", chainSegmentError(ri.Item.ID, n, err)
 	}
 	segRI.Params = segParams
 	// A chain owns N independent photos, so a chain-level image_backdrop is
@@ -187,7 +196,7 @@ func resolveChainSegment(ri resolvedItem, src *semanticPlan, registry *assetRegi
 	if (isEntityKind(segKind) || (isImageKind(segKind) && segItem.EntityStyleID != "")) && segItem.ImagePresetID != "" && len(segItem.Assets) > 0 {
 		def, err := resolveOfficialPreset(segItem.ImagePresetID, string(PresetImage))
 		if err != nil {
-			return resolvedItem{}, "", fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+			return resolvedItem{}, "", chainSegmentError(ri.Item.ID, n, err)
 		}
 		segRI.ImagePreset = def
 	}
@@ -216,7 +225,7 @@ func compileHandoffChain(ri resolvedItem, src *semanticPlan, registry *assetRegi
 		// this recurses at most one level.
 		layers, err := compileItem(segRI, src, registry, geoRegistry)
 		if err != nil {
-			return nil, fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+			return nil, chainSegmentError(ri.Item.ID, n, err)
 		}
 		// A typed date/metric attachment folded onto this card rides the
 		// segment's own image and window. The admission stored it under the
@@ -225,7 +234,7 @@ func compileHandoffChain(ri resolvedItem, src *semanticPlan, registry *assetRegi
 		// fades the value in together with the card.
 		layers, err = appendEditorialAttachmentLayers(segRI, src, layers)
 		if err != nil {
-			return nil, fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+			return nil, chainSegmentError(ri.Item.ID, n, err)
 		}
 		// The camera passes under between segments: stamp the fly-under
 		// dip + fade on every non-first segment's layers so the handoff
@@ -534,7 +543,7 @@ func compilePanChain(ri resolvedItem, src *semanticPlan, registry *assetRegistry
 		// this recurses at most one level.
 		layers, err := compileItem(segRI, &blind, registry, geoRegistry)
 		if err != nil {
-			return nil, fmt.Errorf("overlay: chain item %q segment %d: %w", ri.Item.ID, n, err)
+			return nil, chainSegmentError(ri.Item.ID, n, err)
 		}
 		attachmentParent := -1
 		if len(blind.editorialAttachments[segRI.Item.ID]) > 0 {

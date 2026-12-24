@@ -5,11 +5,10 @@ package main
 
 import (
 	"context"
-	"errors"
-	"math/rand"
 	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/config"
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/leaserenew"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/workerlog"
 )
@@ -25,17 +24,6 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	case <-t.C:
 		return true
 	}
-}
-
-// jitter20 spreads a backoff by ±20% so a fleet of workers restarting together
-// does not retry the queue in lockstep (thundering herd).
-func jitter20(d time.Duration) time.Duration {
-	if d <= 0 {
-		return d
-	}
-	delta := d / 5
-	j := (rand.Int63n(int64(2*delta+1)) - int64(delta))
-	return d + time.Duration(j)
 }
 
 // withLeaseVoid runs fn while renewing the job's lease in the background.
@@ -83,41 +71,10 @@ func withLeaseVoid(ctx context.Context, job *queue.Job, q *queue.Client, timings
 // (permanent — the job was requeued elsewhere) or the retry budget is spent.
 // Cancellation of ctx always reports false immediately.
 func renewWithRetry(ctx context.Context, jobID string, generation int64, q *queue.Client, interval time.Duration, timings config.PipelineConfig) bool {
-	maxAttempts := timings.LeaseRenewAttempts
-	if maxAttempts < 1 {
-		maxAttempts = 1
-	}
-	backoff := timings.LeaseRenewBackoff
-	if backoff <= 0 {
-		backoff = time.Second
-	}
-	for attempt := 1; ; attempt++ {
-		err := q.Renew(ctx, jobID, generation)
-		if err == nil {
-			return true
-		}
-		// A conflict means the lease is definitively gone (expired and
-		// requeued, completed, or owned by another worker): no retry helps.
-		if errors.Is(err, queue.RenewConflictError) {
-			return false
-		}
-		if attempt >= maxAttempts || ctx.Err() != nil {
-			return false
-		}
-		wait := jitter20(backoff)
-		workerlog.ByJobID(jobID).Warnf("lease renew attempt %d/%d failed, retrying in %s: %v", attempt, maxAttempts, wait, err)
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return false
-		case <-timer.C:
-		}
-		backoff *= 2
-		if backoff >= interval {
-			backoff = interval
-		}
-	}
+	return leaserenew.RenewWithRetry(ctx, q, jobID, generation, interval, leaserenew.Policy{
+		Attempts: timings.LeaseRenewAttempts,
+		Backoff:  timings.LeaseRenewBackoff,
+	})
 }
 
 // withLease is withLeaseVoid for functions returning an artifact.

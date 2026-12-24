@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/overlay/editoriallayers"
 )
 
 // These tests characterize attachEditorialMapCallouts BEFORE it is decomposed.
@@ -51,7 +53,7 @@ func mapCalloutComposition() editorialCompositionWire {
 	return editorialCompositionWire{
 		SchemaVersion: editorialCompositionSchemaV1,
 		CompositionID: "map-callout", SceneID: "scene-1",
-		Window: editorialCompositionWindow{StartUS: 0, DurationUS: 3_000_000},
+		Window: editoriallayers.Window{StartUS: 0, DurationUS: 3_000_000},
 		Members: []editorialCompositionMember{{
 			MemberID: "map", Kind: "map", StartUS: 0, DurationUS: 3_000_000,
 			Pins: []editorialMapPinWire{mapCalloutWire("target", 0, 0)},

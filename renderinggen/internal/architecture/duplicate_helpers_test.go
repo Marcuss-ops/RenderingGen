@@ -57,6 +57,66 @@ func TestFiniteUsesOneImplementation(t *testing.T) {
 	})
 }
 
+// TestTransitionHandlersShareTheWorkerLeaseGuard keeps the worker+lease guard in
+// one helper: the failPermanently handler once reimplemented it by hand and
+// silently returned 200 on a malformed body.
+func TestTransitionHandlersShareTheWorkerLeaseGuard(t *testing.T) {
+	text := readText(t, filepath.Join(RepoRoot(), "queue", "internal", "server", "transition_routes.go"))
+	if got := strings.Count(text, "requireWorkerLease(w, req.Worker, req.LeaseGeneration)"); got < 6 {
+		t.Fatalf("transition_routes.go must use requireWorkerLease in every transition handler; found %d uses", got)
+	}
+}
+
+// TestMicrosecondWindowValidationHasOneOwner keeps the overflow-safe span
+// predicate in internal/timewindow. A local maxInt64()/uint64(0)>>1 overflow
+// guard is how the editorial validators drifted apart before.
+func TestMicrosecondWindowValidationHasOneOwner(t *testing.T) {
+	owner := filepath.ToSlash(filepath.Join(RepoRoot(), "renderinggen", "internal", "timewindow", "timewindow.go"))
+	var offenders []string
+	walkProductionGo(t, filepath.Join(RepoRoot(), "renderinggen"), func(path, text string) {
+		if path == owner {
+			return
+		}
+		if strings.Contains(text, "uint64(0)>>1") || strings.Contains(text, "uint64(0) >> 1") || strings.Contains(text, "func maxInt64()") {
+			offenders = append(offenders, path)
+		}
+	})
+	if len(offenders) > 0 {
+		t.Fatalf("microsecond overflow guard must live in internal/timewindow only; found in %v", offenders)
+	}
+}
+
+// TestNoFloat64IntMinHelper rejects int64 min implemented through float64
+// conversion (precision loss beyond 2^53) instead of the builtin min.
+func TestNoFloat64IntMinHelper(t *testing.T) {
+	var offenders []string
+	walkProductionGo(t, filepath.Join(RepoRoot(), "renderinggen"), func(path, text string) {
+		if strings.Contains(text, "int64(math.Min(float64(") {
+			offenders = append(offenders, path)
+		}
+	})
+	if len(offenders) > 0 {
+		t.Fatalf("integer min must use the builtin min, not float64 conversion: %v", offenders)
+	}
+}
+
+// TestNoLocalStringMembershipHelper keeps string membership on slices.Contains.
+// A local containsString must either not exist or delegate to slices.Contains.
+func TestNoLocalStringMembershipHelper(t *testing.T) {
+	var offenders []string
+	walkProductionGo(t, filepath.Join(RepoRoot(), "renderinggen"), func(path, text string) {
+		if !strings.Contains(text, "func containsString(") {
+			return
+		}
+		if !strings.Contains(text, "slices.Contains(values, want)") {
+			offenders = append(offenders, path)
+		}
+	})
+	if len(offenders) > 0 {
+		t.Fatalf("string membership must use slices.Contains; local helper in %v", offenders)
+	}
+}
+
 func walkProductionGo(t *testing.T, root string, visit func(path, text string)) {
 	t.Helper()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
