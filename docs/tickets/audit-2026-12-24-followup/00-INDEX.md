@@ -24,6 +24,7 @@ Verifiche eseguite in questa sessione:
 - [x] [P1] [05 — Overflow int64 nella proiezione µs delle finestre legacy in millisecondi](05-P1-LEGACY-MS-WINDOW-OVERFLOW.md)
 - [x] [P2] [06 — `slugify` duplicata nei due comandi demo mappa](06-P2-CLI-SLUGIFY-SSOT.md)
 - [x] [P3] [07 — Wrapper locali residui di membership su `[]string`](07-P3-STRING-MEMBERSHIP-WRAPPERS.md)
+- [x] [P1] [08 — Decomposizione di 4 hotspot di complessità in `internal/overlay`](08-P1-OVERLAY-HOTSPOT-DECOMPOSITION.md)
 
 ## Esito atteso
 

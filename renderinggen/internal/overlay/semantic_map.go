@@ -227,112 +227,6 @@ var certifiedMapPresentationKeys = []struct {
 // contract on map items. Every field is optional (absent = legacy behaviour);
 // present fields must be internally consistent — per-pin timing may only
 // reference declared pins, and a group identity must be coherent.
-func validateMapPresentationParams(item semanticItem) error {
-	params := item.Params
-	if params == nil {
-		return nil
-	}
-	if raw, present := params["map_place"]; present {
-		place, ok := raw.(string)
-		// isSingleLineVisibleText already rejects a blank place, so a separate
-		// TrimSpace check restated one of its clauses.
-		if !ok || len(place) > 200 || !isSingleLineVisibleText(place) {
-			return fmt.Errorf("overlay: map item %q map_place must be non-blank single-line text of at most 200 bytes", item.ID)
-		}
-	}
-	for _, certifiedKey := range certifiedMapPresentationKeys {
-		raw, present := params[certifiedKey.key]
-		if !present {
-			continue
-		}
-		// The certified sets hold catalog ids, and mapcatalog.Load rejects a blank
-		// id, so membership already rejects "": an explicit emptiness test could
-		// never be the deciding clause.
-		if value, ok := raw.(string); !ok || !certifiedKey.certified[value] {
-			return fmt.Errorf("overlay: map item %q declares unsupported %s %v", item.ID, certifiedKey.key, raw)
-		}
-	}
-	if raw, present := params["map_fx"]; present {
-		fx, _ := raw.(string)
-		if _, also := params["map_animation"]; also {
-			return fmt.Errorf("overlay: map item %q declares both map_fx and map_animation; choose one map treatment", item.ID)
-		}
-		if item.Map.CameraMove != nil {
-			return fmt.Errorf("overlay: map item %q map_fx %q requires a static map (camera_move is not supported)", item.ID, fx)
-		}
-		pins := len(item.Map.Pins)
-		if fx == "city_network_expansion" {
-			if pins < 2 || pins > 8 {
-				return fmt.Errorf("overlay: map item %q map_fx %q requires 2..8 pins, got %d", item.ID, fx, pins)
-			}
-		} else if pins != 1 {
-			return fmt.Errorf("overlay: map item %q map_fx %q requires exactly one pin, got %d", item.ID, fx, pins)
-		}
-	}
-	pinIDs := make(map[string]bool, len(item.Map.Pins))
-	for _, pin := range item.Map.Pins {
-		pinIDs[pin.ID] = true
-	}
-	if raw, present := params["map_pin_timing"]; present {
-		timing, ok := raw.(map[string]any)
-		if !ok {
-			return fmt.Errorf("overlay: map item %q map_pin_timing must be an object keyed by pin id", item.ID)
-		}
-		for pinID, rawEntry := range timing {
-			if !pinIDs[pinID] {
-				return fmt.Errorf("overlay: map item %q map_pin_timing references undeclared pin %q", item.ID, pinID)
-			}
-			entry, ok := rawEntry.(map[string]any)
-			if !ok {
-				return fmt.Errorf("overlay: map item %q map_pin_timing[%q] must be an object", item.ID, pinID)
-			}
-			startUS, startOK := mapParamNumber(entry, "start_us")
-			durationUS, durationOK := mapParamNumber(entry, "duration_us")
-			if !startOK || !durationOK || startUS < 0 || durationUS <= 0 {
-				return fmt.Errorf("overlay: map item %q map_pin_timing[%q] requires start_us >= 0 and duration_us > 0", item.ID, pinID)
-			}
-			// Same invariant as PipelineGen ValidateMapPinTiming: a pin must end
-			// inside its own map window. Overflow-safe, no silent clamping;
-			// PipelineGen prevents this, RenderingGen rejects it. When the
-			// item carries no duration (legacy millisecond path unset),
-			// there is no window to enforce — skip rather than rejecting
-			// a well-formed pin schedule.
-			//
-			// One comparison, not three. start_us >= 0 and duration_us > 0 are
-			// enforced immediately above, so `start_us > map` and
-			// `duration_us > map` are both IMPLIED by `start_us+duration_us >
-			// map`; the three-way disjunction could never reject a pin the
-			// single sum check accepts.
-			mapStartUS, mapEndUS := itemWindowUS(item)
-			mapDurationUS := mapEndUS - mapStartUS
-			if mapDurationUS > 0 && startUS+durationUS > float64(mapDurationUS) {
-				return fmt.Errorf("overlay: map item %q map_pin_timing[%q] escapes the map window: start_us=%v duration_us=%v map_duration_us=%d", item.ID, pinID, startUS, durationUS, mapDurationUS)
-			}
-		}
-	}
-	if raw, present := params["map_group"]; present {
-		group, ok := raw.(map[string]any)
-		if !ok {
-			return fmt.Errorf("overlay: map item %q map_group must be an object", item.ID)
-		}
-		index, indexOK := mapParamNumber(group, "index")
-		count, countOK := mapParamNumber(group, "count")
-		size, sizeOK := mapParamNumber(group, "size")
-		// 1 <= index <= count already implies count >= 1: when index >= 1 a
-		// count below 1 fails index > count, and when index < 1 the earlier
-		// clause reports this same error.
-		if !indexOK || !countOK || !sizeOK || index < 1 || index > count || size < 1 {
-			return fmt.Errorf("overlay: map item %q map_group requires 1 <= index <= count and size >= 1", item.ID)
-		}
-	}
-	return nil
-}
-
-func mapParamNumber(entry map[string]any, key string) (float64, bool) {
-	value, ok := entry[key].(float64)
-	return value, ok
-}
-
 func validateMapAttribution(attribution string) error {
 	if !isSingleLineVisibleText(attribution) {
 		return fmt.Errorf("attribution must be non-blank single-line visible text")
@@ -488,13 +382,7 @@ func isSingleLineVisibleText(value string) bool {
 func validateMapLODs(item semanticItem, canvasWidth, canvasHeight int) error {
 	m := item.Map
 	if m.CameraMove == nil {
-		if len(m.LODs) != 0 || len(item.Assets) < 1 {
-			return fmt.Errorf("overlay: static map item %q requires a basemap asset and no LOD/camera metadata", item.ID)
-		}
-		if !validMapPNGAsset(item.Assets[0]) {
-			return fmt.Errorf("overlay: map item %q basemap must be a content-addressed local image/png asset", item.ID)
-		}
-		return nil
+		return validateStaticMapBasemap(item)
 	}
 	move := m.CameraMove
 	if len(m.LODs) < 2 || len(m.LODs) > maxMapLODCount || len(item.Assets) < len(m.LODs) {
@@ -513,6 +401,33 @@ func validateMapLODs(item semanticItem, canvasWidth, canvasHeight int) error {
 		move.StartZoom != float64(m.LODs[0].Zoom) || move.EndZoom != float64(m.LODs[len(m.LODs)-1].Zoom) {
 		return fmt.Errorf("overlay: camera map item %q zoom must increase from first to last LOD", item.ID)
 	}
+	if err := validateMapCameraEndpoints(item.ID, move); err != nil {
+		return err
+	}
+	if err := validateMapCameraScalars(item.ID, move); err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(m.LODs))
+	for index, lod := range m.LODs {
+		if err := validateMapLODEntry(item, move, index, lod, seen, canvasWidth, canvasHeight); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateStaticMapBasemap(item semanticItem) error {
+	m := item.Map
+	if len(m.LODs) != 0 || len(item.Assets) < 1 {
+		return fmt.Errorf("overlay: static map item %q requires a basemap asset and no LOD/camera metadata", item.ID)
+	}
+	if !validMapPNGAsset(item.Assets[0]) {
+		return fmt.Errorf("overlay: map item %q basemap must be a content-addressed local image/png asset", item.ID)
+	}
+	return nil
+}
+
+func validateMapCameraEndpoints(itemID string, move *SemanticMapCameraMove) error {
 	// Ordered slices, not map literals: Go randomises map iteration, so an item
 	// with two bad camera endpoints (or two bad camera scalars) would report a
 	// different first error on every run. A diagnostic that depends on the run
@@ -525,9 +440,13 @@ func validateMapLODs(item semanticItem, canvasWidth, canvasHeight int) error {
 		{"to", move.To},
 	} {
 		if err := validateMapPoint(endpoint.point.Latitude, endpoint.point.Longitude); err != nil {
-			return fmt.Errorf("overlay: map item %q camera %s: %w", item.ID, endpoint.name, err)
+			return fmt.Errorf("overlay: map item %q camera %s: %w", itemID, endpoint.name, err)
 		}
 	}
+	return nil
+}
+
+func validateMapCameraScalars(itemID string, move *SemanticMapCameraMove) error {
 	// The zoom fields are absent here on purpose: the zoom gate above already
 	// rejects every non-finite zoom (NaN never equals a LOD's integer zoom, a
 	// NaN end zoom fails the equality check, and +Inf exceeds the bound), so a
@@ -541,43 +460,64 @@ func validateMapLODs(item semanticItem, canvasWidth, canvasHeight int) error {
 		{"bearing_deg", move.BearingDeg},
 	} {
 		if !finite(field.value) {
-			return fmt.Errorf("overlay: map item %q camera %s must be finite", item.ID, field.name)
+			return fmt.Errorf("overlay: map item %q camera %s must be finite", itemID, field.name)
 		}
 	}
 	if math.Abs(move.StartTiltDeg) > 80 || math.Abs(move.EndTiltDeg) > 80 || math.Abs(move.BearingDeg) > 360 {
-		return fmt.Errorf("overlay: map item %q camera tilt/bearing is outside supported bounds", item.ID)
+		return fmt.Errorf("overlay: map item %q camera tilt/bearing is outside supported bounds", itemID)
 	}
-	seen := make(map[string]bool, len(m.LODs))
-	for index, lod := range m.LODs {
-		if lod.Zoom < 0 || lod.Zoom > 18 || (index > 0 && lod.Zoom <= m.LODs[index-1].Zoom) || lod.Width < 1 || lod.Height < 1 || lod.Width > maxMapRasterWidth || lod.Height > maxMapRasterHeight {
-			return fmt.Errorf("overlay: map item %q LOD[%d] has invalid zoom/order/dimensions", item.ID, index)
-		}
-		if err := validateMapPoint(lod.Center.Latitude, lod.Center.Longitude); err != nil {
-			return fmt.Errorf("overlay: map item %q LOD[%d]: %w", item.ID, index, err)
-		}
-		// Provenance is decided against the basemap, and validateMapContract has
-		// already proven the basemap's own licence non-blank and its attribution
-		// valid. A blank LOD licence can therefore never equal the basemap
-		// licence, and an invalid LOD attribution can never equal a valid basemap
-		// attribution: both are reported by the equality terms below with this
-		// same error, so neither needs a term of its own here.
-		if strings.TrimSpace(lod.SourceID) == "" || lod.SourceLicense != m.SourceLicense || lod.Attribution != m.Attribution {
-			return fmt.Errorf("overlay: map item %q LOD[%d] provenance and attribution must match the basemap", item.ID, index)
-		}
-		asset := item.Assets[index]
-		if asset.ID != lod.AssetID || seen[lod.AssetID] || !validMapPNGAsset(asset) {
-			return fmt.Errorf("overlay: map item %q LOD[%d] must name its unique local content-addressed PNG asset in order", item.ID, index)
-		}
-		seen[lod.AssetID] = true
-		window := geo.CenteredOn(lod.Center.Latitude, lod.Center.Longitude, lod.Zoom, lod.Width, lod.Height)
-		lowZoom, highZoom := mapLODActiveZoomRange(index, m.LODs, move)
-		if !mapLODWindowCoversMove(window, move, lowZoom, highZoom, canvasWidth, canvasHeight) {
-			return fmt.Errorf("overlay: map item %q LOD[%d] does not cover active camera viewport and transition interval", item.ID, index)
-		}
-		for pinIndex, pin := range m.Pins {
-			if !window.Contains(pin.Latitude, pin.Longitude) {
-				return fmt.Errorf("overlay: map item %q LOD[%d] does not cover pin[%d] %q", item.ID, index, pinIndex, pin.ID)
-			}
+	return nil
+}
+
+func validateMapLODEntry(item semanticItem, move *SemanticMapCameraMove, index int, lod SemanticMapLOD, seen map[string]bool, canvasWidth, canvasHeight int) error {
+	m := item.Map
+	if err := validateMapLODGeometry(m, item.ID, index, lod); err != nil {
+		return err
+	}
+	if err := validateMapLODAsset(item, index, lod, seen); err != nil {
+		return err
+	}
+	window := geo.CenteredOn(lod.Center.Latitude, lod.Center.Longitude, lod.Zoom, lod.Width, lod.Height)
+	lowZoom, highZoom := mapLODActiveZoomRange(index, m.LODs, move)
+	if !mapLODWindowCoversMove(window, move, lowZoom, highZoom, canvasWidth, canvasHeight) {
+		return fmt.Errorf("overlay: map item %q LOD[%d] does not cover active camera viewport and transition interval", item.ID, index)
+	}
+	return validateMapLODPins(item.ID, index, window, m.Pins)
+}
+
+func validateMapLODGeometry(m *SemanticMap, itemID string, index int, lod SemanticMapLOD) error {
+	if lod.Zoom < 0 || lod.Zoom > 18 || (index > 0 && lod.Zoom <= m.LODs[index-1].Zoom) || lod.Width < 1 || lod.Height < 1 || lod.Width > maxMapRasterWidth || lod.Height > maxMapRasterHeight {
+		return fmt.Errorf("overlay: map item %q LOD[%d] has invalid zoom/order/dimensions", itemID, index)
+	}
+	if err := validateMapPoint(lod.Center.Latitude, lod.Center.Longitude); err != nil {
+		return fmt.Errorf("overlay: map item %q LOD[%d]: %w", itemID, index, err)
+	}
+	return nil
+}
+
+func validateMapLODAsset(item semanticItem, index int, lod SemanticMapLOD, seen map[string]bool) error {
+	m := item.Map
+	// Provenance is decided against the basemap, and validateMapContract has
+	// already proven the basemap's own licence non-blank and its attribution
+	// valid. A blank LOD licence can therefore never equal the basemap
+	// licence, and an invalid LOD attribution can never equal a valid basemap
+	// attribution: both are reported by the equality terms below with this
+	// same error, so neither needs a term of its own here.
+	if strings.TrimSpace(lod.SourceID) == "" || lod.SourceLicense != m.SourceLicense || lod.Attribution != m.Attribution {
+		return fmt.Errorf("overlay: map item %q LOD[%d] provenance and attribution must match the basemap", item.ID, index)
+	}
+	asset := item.Assets[index]
+	if asset.ID != lod.AssetID || seen[lod.AssetID] || !validMapPNGAsset(asset) {
+		return fmt.Errorf("overlay: map item %q LOD[%d] must name its unique local content-addressed PNG asset in order", item.ID, index)
+	}
+	seen[lod.AssetID] = true
+	return nil
+}
+
+func validateMapLODPins(itemID string, lodIndex int, window geo.Window, pins []SemanticMapPin) error {
+	for pinIndex, pin := range pins {
+		if !window.Contains(pin.Latitude, pin.Longitude) {
+			return fmt.Errorf("overlay: map item %q LOD[%d] does not cover pin[%d] %q", itemID, lodIndex, pinIndex, pin.ID)
 		}
 	}
 	return nil

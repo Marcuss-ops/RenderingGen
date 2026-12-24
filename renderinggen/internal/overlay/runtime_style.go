@@ -82,60 +82,81 @@ func validateTextRuntimeOverrides(params map[string]any, itemID string, kind Ite
 	// Cursor controls are recognized only so they can fail closed on every item
 	// kind. Chronon has no caret primitive, so accepting them here would validate
 	// a control the renderer cannot draw.
-	for _, key := range runtimeUnsupportedTextStyleKeys {
-		if _, exists := params[key]; exists {
-			return fmt.Errorf("overlay: item %q params.%s is not supported by the Chronon text lowering; remove cursor controls", itemID, key)
-		}
+	if err := rejectUnsupportedTextRuntimeKeys(params, itemID); err != nil {
+		return err
 	}
-	captionedEntityImage := (isEntityKind(kind) || isImageKind(kind)) && hasImage && hasEntityCaption
 	if isShapeKind(kind) || isImageKind(kind) || isVideoKind(kind) || (isEntityKind(kind) && hasImage) {
-		imageKeys := make(map[string]bool, len(runtimeImageStyleKeys))
-		for _, key := range runtimeImageStyleKeys {
-			imageKeys[key] = true
-		}
-		for _, key := range runtimeTextStyleKeys {
-			if imageKeys[key] {
-				// Shared name (shadow_opacity): the image validator owns it
-				// on media layers, so it is not a text-layer trespass.
-				continue
-			}
-			value, exists := params[key]
-			if !exists {
-				continue
-			}
-			// The same predicate the chain scrubber uses decides whether the
-			// key may travel at all. Captioned entity images then validate the
-			// key with the text-layer rules, so the payload's font, glow,
-			// stroke, size and shadow reach the caption instead of falling
-			// back to preset constants.
-			if !textRuntimeKeyAllowedForKind(key, kind, hasImage, hasEntityCaption) {
-				return fmt.Errorf("overlay: item %q cannot apply text runtime override %q to a non-text layer", itemID, key)
-			}
-			if captionedEntityImage {
-				if err := validateRuntimeTextStyleKey(key, value, itemID); err != nil {
-					return err
-				}
-			}
-		}
-		if err := validateImageRuntimeOverrides(params, itemID); err != nil {
-			return err
-		}
-		return nil
+		return validateMediaTextRuntimeOverrides(params, itemID, kind, hasImage, hasEntityCaption)
 	}
 	// A semantic map lowers to one or more text layers (pin labels and
 	// attribution) alongside its basemap. Its run-level text style is therefore
 	// valid even though the map itself has no text preset; map roles provide
 	// their own geometry and fallback styling.
 	if isMapKind(kind) {
-		for _, key := range runtimeTextStyleKeys {
-			if value, exists := params[key]; exists {
-				if err := validateRuntimeTextStyleKey(key, value, itemID); err != nil {
-					return err
-				}
-			}
+		return validateMapTextRuntimeOverrides(params, itemID)
+	}
+	return validatePlainTextRuntimeOverrides(params, itemID, presetID)
+}
+
+func rejectUnsupportedTextRuntimeKeys(params map[string]any, itemID string) error {
+	for _, key := range runtimeUnsupportedTextStyleKeys {
+		if _, exists := params[key]; exists {
+			return fmt.Errorf("overlay: item %q params.%s is not supported by the Chronon text lowering; remove cursor controls", itemID, key)
 		}
+	}
+	return nil
+}
+
+func validateMediaTextRuntimeOverrides(params map[string]any, itemID string, kind ItemKind, hasImage, hasEntityCaption bool) error {
+	captionedEntityImage := (isEntityKind(kind) || isImageKind(kind)) && hasImage && hasEntityCaption
+	imageKeys := make(map[string]bool, len(runtimeImageStyleKeys))
+	for _, key := range runtimeImageStyleKeys {
+		imageKeys[key] = true
+	}
+	for _, key := range runtimeTextStyleKeys {
+		if err := validateMediaTextRuntimeKey(params, itemID, key, kind, hasImage, hasEntityCaption, captionedEntityImage, imageKeys); err != nil {
+			return err
+		}
+	}
+	return validateImageRuntimeOverrides(params, itemID)
+}
+
+func validateMediaTextRuntimeKey(params map[string]any, itemID, key string, kind ItemKind, hasImage, hasEntityCaption, captionedEntityImage bool, imageKeys map[string]bool) error {
+	if imageKeys[key] {
+		// Shared name (shadow_opacity): the image validator owns it
+		// on media layers, so it is not a text-layer trespass.
 		return nil
 	}
+	value, exists := params[key]
+	if !exists {
+		return nil
+	}
+	// The same predicate the chain scrubber uses decides whether the
+	// key may travel at all. Captioned entity images then validate the
+	// key with the text-layer rules, so the payload's font, glow,
+	// stroke, size and shadow reach the caption instead of falling
+	// back to preset constants.
+	if !textRuntimeKeyAllowedForKind(key, kind, hasImage, hasEntityCaption) {
+		return fmt.Errorf("overlay: item %q cannot apply text runtime override %q to a non-text layer", itemID, key)
+	}
+	if !captionedEntityImage {
+		return nil
+	}
+	return validateRuntimeTextStyleKey(key, value, itemID)
+}
+
+func validateMapTextRuntimeOverrides(params map[string]any, itemID string) error {
+	for _, key := range runtimeTextStyleKeys {
+		if value, exists := params[key]; exists {
+			if err := validateRuntimeTextStyleKey(key, value, itemID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validatePlainTextRuntimeOverrides(params map[string]any, itemID, presetID string) error {
 	for _, key := range runtimeTextStyleKeys {
 		value, exists := params[key]
 		if !exists {

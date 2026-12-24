@@ -157,7 +157,6 @@ internal/overlay/runtime_style.go	decodeRuntimeTextStyle	28	35
 internal/overlay/runtime_style.go	runtimeBackgroundPadding	11	0
 internal/overlay/runtime_style.go	textRuntimeKeyAllowedForKind	14	0
 internal/overlay/runtime_style.go	validateRuntimeImageStyleKey	12	0
-internal/overlay/runtime_style.go	validateTextRuntimeOverrides	27	47
 internal/overlay/scene_camera_rig.go	applyDepthGroups	13	30
 internal/overlay/scene_camera_rig.go	compileSceneCamera	22	22
 internal/overlay/scene_camera_rig.go	lowerNullRig	18	31
@@ -211,9 +210,8 @@ internal/overlay/semantic_image_effects.go	imageCaptionStyleParams	19	31
 internal/overlay/semantic_image_effects.go	resolveImageCaptionLayout	13	0
 internal/overlay/semantic_map.go	resolveMapLabelPlacements	11	22
 internal/overlay/semantic_map.go	validateMapContract	32	35
-internal/overlay/semantic_map.go	validateMapLODs	42	40
+internal/overlay/semantic_map.go	validateMapLODs	17	0
 internal/overlay/semantic_map.go	validateMapPin	22	20
-internal/overlay/semantic_map.go	validateMapPresentationParams	37	49
 internal/overlay/semantic_map.go	validateMapTextBackground	16	0
 internal/overlay/semantic_map.go	validateMapTextFont	11	0
 internal/overlay/semantic_map.go	validateMapTextShadow	14	0
@@ -242,7 +240,7 @@ internal/overlay/shape_colors_gradients.go	parseGradientOpacityStops	19	18
 internal/overlay/shape_colors_gradients.go	parseGradientTupleStops	11	0
 internal/overlay/shape_colors_gradients.go	parseRGBA	13	16
 internal/overlay/shape_params.go	applyArrowParams	18	24
-internal/overlay/shape_params.go	applyChartParams	31	53
+internal/overlay/shape_params.go	applyChartParams	11	0
 internal/overlay/shape_params.go	applyWorldMapParams	14	0
 internal/overlay/shape_path.go	parsePathCommand	20	22
 internal/overlay/shape_resolve_stages.go	applyShapePaint	29	44

@@ -215,71 +215,111 @@ func applyArrowParams(shape *LayerShape, ri resolvedItem, shapeType string) erro
 // applyChartParams lowers and validates the chart data/colors block.
 func applyChartParams(shape *LayerShape, ri resolvedItem, shapeType string) error {
 	chartRaw, chartExists := ri.Params["chart"]
-	if shapeType == "chart" || chartExists {
-		srcMap, ok := chartRaw.(map[string]any)
-		if !ok && chartExists {
-			return fmt.Errorf("overlay: item %q chart must be an object", ri.Item.ID)
-		}
-		if srcMap == nil {
-			srcMap = ri.Params
-		}
-		for key := range srcMap {
-			switch key {
-			case "chart_type", "type", "data", "colors":
-			default:
-				return fmt.Errorf("overlay: item %q chart has unsupported property %q", ri.Item.ID, key)
-			}
-		}
-		cType := "bar"
-		if rawChartType, exists := srcMap["chart_type"]; exists {
-			value, ok := rawChartType.(string)
-			if !ok || value != "bar" && value != "line" && value != "pie" && value != "donut" {
-				return fmt.Errorf("overlay: item %q chart_type is unsupported", ri.Item.ID)
-			}
-			cType = value
-		} else if rawChartType, exists := srcMap["type"]; exists && rawChartType != "chart" {
-			value, ok := rawChartType.(string)
-			if !ok || value != "bar" && value != "line" && value != "pie" && value != "donut" {
-				return fmt.Errorf("overlay: item %q chart type is unsupported", ri.Item.ID)
-			}
-			cType = value
-		}
-		var data []float64
-		if rawData, exists := srcMap["data"]; exists {
-			dRaw, ok := rawData.([]any)
-			if !ok {
-				return fmt.Errorf("overlay: item %q chart data must be an array", ri.Item.ID)
-			}
-			for _, value := range dRaw {
-				f, err := toFloat(value)
-				if err != nil || !finite(f) {
-					return fmt.Errorf("overlay: item %q chart data values must be finite numbers", ri.Item.ID)
-				}
-				data = append(data, f)
-			}
-		}
-		var colors [][]float64
-		if rawColors, exists := srcMap["colors"]; exists {
-			colRaw, ok := rawColors.([]any)
-			if !ok {
-				return fmt.Errorf("overlay: item %q chart colors must be an array", ri.Item.ID)
-			}
-			for _, color := range colRaw {
-				rgba, err := parseRGBA(color)
-				if err != nil {
-					return fmt.Errorf("overlay: item %q chart color is invalid: %w", ri.Item.ID, err)
-				}
-				colors = append(colors, rgba)
-			}
-		}
-		if len(data) == 0 {
-			return fmt.Errorf("overlay: item %q chart requires non-empty data", ri.Item.ID)
-		}
-		shape.Chart = &LayerChart{
-			ChartType: cType,
-			Data:      data,
-			Colors:    colors,
+	if shapeType != "chart" && !chartExists {
+		return nil
+	}
+	srcMap, ok := chartRaw.(map[string]any)
+	if !ok && chartExists {
+		return fmt.Errorf("overlay: item %q chart must be an object", ri.Item.ID)
+	}
+	if srcMap == nil {
+		srcMap = ri.Params
+	}
+	if err := validateChartKeys(srcMap, ri.Item.ID); err != nil {
+		return err
+	}
+	cType, err := resolveChartType(srcMap, ri.Item.ID)
+	if err != nil {
+		return err
+	}
+	data, err := parseChartData(srcMap, ri.Item.ID)
+	if err != nil {
+		return err
+	}
+	colors, err := parseChartColors(srcMap, ri.Item.ID)
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 {
+		return fmt.Errorf("overlay: item %q chart requires non-empty data", ri.Item.ID)
+	}
+	shape.Chart = &LayerChart{
+		ChartType: cType,
+		Data:      data,
+		Colors:    colors,
+	}
+	return nil
+}
+
+func validateChartKeys(srcMap map[string]any, itemID string) error {
+	for key := range srcMap {
+		switch key {
+		case "chart_type", "type", "data", "colors":
+		default:
+			return fmt.Errorf("overlay: item %q chart has unsupported property %q", itemID, key)
 		}
 	}
 	return nil
+}
+
+func resolveChartType(srcMap map[string]any, itemID string) (string, error) {
+	if rawChartType, exists := srcMap["chart_type"]; exists {
+		value, ok := rawChartType.(string)
+		if !ok || !validChartType(value) {
+			return "", fmt.Errorf("overlay: item %q chart_type is unsupported", itemID)
+		}
+		return value, nil
+	}
+	if rawChartType, exists := srcMap["type"]; exists && rawChartType != "chart" {
+		value, ok := rawChartType.(string)
+		if !ok || !validChartType(value) {
+			return "", fmt.Errorf("overlay: item %q chart type is unsupported", itemID)
+		}
+		return value, nil
+	}
+	return "bar", nil
+}
+
+func validChartType(value string) bool {
+	return value == "bar" || value == "line" || value == "pie" || value == "donut"
+}
+
+func parseChartData(srcMap map[string]any, itemID string) ([]float64, error) {
+	rawData, exists := srcMap["data"]
+	if !exists {
+		return nil, nil
+	}
+	dRaw, ok := rawData.([]any)
+	if !ok {
+		return nil, fmt.Errorf("overlay: item %q chart data must be an array", itemID)
+	}
+	var data []float64
+	for _, value := range dRaw {
+		f, err := toFloat(value)
+		if err != nil || !finite(f) {
+			return nil, fmt.Errorf("overlay: item %q chart data values must be finite numbers", itemID)
+		}
+		data = append(data, f)
+	}
+	return data, nil
+}
+
+func parseChartColors(srcMap map[string]any, itemID string) ([][]float64, error) {
+	rawColors, exists := srcMap["colors"]
+	if !exists {
+		return nil, nil
+	}
+	colRaw, ok := rawColors.([]any)
+	if !ok {
+		return nil, fmt.Errorf("overlay: item %q chart colors must be an array", itemID)
+	}
+	var colors [][]float64
+	for _, color := range colRaw {
+		rgba, err := parseRGBA(color)
+		if err != nil {
+			return nil, fmt.Errorf("overlay: item %q chart color is invalid: %w", itemID, err)
+		}
+		colors = append(colors, rgba)
+	}
+	return colors, nil
 }
