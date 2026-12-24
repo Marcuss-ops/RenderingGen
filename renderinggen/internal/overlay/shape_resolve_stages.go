@@ -60,103 +60,121 @@ func resolveShapeCanvas(ri resolvedItem, src *semanticPlan) (float64, float64, [
 // applyShapeProceduralParams lowers the shape-family parameters (points,
 // rotations, radii, arcs and device frames) onto the layer shape.
 func applyShapeProceduralParams(shape *LayerShape, ri resolvedItem, shapeType string, width, height float64) error {
-	// 1. Procedural bounds checks
-	if ptsRaw, ok := ri.Params["points"]; ok {
-		pts, err := toInt(ptsRaw)
-		if err != nil || pts < 3 || pts > 64 {
-			return fmt.Errorf("overlay: item %q shape.points %v must be in [3, 64]", ri.Item.ID, ptsRaw)
+	if err := applyShapePoints(shape, ri); err != nil {
+		return err
+	}
+	if err := applyShapeOptionalNumbers(shape, ri); err != nil {
+		return err
+	}
+	if err := applyShapeRadius(shape, ri, shapeType, width, height); err != nil {
+		return err
+	}
+	if err := applyShapeCornerRadius(shape, ri, width, height); err != nil {
+		return err
+	}
+	return applyShapeDeviceFrame(shape, ri, shapeType)
+}
+
+func applyShapePoints(shape *LayerShape, ri resolvedItem) error {
+	ptsRaw, ok := ri.Params["points"]
+	if !ok {
+		return nil
+	}
+	pts, err := toInt(ptsRaw)
+	if err != nil || pts < 3 || pts > 64 {
+		return fmt.Errorf("overlay: item %q shape.points %v must be in [3, 64]", ri.Item.ID, ptsRaw)
+	}
+	shape.Points = pts
+	return nil
+}
+
+func applyShapeOptionalNumbers(shape *LayerShape, ri resolvedItem) error {
+	numbers := []struct {
+		primary string
+		dst     *float64
+		min     float64
+		max     float64
+		aliases []string
+	}{
+		{"rotation_degrees", &shape.RotationDeg, math.Inf(-1), math.Inf(1), []string{"rotation", "shape_rotation_deg"}},
+		{"inner_radius_ratio", &shape.InnerRadius, 0.05, 0.95, nil},
+		{"grid_spacing", &shape.GridSpacing, 4, 512, []string{"spacing"}},
+		{"grid_line_width", &shape.GridLineWidth, 0.25, 32, []string{"line_width"}},
+		{"dot_radius", &shape.DotRadius, 0.5, 64, []string{"dotRadius"}},
+		{"arc_start_deg", &shape.ArcStartDeg, math.Inf(-1), math.Inf(1), []string{"start_deg"}},
+		{"arc_sweep_deg", &shape.ArcSweepDeg, 1, 359.9, []string{"sweep_deg"}},
+		{"arc_thickness", &shape.ArcThickness, 0, 10000, []string{"thickness"}},
+	}
+	for _, number := range numbers {
+		value, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, number.primary, number.min, number.max, append([]string{number.primary}, number.aliases...)...)
+		if err != nil {
+			return err
 		}
-		shape.Points = pts
+		if ok {
+			*number.dst = value
+		}
 	}
+	return nil
+}
 
-	if rot, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "rotation_degrees", math.Inf(-1), math.Inf(1), "rotation_degrees", "rotation", "shape_rotation_deg"); err != nil {
-		return err
-	} else if ok {
-		shape.RotationDeg = rot
-	}
-	if ir, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "inner_radius_ratio", 0.05, 0.95, "inner_radius_ratio"); err != nil {
-		return err
-	} else if ok {
-		shape.InnerRadius = ir
-	}
-	if sp, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "grid_spacing", 4, 512, "grid_spacing", "spacing"); err != nil {
-		return err
-	} else if ok {
-		shape.GridSpacing = sp
-	}
-	if lw, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "grid_line_width", 0.25, 32, "grid_line_width", "line_width"); err != nil {
-		return err
-	} else if ok {
-		shape.GridLineWidth = lw
-	}
-	if dr, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "dot_radius", 0.5, 64, "dot_radius", "dotRadius"); err != nil {
-		return err
-	} else if ok {
-		shape.DotRadius = dr
-	}
-	if st, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "arc_start_deg", math.Inf(-1), math.Inf(1), "arc_start_deg", "start_deg"); err != nil {
-		return err
-	} else if ok {
-		shape.ArcStartDeg = st
-	}
-	if sw, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "arc_sweep_deg", 1, 359.9, "arc_sweep_deg", "sweep_deg"); err != nil {
-		return err
-	} else if ok {
-		shape.ArcSweepDeg = sw
-	}
-	if th, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "arc_thickness", 0, 10000, "arc_thickness", "thickness"); err != nil {
-		return err
-	} else if ok {
-		shape.ArcThickness = th
-	}
-
+func applyShapeRadius(shape *LayerShape, ri resolvedItem, shapeType string, width, height float64) error {
 	maxRad := math.Min(width, height) * 0.5
-	if rad, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "radius", 0, math.Inf(1), "radius"); err != nil {
+	rad, ok, err := optionalShapeNumber(ri.Params, ri.Item.ID, "radius", 0, math.Inf(1), "radius")
+	if err != nil {
 		return err
-	} else if ok {
+	}
+	if ok {
 		if shapeType == "rounded_rect" && rad > maxRad {
 			return fmt.Errorf("overlay: item %q rounded_rect radius %v exceeds half the smaller dimension %v", ri.Item.ID, rad, maxRad)
 		}
 		shape.Radius = rad
 	}
+	return nil
+}
 
-	if crRaw, ok := ri.Params["corner_radius"]; ok {
-		cr, err := parse4Floats(crRaw)
-		if err != nil {
-			return fmt.Errorf("overlay: item %q shape.corner_radius must contain [tl, tr, br, bl]: %w", ri.Item.ID, err)
-		}
-		// parse4Floats is the only source of cr and it rejects a non-finite
-		// component before returning, so every entry here is already finite.
-		for i, c := range cr {
-			if c < 0 || c > maxRad {
-				return fmt.Errorf("overlay: item %q corner_radius[%d]=%v outside [0, %v]", ri.Item.ID, i, c, maxRad)
-			}
-		}
-		shape.CornerRadius = cr
+func applyShapeCornerRadius(shape *LayerShape, ri resolvedItem, width, height float64) error {
+	crRaw, ok := ri.Params["corner_radius"]
+	if !ok {
+		return nil
 	}
-
-	if shapeType == "device_frame" || ri.Params["device_frame_kind"] != nil || ri.Params["device"] != nil {
-		dfKind := stringParam(ri.Params, "device_frame_kind", "")
-		if dfKind == "" {
-			dfKind = stringParam(ri.Params, "device", "phone")
-		}
-		if dfKind != "phone" && dfKind != "browser" && dfKind != "window" {
-			return fmt.Errorf("overlay: item %q device_frame_kind must be phone or browser", ri.Item.ID)
-		}
-		shape.DeviceFrame = dfKind
-		shape.Device = dfKind
-		chrome := true
-		if rawChrome, exists := ri.Params["chrome"]; exists {
-			value, ok := rawChrome.(bool)
-			if !ok {
-				return fmt.Errorf("overlay: item %q device_frame chrome must be a boolean", ri.Item.ID)
-			}
-			chrome = value
-		}
-
-		shape.Chrome = &chrome
+	cr, err := parse4Floats(crRaw)
+	if err != nil {
+		return fmt.Errorf("overlay: item %q shape.corner_radius must contain [tl, tr, br, bl]: %w", ri.Item.ID, err)
 	}
+	// parse4Floats is the only source of cr and it rejects a non-finite
+	// component before returning, so every entry here is already finite.
+	maxRad := math.Min(width, height) * 0.5
+	for i, c := range cr {
+		if c < 0 || c > maxRad {
+			return fmt.Errorf("overlay: item %q corner_radius[%d]=%v outside [0, %v]", ri.Item.ID, i, c, maxRad)
+		}
+	}
+	shape.CornerRadius = cr
+	return nil
+}
 
+func applyShapeDeviceFrame(shape *LayerShape, ri resolvedItem, shapeType string) error {
+	if shapeType != "device_frame" && ri.Params["device_frame_kind"] == nil && ri.Params["device"] == nil {
+		return nil
+	}
+	dfKind := stringParam(ri.Params, "device_frame_kind", "")
+	if dfKind == "" {
+		dfKind = stringParam(ri.Params, "device", "phone")
+	}
+	if dfKind != "phone" && dfKind != "browser" && dfKind != "window" {
+		return fmt.Errorf("overlay: item %q device_frame_kind must be phone or browser", ri.Item.ID)
+	}
+	shape.DeviceFrame = dfKind
+	shape.Device = dfKind
+	chrome := true
+	if rawChrome, exists := ri.Params["chrome"]; exists {
+		value, ok := rawChrome.(bool)
+		if !ok {
+			return fmt.Errorf("overlay: item %q device_frame chrome must be a boolean", ri.Item.ID)
+		}
+		chrome = value
+	}
+	shape.Chrome = &chrome
 	return nil
 }
 

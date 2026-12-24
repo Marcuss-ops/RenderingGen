@@ -38,47 +38,107 @@ type imageBackdropSpec struct {
 }
 
 func parseImageBackdrop(ri resolvedItem, src *semanticPlan, registry *assetRegistry) (*imageBackdropSpec, error) {
-	raw, requested := ri.Params["image_backdrop"]
-	if !requested || raw == nil {
-		return nil, nil
-	}
-	if src == nil || src.Width <= 0 || src.Height <= 0 {
-		return nil, fmt.Errorf("overlay: image_backdrop requires a positive canvas")
-	}
-	params, ok := raw.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("overlay: item %q image_backdrop must be an object", ri.Item.ID)
-	}
-	for key := range params {
-		if key != "zoom" && key != "blur_px" && key != "grid" && key != "asset_id" {
-			return nil, fmt.Errorf("overlay: item %q image_backdrop has unsupported property %q", ri.Item.ID, key)
-		}
+	params, ok, err := resolveImageBackdropParams(ri, src)
+	if err != nil || !ok {
+		return nil, err
 	}
 	spec := &imageBackdropSpec{
 		zoom: defaultSingleImageBackdropZoom,
 		blur: defaultSingleImageBackdropBlur,
 	}
+	if err := parseBackdropNumbers(params, ri.Item.ID, spec); err != nil {
+		return nil, err
+	}
+	if err := parseBackdropAsset(ri, params, registry, spec); err != nil {
+		return nil, err
+	}
+	if err := parseBackdropGridOption(params, ri.Item.ID, spec); err != nil {
+		return nil, err
+	}
+	return spec, nil
+}
+
+func resolveImageBackdropParams(ri resolvedItem, src *semanticPlan) (map[string]any, bool, error) {
+	raw, requested := ri.Params["image_backdrop"]
+	if !requested || raw == nil {
+		return nil, false, nil
+	}
+	if src == nil || src.Width <= 0 || src.Height <= 0 {
+		return nil, false, fmt.Errorf("overlay: image_backdrop requires a positive canvas")
+	}
+	params, ok := raw.(map[string]any)
+	if !ok {
+		return nil, false, fmt.Errorf("overlay: item %q image_backdrop must be an object", ri.Item.ID)
+	}
+	if err := validateBackdropProperties(params, ri.Item.ID); err != nil {
+		return nil, false, err
+	}
+	return params, true, nil
+}
+
+func parseBackdropGridOption(params map[string]any, itemID string, spec *imageBackdropSpec) error {
+	gridRaw, hasGrid := params["grid"]
+	if !hasGrid || gridRaw == nil {
+		return nil
+	}
+	grid, err := parseBackdropGrid(gridRaw, itemID)
+	if err != nil {
+		return err
+	}
+	spec.grid = grid
+	return nil
+}
+
+func validateBackdropProperties(params map[string]any, itemID string) error {
+	for key := range params {
+		if key != "zoom" && key != "blur_px" && key != "grid" && key != "asset_id" {
+			return fmt.Errorf("overlay: item %q image_backdrop has unsupported property %q", itemID, key)
+		}
+	}
+	return nil
+}
+
+func parseBackdropNumbers(params map[string]any, itemID string, spec *imageBackdropSpec) error {
+	if err := parseBackdropZoom(params, itemID, spec); err != nil {
+		return err
+	}
+	return parseBackdropBlur(params, itemID, spec)
+}
+
+func parseBackdropZoom(params map[string]any, itemID string, spec *imageBackdropSpec) error {
+	value, exists := params["zoom"]
+	if !exists {
+		return nil
+	}
+	zoom, valid := numericValue(value)
+	if !valid || !finite(zoom) || zoom < 1 || zoom > maxSingleImageBackdropZoom {
+		return fmt.Errorf("overlay: item %q image_backdrop.zoom must be within [1,%g]", itemID, maxSingleImageBackdropZoom)
+	}
+	spec.zoom = zoom
+	return nil
+}
+
+func parseBackdropBlur(params map[string]any, itemID string, spec *imageBackdropSpec) error {
+	value, exists := params["blur_px"]
+	if !exists {
+		return nil
+	}
+	blur, valid := numericValue(value)
+	if !valid || !finite(blur) || blur < 6 || blur > maxSingleImageBackdropBlur {
+		return fmt.Errorf("overlay: item %q image_backdrop.blur_px must be within [6,%g]", itemID, maxSingleImageBackdropBlur)
+	}
+	spec.blur = blur
+	return nil
+}
+
+func parseBackdropAsset(ri resolvedItem, params map[string]any, registry *assetRegistry, spec *imageBackdropSpec) error {
 	backdropAssetID := ""
 	if value, exists := params["asset_id"]; exists && value != nil {
 		id, ok := value.(string)
 		if !ok || id == "" {
-			return nil, fmt.Errorf("overlay: item %q image_backdrop.asset_id must be a non-empty string", ri.Item.ID)
+			return fmt.Errorf("overlay: item %q image_backdrop.asset_id must be a non-empty string", ri.Item.ID)
 		}
 		backdropAssetID = id
-	}
-	if value, exists := params["zoom"]; exists {
-		var valid bool
-		spec.zoom, valid = numericValue(value)
-		if !valid || !finite(spec.zoom) || spec.zoom < 1 || spec.zoom > maxSingleImageBackdropZoom {
-			return nil, fmt.Errorf("overlay: item %q image_backdrop.zoom must be within [1,%g]", ri.Item.ID, maxSingleImageBackdropZoom)
-		}
-	}
-	if value, exists := params["blur_px"]; exists {
-		var valid bool
-		spec.blur, valid = numericValue(value)
-		if !valid || !finite(spec.blur) || spec.blur < 6 || spec.blur > maxSingleImageBackdropBlur {
-			return nil, fmt.Errorf("overlay: item %q image_backdrop.blur_px must be within [6,%g]", ri.Item.ID, maxSingleImageBackdropBlur)
-		}
 	}
 	if backdropAssetID != "" {
 		found := false
@@ -91,19 +151,14 @@ func parseImageBackdrop(ri resolvedItem, src *semanticPlan, registry *assetRegis
 			}
 		}
 		if !found {
-			return nil, fmt.Errorf("overlay: item %q image_backdrop.asset_id %q references an undeclared asset", ri.Item.ID, backdropAssetID)
+			return fmt.Errorf("overlay: item %q image_backdrop.asset_id %q references an undeclared asset", ri.Item.ID, backdropAssetID)
 		}
-	} else if len(ri.Item.Assets) > 0 {
+		return nil
+	}
+	if len(ri.Item.Assets) > 0 {
 		spec.assetPath = registry.Path(ri.Item.Assets[0].ID)
 	}
-	if gridRaw, hasGrid := params["grid"]; hasGrid && gridRaw != nil {
-		grid, err := parseBackdropGrid(gridRaw, ri.Item.ID)
-		if err != nil {
-			return nil, err
-		}
-		spec.grid = grid
-	}
-	return spec, nil
+	return nil
 }
 
 // layer builds the full-canvas blurred copy for one asset and window. The

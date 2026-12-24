@@ -44,66 +44,111 @@ func applyFrameTreatment(layer *Layer, frame *semanticSourceFrame) error {
 	if frame == nil {
 		return nil
 	}
+	if err := validateFrameDeclaration(frame); err != nil {
+		return err
+	}
+	clipRadius, err := applyFrameBorder(layer, frame)
+	if err != nil {
+		return err
+	}
+	if clipRadius > 0 {
+		layer.Radius = clipRadius
+	}
+	applyFrameStroke(layer, frame)
+	if err := applyFrameShadows(layer, frame); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateFrameDeclaration(frame *semanticSourceFrame) error {
 	if frame.Shadow != nil && len(frame.Shadows) > 0 {
 		return fmt.Errorf("frame accepts either shadow or shadows, not both")
 	}
 	if len(frame.Shadows) > maxFrameShadows {
 		return fmt.Errorf("frame shadows accepts at most %d entries", maxFrameShadows)
 	}
-	if frame.Border == nil && frame.Shadow == nil && len(frame.Shadows) == 0 &&
-		frame.Stroke == nil && frame.ClipRadiusPX == 0 {
+	if !frameHasAnyTreatment(frame) {
 		return fmt.Errorf("frame requires border, shadow, shadows, stroke, or clip_radius_px")
 	}
-	if frame.Stroke != nil {
-		stroke := frame.Stroke
-		if !finite(stroke.WidthPX) || stroke.WidthPX < 0 || stroke.WidthPX > maxFrameStrokeWidth {
-			return fmt.Errorf("frame stroke width_px must be within [0,%g]", maxFrameStrokeWidth)
-		}
-		if !isHexColor(stroke.Color) {
-			return fmt.Errorf("frame stroke color %q must be #RRGGBB", stroke.Color)
-		}
+	if err := validateFrameStrokeDeclaration(frame.Stroke); err != nil {
+		return err
 	}
 	// Validate clip_radius_px range (same ceiling as border.radius_px).
 	if !finite(frame.ClipRadiusPX) || frame.ClipRadiusPX < 0 || frame.ClipRadiusPX > maxFrameRadius {
 		return fmt.Errorf("frame clip_radius_px must be within [0,%g]", maxFrameRadius)
 	}
+	return nil
+}
+
+func frameHasAnyTreatment(frame *semanticSourceFrame) bool {
+	return frame.Border != nil || frame.Shadow != nil || len(frame.Shadows) > 0 ||
+		frame.Stroke != nil || frame.ClipRadiusPX != 0
+}
+
+func validateFrameStrokeDeclaration(stroke *semanticFrameStroke) error {
+	if stroke == nil {
+		return nil
+	}
+	if !finite(stroke.WidthPX) || stroke.WidthPX < 0 || stroke.WidthPX > maxFrameStrokeWidth {
+		return fmt.Errorf("frame stroke width_px must be within [0,%g]", maxFrameStrokeWidth)
+	}
+	if !isHexColor(stroke.Color) {
+		return fmt.Errorf("frame stroke color %q must be #RRGGBB", stroke.Color)
+	}
+	return nil
+}
+
+func applyFrameBorder(layer *Layer, frame *semanticSourceFrame) (float64, error) {
 	// Start with the standalone clip bounding-box radius.
 	clipRadius := frame.ClipRadiusPX
-	if frame.Border != nil {
-		border := frame.Border
-		if !finite(border.WidthPX) || border.WidthPX < 0 || border.WidthPX > maxFrameBorderWidth {
-			return fmt.Errorf("frame border width_px must be within [0,%g]", maxFrameBorderWidth)
-		}
-		if !finite(border.RadiusPX) || border.RadiusPX < 0 || border.RadiusPX > maxFrameRadius {
-			return fmt.Errorf("frame border radius_px must be within [0,%g]", maxFrameRadius)
-		}
-		if !isHexColor(border.Color) {
-			return fmt.Errorf("frame border color %q must be #RRGGBB", border.Color)
-		}
-		if border.WidthPX > 0 {
-			style := ensureLayerStyle(layer)
-			style.Background = &LayerBackground{
-				Color:   border.Color,
-				Radius:  border.RadiusPX,
-				Padding: []float64{border.WidthPX, border.WidthPX},
-			}
-		}
-		// Concentric inner radius: the clip's corners nest inside the frame's.
-		// When clip_radius_px is also declared, the larger value wins so the
-		// caller can always guarantee a minimum bounding-box rounding.
-		if inner := border.RadiusPX - border.WidthPX; inner > clipRadius {
-			clipRadius = inner
+	if frame.Border == nil {
+		return clipRadius, nil
+	}
+	border := frame.Border
+	if err := validateFrameBorder(border); err != nil {
+		return 0, err
+	}
+	if border.WidthPX > 0 {
+		style := ensureLayerStyle(layer)
+		style.Background = &LayerBackground{
+			Color:   border.Color,
+			Radius:  border.RadiusPX,
+			Padding: []float64{border.WidthPX, border.WidthPX},
 		}
 	}
-	if clipRadius > 0 {
-		layer.Radius = clipRadius
+	// Concentric inner radius: the clip's corners nest inside the frame's.
+	// When clip_radius_px is also declared, the larger value wins so the
+	// caller can always guarantee a minimum bounding-box rounding.
+	if inner := border.RadiusPX - border.WidthPX; inner > clipRadius {
+		clipRadius = inner
 	}
+	return clipRadius, nil
+}
+
+func validateFrameBorder(border *semanticFrameBorder) error {
+	if !finite(border.WidthPX) || border.WidthPX < 0 || border.WidthPX > maxFrameBorderWidth {
+		return fmt.Errorf("frame border width_px must be within [0,%g]", maxFrameBorderWidth)
+	}
+	if !finite(border.RadiusPX) || border.RadiusPX < 0 || border.RadiusPX > maxFrameRadius {
+		return fmt.Errorf("frame border radius_px must be within [0,%g]", maxFrameRadius)
+	}
+	if !isHexColor(border.Color) {
+		return fmt.Errorf("frame border color %q must be #RRGGBB", border.Color)
+	}
+	return nil
+}
+
+func applyFrameStroke(layer *Layer, frame *semanticSourceFrame) {
 	if frame.Stroke != nil && frame.Stroke.WidthPX > 0 {
 		// The requested stroke follows the actual visible perimeter, including
 		// an inset border's inner edge. Use the resolved clip radius, not the
 		// optional standalone radius, to keep border+stroke concentric.
 		layer.FrameStroke = &LayerStroke{Color: frame.Stroke.Color, Width: frame.Stroke.WidthPX}
 	}
+}
+
+func applyFrameShadows(layer *Layer, frame *semanticSourceFrame) error {
 	if frame.Shadow != nil {
 		lowered, err := lowerFrameShadow(frame.Shadow, "frame shadow")
 		if err != nil {

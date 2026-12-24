@@ -168,15 +168,49 @@ func validatePremiumComponent(id string, component ImageMotionComponent) (bool, 
 // validatePremiumComponentShape validates what the component IS: supported type,
 // shape vocabulary, placement, bounded geometry, and the transform-sync rules.
 func validatePremiumComponentShape(id string, component ImageMotionComponent) error {
+	if err := validatePremiumComponentType(id, component); err != nil {
+		return err
+	}
+	if err := validatePremiumComponentPlacement(id, component); err != nil {
+		return err
+	}
+	if err := validatePremiumComponentGeometry(id, component); err != nil {
+		return err
+	}
+	return validatePremiumComponentTransformRules(id, component)
+}
+
+func validatePremiumComponentType(id string, component ImageMotionComponent) error {
 	if component.Type != "shape" && component.Type != "color" {
 		return fmt.Errorf("motion %q: component %q has unsupported type %q", id, component.ID, component.Type)
 	}
 	if component.Type == "shape" && component.Shape != "rounded_rect" && component.Shape != "ellipse" && component.Shape != "path" && component.Shape != "rect" {
 		return fmt.Errorf("motion %q: component %q has unsupported shape %q", id, component.ID, component.Shape)
 	}
+	return nil
+}
+
+func validatePremiumComponentPlacement(id string, component ImageMotionComponent) error {
 	if component.Placement != "" && component.Placement != "before_image" && component.Placement != "after_image" {
 		return fmt.Errorf("motion %q: component %q placement must be before_image or after_image", id, component.ID)
 	}
+	return nil
+}
+
+func validatePremiumComponentGeometry(id string, component ImageMotionComponent) error {
+	if err := validatePremiumSizeScale(id, component); err != nil {
+		return err
+	}
+	if err := validatePremiumPositionOffset(id, component); err != nil {
+		return err
+	}
+	if !finiteMotionValue(component.ZOffset) || !finiteMotionValue(component.RadiusScale) || component.RadiusScale < 0 {
+		return fmt.Errorf("motion %q: component %q offsets and radius scale must be finite; radius scale cannot be negative", id, component.ID)
+	}
+	return nil
+}
+
+func validatePremiumSizeScale(id string, component ImageMotionComponent) error {
 	if len(component.SizeScale) != 0 && len(component.SizeScale) != 2 {
 		return fmt.Errorf("motion %q: component %q size_scale must contain two values", id, component.ID)
 	}
@@ -185,6 +219,10 @@ func validatePremiumComponentShape(id string, component ImageMotionComponent) er
 			return fmt.Errorf("motion %q: component %q size_scale values must be finite and positive", id, component.ID)
 		}
 	}
+	return nil
+}
+
+func validatePremiumPositionOffset(id string, component ImageMotionComponent) error {
 	if len(component.PositionOffset) != 0 && len(component.PositionOffset) != 2 {
 		return fmt.Errorf("motion %q: component %q position_offset must contain two values", id, component.ID)
 	}
@@ -193,28 +231,54 @@ func validatePremiumComponentShape(id string, component ImageMotionComponent) er
 			return fmt.Errorf("motion %q: component %q position_offset values must be finite", id, component.ID)
 		}
 	}
-	if !finiteMotionValue(component.ZOffset) || !finiteMotionValue(component.RadiusScale) || component.RadiusScale < 0 {
-		return fmt.Errorf("motion %q: component %q offsets and radius scale must be finite; radius scale cannot be negative", id, component.ID)
+	return nil
+}
+
+func validatePremiumComponentTransformRules(id string, component ImageMotionComponent) error {
+	if err := validatePremiumSyncTransform(id, component); err != nil {
+		return err
 	}
+	if err := validatePremiumCanvasRules(id, component); err != nil {
+		return err
+	}
+	return validatePremiumPathRules(id, component)
+}
+
+func validatePremiumSyncTransform(id string, component ImageMotionComponent) error {
 	if component.SyncTransform && component.Type != "shape" {
 		return fmt.Errorf("motion %q: only shape components can synchronize an image transform", id)
 	}
 	if component.SyncTransform && len(component.Tracks) > 0 {
 		return fmt.Errorf("motion %q: synchronized frame %q cannot override the source transform with component tracks", id, component.ID)
 	}
+	return nil
+}
+
+func validatePremiumCanvasRules(id string, component ImageMotionComponent) error {
 	if component.Type == "color" && component.CanvasSize && component.Shape != "" {
 		return fmt.Errorf("motion %q: canvas color component %q cannot declare a shape", id, component.ID)
 	}
 	if component.CanvasSize && component.Type != "color" {
 		return fmt.Errorf("motion %q: only color components may cover the full canvas", id)
 	}
-	if component.Type == "shape" && component.Shape == "path" && component.PathKind != "rounded_rect" && component.PathKind != "line" {
+	return nil
+}
+
+func validatePremiumPathRules(id string, component ImageMotionComponent) error {
+	if component.Type != "shape" {
+		return nil
+	}
+	return validatePremiumShapePathRules(id, component)
+}
+
+func validatePremiumShapePathRules(id string, component ImageMotionComponent) error {
+	if component.Shape == "path" && component.PathKind != "rounded_rect" && component.PathKind != "line" {
 		return fmt.Errorf("motion %q: component %q path requires a supported path_kind", id, component.ID)
 	}
-	if component.Type == "shape" && component.Shape != "path" && component.PathKind != "" {
+	if component.Shape != "path" && component.PathKind != "" {
 		return fmt.Errorf("motion %q: component %q path_kind is only valid on path shapes", id, component.ID)
 	}
-	if component.Type == "shape" && component.Shape == "rect" && component.RadiusScale != 0 {
+	if component.Shape == "rect" && component.RadiusScale != 0 {
 		return fmt.Errorf("motion %q: rect component %q cannot set a corner radius scale", id, component.ID)
 	}
 	return nil
@@ -298,59 +362,99 @@ func validatePremiumComponentMotion(id string, component ImageMotionComponent) (
 	if err != nil {
 		return false, err
 	}
-	for _, paramTrack := range component.EffectParamTracks {
-		if paramTrack.EffectID == "" || paramTrack.Param == "" {
-			return false, fmt.Errorf("motion %q: component %q effect parameter tracks require effect_id and param", id, component.ID)
-		}
-		if err := validateImageMotionTrack(id, "component "+component.ID+" effect parameter", paramTrack.Track); err != nil {
-			return false, err
-		}
-		if !imageRecipeHasEffect(component, paramTrack.EffectID) {
-			return false, fmt.Errorf("motion %q: component %q effect parameter track targets undeclared effect %q", id, component.ID, paramTrack.EffectID)
-		}
-		if paramTrack.EffectID != "light.glow" || paramTrack.Param != "intensity" && paramTrack.Param != "radius" {
-			return false, fmt.Errorf("motion %q: component %q uses unsupported animatable effect parameter %s.%s", id, component.ID, paramTrack.EffectID, paramTrack.Param)
-		}
-		for _, keyframe := range paramTrack.Track.Keyframes {
-			value, ok := motionNumericValue(keyframe.Value)
-			maximum := 4.0
-			if paramTrack.Param == "radius" {
-				maximum = 256
-			}
-			if !ok || value < 0 || value > maximum {
-				return false, fmt.Errorf("motion %q: component %q %s.%s samples must be in [0, %g]", id, component.ID, paramTrack.EffectID, paramTrack.Param, maximum)
-			}
-		}
+	if err := validatePremiumEffectParamTracks(id, component); err != nil {
+		return false, err
 	}
-	if component.Trim != nil {
-		if !finiteMotionValue(component.Trim.Start) || !finiteMotionValue(component.Trim.End) || component.Trim.Start < 0 || component.Trim.Start > component.Trim.End || component.Trim.End > 1 {
-			return false, fmt.Errorf("motion %q: component %q trim bounds must satisfy 0 <= start <= end <= 1", id, component.ID)
-		}
-		if component.Shape != "path" {
-			return false, fmt.Errorf("motion %q: component %q trim requires a path shape", id, component.ID)
-		}
-		if err := validateImageMotionTrack(id, "component "+component.ID+" trim", component.Trim.Animation); err != nil {
-			return false, err
-		}
-		for _, keyframe := range component.Trim.Animation.Keyframes {
-			values, ok := motionNumericVector(keyframe.Value)
-			if !ok || len(values) < 2 || len(values) > 3 || values[0] < 0 || values[0] > 1 || values[1] < values[0] || values[1] > 1 || (len(values) > 2 && math.Abs(values[2]) > 1000000) {
-				return false, fmt.Errorf("motion %q: component %q trim animation requires bounded [start,end,offset?] values", id, component.ID)
-			}
-		}
+	if err := validatePremiumTrim(id, component); err != nil {
+		return false, err
 	}
-	for _, effect := range component.Effects {
-		if effect.Type == "" || !imageRecipeEffectSupported(effect.Type) {
-			return false, fmt.Errorf("motion %q: component %q has unsupported effect type %q", id, component.ID, effect.Type)
-		}
-		if err := validateImageRecipeEffect(id, component.ID, effect); err != nil {
-			return false, err
-		}
+	if err := validatePremiumEffects(id, component); err != nil {
+		return false, err
 	}
 	for _, track := range component.EffectParamTracks {
 		has3D = has3D || IsCameraBacked3DProperty(track.Track.Property)
 	}
 	return has3D, nil
+}
+
+func validatePremiumEffectParamTracks(id string, component ImageMotionComponent) error {
+	for _, paramTrack := range component.EffectParamTracks {
+		if paramTrack.EffectID == "" || paramTrack.Param == "" {
+			return fmt.Errorf("motion %q: component %q effect parameter tracks require effect_id and param", id, component.ID)
+		}
+		if err := validateImageMotionTrack(id, "component "+component.ID+" effect parameter", paramTrack.Track); err != nil {
+			return err
+		}
+		if !imageRecipeHasEffect(component, paramTrack.EffectID) {
+			return fmt.Errorf("motion %q: component %q effect parameter track targets undeclared effect %q", id, component.ID, paramTrack.EffectID)
+		}
+		if paramTrack.EffectID != "light.glow" || paramTrack.Param != "intensity" && paramTrack.Param != "radius" {
+			return fmt.Errorf("motion %q: component %q uses unsupported animatable effect parameter %s.%s", id, component.ID, paramTrack.EffectID, paramTrack.Param)
+		}
+		if err := validatePremiumEffectParamSamples(id, component, paramTrack); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validatePremiumEffectParamSamples(id string, component ImageMotionComponent, paramTrack EffectParamTrackDefinition) error {
+	maximum := 4.0
+	if paramTrack.Param == "radius" {
+		maximum = 256
+	}
+	for _, keyframe := range paramTrack.Track.Keyframes {
+		value, ok := motionNumericValue(keyframe.Value)
+		if !ok || value < 0 || value > maximum {
+			return fmt.Errorf("motion %q: component %q %s.%s samples must be in [0, %g]", id, component.ID, paramTrack.EffectID, paramTrack.Param, maximum)
+		}
+	}
+	return nil
+}
+
+func validatePremiumTrim(id string, component ImageMotionComponent) error {
+	if component.Trim == nil {
+		return nil
+	}
+	if !finiteMotionValue(component.Trim.Start) || !finiteMotionValue(component.Trim.End) || component.Trim.Start < 0 || component.Trim.Start > component.Trim.End || component.Trim.End > 1 {
+		return fmt.Errorf("motion %q: component %q trim bounds must satisfy 0 <= start <= end <= 1", id, component.ID)
+	}
+	if component.Shape != "path" {
+		return fmt.Errorf("motion %q: component %q trim requires a path shape", id, component.ID)
+	}
+	if err := validateImageMotionTrack(id, "component "+component.ID+" trim", component.Trim.Animation); err != nil {
+		return err
+	}
+	return validatePremiumTrimKeyframes(id, component)
+}
+
+func validatePremiumTrimKeyframes(id string, component ImageMotionComponent) error {
+	for _, keyframe := range component.Trim.Animation.Keyframes {
+		if !premiumTrimKeyframeValid(keyframe.Value) {
+			return fmt.Errorf("motion %q: component %q trim animation requires bounded [start,end,offset?] values", id, component.ID)
+		}
+	}
+	return nil
+}
+
+func premiumTrimKeyframeValid(value any) bool {
+	values, ok := motionNumericVector(value)
+	if !ok || len(values) < 2 || len(values) > 3 || values[0] < 0 || values[0] > 1 || values[1] < values[0] || values[1] > 1 {
+		return false
+	}
+	return len(values) <= 2 || math.Abs(values[2]) <= 1000000
+}
+
+func validatePremiumEffects(id string, component ImageMotionComponent) error {
+	for _, effect := range component.Effects {
+		if effect.Type == "" || !imageRecipeEffectSupported(effect.Type) {
+			return fmt.Errorf("motion %q: component %q has unsupported effect type %q", id, component.ID, effect.Type)
+		}
+		if err := validateImageRecipeEffect(id, component.ID, effect); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validatePremiumMask validates the optional image mask: a bounded wipe_left

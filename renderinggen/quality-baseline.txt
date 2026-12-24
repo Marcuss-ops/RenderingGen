@@ -71,12 +71,9 @@ internal/motion/types.go	ValidateDefinition	13	0
 internal/motion/types.go	validateEditorialV1Family	15	21
 internal/motion/types.go	validateMapRendererMetadata	16	0
 internal/motion/types.go	validateWebCatalogMetadata	19	0
-internal/motion/validate_image_group_v1.go	validateImageGroupV1	43	35
 internal/motion/validate_image_motion.go	validateImageRecipeEffect	27	41
 internal/motion/validate_image_premium_v1.go	validateImagePremiumV1	31	0
-internal/motion/validate_image_premium_v1.go	validatePremiumComponentMotion	39	45
 internal/motion/validate_image_premium_v1.go	validatePremiumComponentPaint	24	22
-internal/motion/validate_image_premium_v1.go	validatePremiumComponentShape	42	33
 internal/motion/validate_image_premium_v1.go	validatePremiumGradient	20	22
 internal/motion/validate_image_premium_v1.go	validatePremiumMask	15	0
 internal/motionmath/motionmath.go	EasingValue	14	0
@@ -102,7 +99,6 @@ internal/overlay/editorial_attachment_lowering.go	appendEditorialAttachmentLayer
 internal/overlay/editoriallayers/document.go	(*admission).admitLayer	12	0
 internal/overlay/editoriallayers/layout.go	(*Plan).ResolveAttachmentPlacements	17	16
 internal/overlay/editoriallayers/layout.go	chooseAttachmentPosition	11	0
-internal/overlay/editoriallayers/map_callout.go	(*Plan).ResolveMapCalloutGeometry	40	28
 internal/overlay/entity_caption_collision.go	ValidateEntityCaptionCollisions	11	0
 internal/overlay/entity_image_fit.go	FitImageLayersToSizes	14	22
 internal/overlay/entity_image_fit.go	applyProbedImageGeometry	11	0
@@ -112,7 +108,6 @@ internal/overlay/geographic_tag_styles.go	resolveGeographicTagStyle	11	0
 internal/overlay/image_autofit.go	groupMemberSlot	13	0
 internal/overlay/image_backdrop.go	addImageBackdrops	12	0
 internal/overlay/image_backdrop.go	parseBackdropGrid	33	37
-internal/overlay/image_backdrop.go	parseImageBackdrop	34	35
 internal/overlay/image_group_camera_pan.go	compileCameraPanGroup	15	21
 internal/overlay/image_motion_inventory.go	collectRuntimeAnimationMotionGroups	13	21
 internal/overlay/image_motion_inventory.go	runtimeMotionCatalog	0	18
@@ -188,7 +183,6 @@ internal/overlay/semantic_entity_compile.go	compileEntityGroup	20	30
 internal/overlay/semantic_entity_compile.go	resolveEntityCardStyle	14	0
 internal/overlay/semantic_entity_compile.go	resolveShape	23	26
 internal/overlay/semantic_entity_compile.go	validateShapeContract	12	0
-internal/overlay/semantic_frame.go	applyFrameTreatment	36	39
 internal/overlay/semantic_frame.go	applyImageFrameShadow	15	0
 internal/overlay/semantic_frame.go	compileMediaStrokeLayer	19	0
 internal/overlay/semantic_frame.go	frameFromImageParams	12	0
@@ -241,7 +235,6 @@ internal/overlay/shape_params.go	applyChartParams	11	0
 internal/overlay/shape_params.go	applyWorldMapParams	14	0
 internal/overlay/shape_path.go	parsePathCommand	20	22
 internal/overlay/shape_resolve_stages.go	applyShapePaint	29	44
-internal/overlay/shape_resolve_stages.go	applyShapeProceduralParams	39	46
 internal/overlay/shape_resolve_stages.go	resolveShapeCanvas	13	17
 internal/overlay/stats.go	(*Stats).addResolved	11	0
 internal/overlay/style_geometry.go	resolveWatermarkGeometry	12	0
