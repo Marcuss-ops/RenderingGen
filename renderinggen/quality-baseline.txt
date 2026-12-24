@@ -61,7 +61,6 @@ internal/motion/catalog.go	validateCanonicalSelections	11	0
 internal/motion/catalog.go	validateMapRendererPairs	14	0
 internal/motion/motion_values.go	finiteMotionValueTree	12	18
 internal/motion/phrase_pool.go	ClassifyPhraseMotion	11	0
-internal/motion/presentation_catalog.go	validateEntityPresentationCatalog	43	60
 internal/motion/presentation_catalog.go	validateEntityPresentationMotion	37	38
 internal/motion/presentation_entities.go	LayoutDateTimeline	18	20
 internal/motion/short_phrase_catalog.go	lowerShortPhraseColorTrack	11	0
@@ -71,10 +70,8 @@ internal/motion/types.go	(*GroupMotionRecipe).ValidateRestingPose	0	18
 internal/motion/types.go	ValidateDefinition	13	0
 internal/motion/types.go	validateEditorialV1Family	15	21
 internal/motion/types.go	validateMapRendererMetadata	16	0
-internal/motion/types.go	validateVisualAccentsV1Family	45	53
 internal/motion/types.go	validateWebCatalogMetadata	19	0
 internal/motion/validate_image_group_v1.go	validateImageGroupV1	43	35
-internal/motion/validate_image_motion.go	validateImageMotionTrack	33	55
 internal/motion/validate_image_motion.go	validateImageRecipeEffect	27	41
 internal/motion/validate_image_premium_v1.go	validateImagePremiumV1	31	0
 internal/motion/validate_image_premium_v1.go	validatePremiumComponentMotion	39	45
@@ -297,7 +294,6 @@ internal/schemaval/schemaval.go	checkSupported	19	44
 internal/schemaval/schemaval.go	checkValueKeywordShapes	26	46
 internal/schemaval/schemaval.go	validateArrayKeywords	13	20
 internal/schemaval/schemaval.go	validateObjectKeywords	12	25
-internal/schemaval/schemaval.go	validateSchemaKeywords	35	73
 internal/storage/growing_file.go	(*GrowingFileReader).Read	13	26
 internal/storage/l2.go	(*diskCache).reconcile	13	19
 internal/storage/l2_write.go	(*diskCache).enforceBudget	15	23

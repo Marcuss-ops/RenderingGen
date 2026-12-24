@@ -63,57 +63,100 @@ func validateEntityPresentationCatalog(raw json.RawMessage, motions []MotionDefi
 	}
 	seenFamilies, seenPresets := map[string]bool{}, map[string]bool{}
 	for _, family := range catalog.Families {
-		_, known := expectedPresentationFamilies[family.ID]
-		if !known || seenFamilies[family.ID] {
-			return fmt.Errorf("motion: unknown or duplicate entity presentation family %q", family.ID)
-		}
-		seenFamilies[family.ID] = true
-		if len(family.Presets) == 0 || family.SupportedTemplate == "" || len(family.SupportedContent) == 0 || !family.RenderSafe || family.DurationBounds.MinimumFrames < 1 || family.DurationBounds.MaximumFrames < family.DurationBounds.MinimumFrames {
-			return fmt.Errorf("motion: entity presentation family %q has invalid metadata or preset count", family.ID)
-		}
-		seenFamilyPresets := make(map[string]bool, len(family.Presets))
-		for _, preset := range family.Presets {
-			if preset.ID == "" || seenPresets[preset.ID] {
-				return fmt.Errorf("motion: empty or duplicate entity presentation preset %q", preset.ID)
-			}
-			seenPresets[preset.ID] = true
-			d, ok := byID[preset.ID]
-			if !ok {
-				return fmt.Errorf("motion: entity presentation preset %q missing from motions", preset.ID)
-			}
-			if d.Category != family.ID || d.SupportedTemplate != family.SupportedTemplate ||
-				d.RenderSafe == nil || !*d.RenderSafe || d.DurationBounds == nil || *d.DurationBounds != family.DurationBounds ||
-				len(d.SupportedContent) != len(family.SupportedContent) || len(d.Tracks) != len(preset.Tracks) {
-				return fmt.Errorf("motion: entity presentation preset %q does not match canonical family metadata or motion definition", preset.ID)
-			}
-			for _, content := range family.SupportedContent {
-				if !slices.Contains(d.SupportedContent, content) {
-					return fmt.Errorf("motion: entity presentation preset %q omits supported content %q", preset.ID, content)
-				}
-			}
-			if seenFamilyPresets[preset.ID] {
-				return fmt.Errorf("motion: entity presentation family %q repeats preset %q", family.ID, preset.ID)
-			}
-			seenFamilyPresets[preset.ID] = true
-			for i, track := range preset.Tracks {
-				if err := validateTrackDefinition(preset.ID, "entity presentation track", track); err != nil {
-					return err
-				}
-				actual := d.Tracks[i]
-				if actual.Property != track.Property || actual.Easing != track.Easing || len(actual.Keyframes) != len(track.Keyframes) {
-					return fmt.Errorf("motion: entity presentation preset %q differs from emitted motion tracks", preset.ID)
-				}
-				for keyIndex, key := range track.Keyframes {
-					actualKey := actual.Keyframes[keyIndex]
-					wantValue, wantOK := motionNumericValue(key.Value)
-					gotValue, gotOK := motionNumericValue(actualKey.Value)
-					if actualKey.Frame != key.Frame || !wantOK || !gotOK || wantValue != gotValue {
-						return fmt.Errorf("motion: entity presentation preset %q track %q keyframe %d differs from emitted motion", preset.ID, track.Property, keyIndex)
-					}
-				}
-			}
+		if err := validatePresentationFamily(family, byID, seenFamilies, seenPresets); err != nil {
+			return err
 		}
 	}
+	return requireAllPresentationFamilies(seenFamilies)
+}
+
+func validatePresentationFamily(family PresentationFamily, byID map[string]MotionDefinition, seenFamilies, seenPresets map[string]bool) error {
+	_, known := expectedPresentationFamilies[family.ID]
+	if !known || seenFamilies[family.ID] {
+		return fmt.Errorf("motion: unknown or duplicate entity presentation family %q", family.ID)
+	}
+	seenFamilies[family.ID] = true
+	if err := validatePresentationFamilyMetadata(family); err != nil {
+		return err
+	}
+	seenFamilyPresets := make(map[string]bool, len(family.Presets))
+	for _, preset := range family.Presets {
+		if err := validatePresentationPreset(family, preset, byID, seenPresets, seenFamilyPresets); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validatePresentationFamilyMetadata(family PresentationFamily) error {
+	if len(family.Presets) == 0 || family.SupportedTemplate == "" || len(family.SupportedContent) == 0 || !family.RenderSafe || family.DurationBounds.MinimumFrames < 1 || family.DurationBounds.MaximumFrames < family.DurationBounds.MinimumFrames {
+		return fmt.Errorf("motion: entity presentation family %q has invalid metadata or preset count", family.ID)
+	}
+	return nil
+}
+
+func validatePresentationPreset(family PresentationFamily, preset PresentationPreset, byID map[string]MotionDefinition, seenPresets, seenFamilyPresets map[string]bool) error {
+	if preset.ID == "" || seenPresets[preset.ID] {
+		return fmt.Errorf("motion: empty or duplicate entity presentation preset %q", preset.ID)
+	}
+	seenPresets[preset.ID] = true
+	d, ok := byID[preset.ID]
+	if !ok {
+		return fmt.Errorf("motion: entity presentation preset %q missing from motions", preset.ID)
+	}
+	if err := validatePresentationPresetMetadata(family, preset, d); err != nil {
+		return err
+	}
+	for _, content := range family.SupportedContent {
+		if !slices.Contains(d.SupportedContent, content) {
+			return fmt.Errorf("motion: entity presentation preset %q omits supported content %q", preset.ID, content)
+		}
+	}
+	if seenFamilyPresets[preset.ID] {
+		return fmt.Errorf("motion: entity presentation family %q repeats preset %q", family.ID, preset.ID)
+	}
+	seenFamilyPresets[preset.ID] = true
+	return validatePresentationPresetTracks(preset, d)
+}
+
+func validatePresentationPresetMetadata(family PresentationFamily, preset PresentationPreset, d MotionDefinition) error {
+	if d.Category != family.ID || d.SupportedTemplate != family.SupportedTemplate ||
+		d.RenderSafe == nil || !*d.RenderSafe || d.DurationBounds == nil || *d.DurationBounds != family.DurationBounds ||
+		len(d.SupportedContent) != len(family.SupportedContent) || len(d.Tracks) != len(preset.Tracks) {
+		return fmt.Errorf("motion: entity presentation preset %q does not match canonical family metadata or motion definition", preset.ID)
+	}
+	return nil
+}
+
+func validatePresentationPresetTracks(preset PresentationPreset, d MotionDefinition) error {
+	for i, track := range preset.Tracks {
+		if err := validateTrackDefinition(preset.ID, "entity presentation track", track); err != nil {
+			return err
+		}
+		actual := d.Tracks[i]
+		if actual.Property != track.Property || actual.Easing != track.Easing || len(actual.Keyframes) != len(track.Keyframes) {
+			return fmt.Errorf("motion: entity presentation preset %q differs from emitted motion tracks", preset.ID)
+		}
+		if err := validatePresentationPresetKeyframes(preset.ID, track, actual); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validatePresentationPresetKeyframes(presetID string, track, actual TrackDefinition) error {
+	for keyIndex, key := range track.Keyframes {
+		actualKey := actual.Keyframes[keyIndex]
+		wantValue, wantOK := motionNumericValue(key.Value)
+		gotValue, gotOK := motionNumericValue(actualKey.Value)
+		if actualKey.Frame != key.Frame || !wantOK || !gotOK || wantValue != gotValue {
+			return fmt.Errorf("motion: entity presentation preset %q track %q keyframe %d differs from emitted motion", presetID, track.Property, keyIndex)
+		}
+	}
+	return nil
+}
+
+func requireAllPresentationFamilies(seenFamilies map[string]bool) error {
 	for familyID := range expectedPresentationFamilies {
 		if !seenFamilies[familyID] {
 			return fmt.Errorf("motion: entity presentation catalog is missing family %q", familyID)

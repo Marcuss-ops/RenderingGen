@@ -25,6 +25,7 @@ Verifiche eseguite in questa sessione:
 - [x] [P2] [06 — `slugify` duplicata nei due comandi demo mappa](06-P2-CLI-SLUGIFY-SSOT.md)
 - [x] [P3] [07 — Wrapper locali residui di membership su `[]string`](07-P3-STRING-MEMBERSHIP-WRAPPERS.md)
 - [x] [P1] [08 — Decomposizione di 4 hotspot di complessità in `internal/overlay`](08-P1-OVERLAY-HOTSPOT-DECOMPOSITION.md)
+- [x] [P1] [09 — Decomposizione hotspot di complessità in `schemaval` e `motion`](09-P1-SCHEMAVAL-MOTION-HOTSPOTS.md)
 
 ## Esito atteso
 

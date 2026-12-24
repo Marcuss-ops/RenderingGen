@@ -22,57 +22,87 @@ func validateImageMotionTrack(id, owner string, track TrackDefinition) error {
 	if err := validateTrackDefinition(id, owner, track); err != nil {
 		return err
 	}
-	propertyAllowed := false
-	for _, property := range []string{"position", "position_x", "position_y", "position_z", "scale", "scale_x", "scale_y", "rotation", "rotation_x", "rotation_y", "rotation_z", "opacity", "blur", "stroke_width", "stroke_color", "fill_color", "trim", "intensity", "radius"} {
-		propertyAllowed = propertyAllowed || track.Property == property
-	}
-	if !propertyAllowed {
+	if !imageTrackPropertyAllowed(track.Property) {
 		return fmt.Errorf("motion %q: %s uses unsupported image-renderer property %q", id, owner, track.Property)
 	}
 	if track.Easing != "" && !validMotionEasing(track.Easing) {
 		return fmt.Errorf("motion %q: %s has unsupported easing %q", id, owner, track.Easing)
 	}
 	for _, keyframe := range track.Keyframes {
-		switch track.Property {
-		case "position", "rotation", "stroke_color", "fill_color", "trim":
-			vector, ok := motionNumericVector(keyframe.Value)
-			if !ok {
-				return fmt.Errorf("motion %q: %s %s keyframe values must be numeric vectors", id, owner, track.Property)
-			}
-			switch track.Property {
-			case "position":
-				if len(vector) != 2 && len(vector) != 3 {
-					return fmt.Errorf("motion %q: %s position vectors must have two or three values", id, owner)
-				}
-			case "rotation":
-				if len(vector) != 3 {
-					return fmt.Errorf("motion %q: %s rotation vectors must have three values", id, owner)
-				}
-			case "stroke_color", "fill_color":
-				if len(vector) != 4 {
-					return fmt.Errorf("motion %q: %s %s values must be RGBA vectors", id, owner, track.Property)
-				}
-				for _, value := range vector {
-					if value < 0 || value > 1 {
-						return fmt.Errorf("motion %q: %s %s channels must be in [0, 1]", id, owner, track.Property)
-					}
-				}
-			case "trim":
-				if len(vector) < 2 || len(vector) > 3 || vector[0] < 0 || vector[0] > 1 || vector[1] < vector[0] || vector[1] > 1 {
-					return fmt.Errorf("motion %q: %s trim values require [start,end,offset?] with 0 <= start <= end <= 1", id, owner)
-				}
-			}
-			for _, value := range vector {
-				if value < -1000000 || value > 1000000 {
-					return fmt.Errorf("motion %q: %s vector is outside supported bounds", id, owner)
-				}
-			}
-		default:
-			number, ok := motionNumericValue(keyframe.Value)
-			if !ok || number < -1000000 || number > 1000000 {
-				return fmt.Errorf("motion %q: %s %s keyframe values must be finite bounded numbers", id, owner, track.Property)
+		if err := validateImageTrackKeyframe(id, owner, track.Property, keyframe.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func imageTrackPropertyAllowed(property string) bool {
+	for _, allowed := range []string{"position", "position_x", "position_y", "position_z", "scale", "scale_x", "scale_y", "rotation", "rotation_x", "rotation_y", "rotation_z", "opacity", "blur", "stroke_width", "stroke_color", "fill_color", "trim", "intensity", "radius"} {
+		if property == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func validateImageTrackKeyframe(id, owner, property string, value any) error {
+	switch property {
+	case "position", "rotation", "stroke_color", "fill_color", "trim":
+		vector, ok := motionNumericVector(value)
+		if !ok {
+			return fmt.Errorf("motion %q: %s %s keyframe values must be numeric vectors", id, owner, property)
+		}
+		if err := validateImageVectorShape(id, owner, property, vector); err != nil {
+			return err
+		}
+		for _, component := range vector {
+			if component < -1000000 || component > 1000000 {
+				return fmt.Errorf("motion %q: %s vector is outside supported bounds", id, owner)
 			}
 		}
+		return nil
+	default:
+		number, ok := motionNumericValue(value)
+		if !ok || number < -1000000 || number > 1000000 {
+			return fmt.Errorf("motion %q: %s %s keyframe values must be finite bounded numbers", id, owner, property)
+		}
+		return nil
+	}
+}
+
+func validateImageVectorShape(id, owner, property string, vector []float64) error {
+	switch property {
+	case "position":
+		if len(vector) != 2 && len(vector) != 3 {
+			return fmt.Errorf("motion %q: %s position vectors must have two or three values", id, owner)
+		}
+	case "rotation":
+		if len(vector) != 3 {
+			return fmt.Errorf("motion %q: %s rotation vectors must have three values", id, owner)
+		}
+	case "stroke_color", "fill_color":
+		return validateImageColorVector(id, owner, property, vector)
+	case "trim":
+		return validateImageTrimVector(id, owner, vector)
+	}
+	return nil
+}
+
+func validateImageColorVector(id, owner, property string, vector []float64) error {
+	if len(vector) != 4 {
+		return fmt.Errorf("motion %q: %s %s values must be RGBA vectors", id, owner, property)
+	}
+	for _, value := range vector {
+		if value < 0 || value > 1 {
+			return fmt.Errorf("motion %q: %s %s channels must be in [0, 1]", id, owner, property)
+		}
+	}
+	return nil
+}
+
+func validateImageTrimVector(id, owner string, vector []float64) error {
+	if len(vector) < 2 || len(vector) > 3 || vector[0] < 0 || vector[0] > 1 || vector[1] < vector[0] || vector[1] > 1 {
+		return fmt.Errorf("motion %q: %s trim values require [start,end,offset?] with 0 <= start <= end <= 1", id, owner)
 	}
 	return nil
 }
