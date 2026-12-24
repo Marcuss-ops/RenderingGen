@@ -36,6 +36,12 @@ jobs:
           cache-dependency-path: |
             go.work
             **/go.sum
+      - name: No untracked production Go files
+        run: |
+          if git ls-files --others --exclude-standard -- '*.go' | grep -v '_test.go$'; then
+            echo "untracked production Go files: commit or remove them"
+            exit 1
+          fi
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w on the files above"; exit 1; }
       # The processor/media suites spawn ffmpeg and ffprobe for real: canonical
