@@ -2,10 +2,19 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 )
+
+type drainRegistrar struct{ registered chan queue.Worker }
+
+func (r *drainRegistrar) Register(_ context.Context, worker queue.Worker) error {
+	r.registered <- worker
+	return nil
+}
 
 type recordingWorkerRegistrar struct {
 	calls int
@@ -56,5 +65,25 @@ func TestMarkWorkerDrainingPreservesIdentity(t *testing.T) {
 		registrar.got.GPUDevice != registration.GPUDevice ||
 		registrar.got.GPUDriver != registration.GPUDriver {
 		t.Fatalf("gpu identity changed: got %+v", registrar.got)
+	}
+}
+
+// SL-06: draining must be announced when the signal arrives, not after the
+// pools exit. A worker that is stopping must not keep claiming new jobs.
+func TestMarkWorkerDrainingOnSignalBeforePoolsExit(t *testing.T) {
+	registrar := &drainRegistrar{registered: make(chan queue.Worker, 1)}
+	registration := queue.Worker{ID: "worker-1", Status: queue.WorkerStatusReady}
+	ctx, cancel := context.WithCancelCause(context.Background())
+
+	markWorkerDrainingOnSignal(ctx, registrar, registration)
+	cancel(fmt.Errorf("signal terminated"))
+
+	select {
+	case got := <-registrar.registered:
+		if got.Status != queue.WorkerStatusDraining {
+			t.Fatalf("worker status = %q, want draining", got.Status)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("draining status was not registered on signal")
 	}
 }

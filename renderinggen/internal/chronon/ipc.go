@@ -136,6 +136,12 @@ const defaultIPCServiceTimeout = 90 * time.Second
 // instead of failing the job permanently.
 var ErrIPCStallTimeout = errors.New("ipc render stalled")
 
+// ErrIPCPreparedStall marks the narrower case where the daemon accepted a job
+// but never moved it out of "prepared". It is kept distinct from a silent
+// render so the worker can quarantine the endpoint instead of blaming the
+// render input.
+var ErrIPCPreparedStall = errors.New("ipc render prepared stall")
+
 // IPCClient renders through the persistent Chronon3d render daemon over a
 // UNIX-domain socket. It implements Renderer, so it is a drop-in replacement
 // for the CLI subprocess Client.

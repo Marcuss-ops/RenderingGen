@@ -225,7 +225,14 @@ func (s *spreadRenderer) Render(ctx context.Context, req RenderRequest) error {
 		}
 	}
 	defer s.inflight[lane].Add(-1)
-	return s.lanes[lane].Render(ctx, req)
+	err := s.lanes[lane].Render(ctx, req)
+	if errors.Is(err, ErrIPCPreparedStall) {
+		// A prepared stall is an endpoint fault, not proof that the render
+		// input is bad. Withdraw this socket until a fresh attestation
+		// re-admits it; see daemonLaneSetup.reprobe.
+		s.unhealthy[lane].Store(true)
+	}
+	return err
 }
 
 func (s *spreadRenderer) anyHealthyLane() bool {

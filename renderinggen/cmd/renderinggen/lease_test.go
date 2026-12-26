@@ -384,3 +384,52 @@ func TestConcurrentLeasesDoNotShareState(t *testing.T) {
 		}
 	}
 }
+
+// SL-01: the renewal session must survive the enqueue and keep renewing while
+// the prepared job waits for a GPU slot. Stopping it when handoffPrepared
+// returns was the gap that let a 409 appear only after the dequeue.
+func TestLeaseSessionCoversQueueWait(t *testing.T) {
+	f := newFakeQueue(t)
+	q := f.client("worker-1")
+	job := leasedJob(40 * time.Millisecond)
+
+	session := startLeaseSession(context.Background(), job, q, timingsFor(3, time.Millisecond))
+	ctx := withLeaseSession(session.Context(), session)
+	time.Sleep(150 * time.Millisecond)
+	session.Stop()
+
+	if got := f.renewAttempts(); got < 1 {
+		t.Fatalf("renew attempts while queued = %d, want at least 1", got)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("the handed-off context is still live after Stop")
+	}
+	// Stop is idempotent and must not leave a renewal goroutine behind.
+	before := f.renewAttempts()
+	session.Stop()
+	time.Sleep(60 * time.Millisecond)
+	if got := f.renewAttempts(); got != before {
+		t.Fatalf("renewals continued after Stop: before=%d after=%d", before, got)
+	}
+}
+
+// SL-02: a definitive 409 cancels the whole session with a typed cause so the
+// GPU lane can refuse to render a job another worker now owns.
+func TestLeaseSessionCancelsWithLeaseLostOnConflict(t *testing.T) {
+	f := newFakeQueue(t, http.StatusConflict)
+	q := f.client("worker-1")
+	session := startLeaseSession(context.Background(), leasedJob(40*time.Millisecond), q, timingsFor(3, time.Millisecond))
+	defer session.Stop()
+
+	select {
+	case <-session.Context().Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("lease conflict did not cancel the session")
+	}
+	if !errors.Is(session.Err(), ErrLeaseLost) {
+		t.Fatalf("session cause = %v, want ErrLeaseLost", session.Err())
+	}
+	if got := f.renewAttempts(); got != 1 {
+		t.Fatalf("renew attempts on conflict = %d, want exactly 1", got)
+	}
+}

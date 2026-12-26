@@ -10,9 +10,34 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
+
+// PreparedStallError carries the concrete endpoint and job state behind a
+// "remained prepared" timeout. Callers use it to quarantine the socket and to
+// avoid blaming the render plan for a daemon admission fault.
+type PreparedStallError struct {
+	JobIDs         []string
+	Socket         string
+	SubmittedAt    time.Time
+	Wait           time.Duration
+	LastState      string
+	FramesDone     int64
+	FramesTotal    int64
+	ActiveJobsHint int
+}
+
+func (e *PreparedStallError) Error() string {
+	return fmt.Sprintf("%v: job(s) %s remained prepared for %s on socket %s (submitted %s, state=%s frames=%d/%d)",
+		ErrIPCPreparedStall, strings.Join(e.JobIDs, ","), e.Wait, e.Socket,
+		e.SubmittedAt.UTC().Format(time.RFC3339), e.LastState, e.FramesDone, e.FramesTotal)
+}
+
+func (e *PreparedStallError) Unwrap() []error {
+	return []error{ErrIPCStallTimeout, ErrIPCPreparedStall}
+}
 
 type ipcRequestResult struct {
 	status  uint32
@@ -42,6 +67,7 @@ const ipcStatusPollTimeout = 5 * time.Second
 // reports no milestones is indistinguishable from a dead one, so a healthy
 // long render is cancelled at the watchdog's threshold.
 func (c *IPCClient) requestRenderWithProgress(ctx context.Context, command uint32, payload []byte, jobIDs, outputs []string, onProgress func(RenderProgress)) (uint32, string, error) {
+	submittedAt := time.Now()
 	stallTimeout := c.stallTimeout
 	if stallTimeout <= 0 {
 		stallTimeout = DefaultStallTimeout
@@ -119,7 +145,26 @@ func (c *IPCClient) requestRenderWithProgress(ctx context.Context, command uint3
 						preparedSince[jobID] = now
 					}
 					if now.Sub(preparedSince[jobID]) >= preparedMaxWait {
-						return 0, "", fmt.Errorf("%w: job(s) %s remained prepared for %s", ErrIPCStallTimeout, jobIDList(jobIDs), preparedMaxWait)
+						stalledIDs := make([]string, 0, len(preparedSince))
+						for id, since := range preparedSince {
+							if now.Sub(since) >= preparedMaxWait {
+								stalledIDs = append(stalledIDs, id)
+							}
+						}
+						sort.Strings(stalledIDs)
+						last := states[jobID]
+						if last == "" {
+							last = snapshot.state
+						}
+						return 0, "", &PreparedStallError{
+							JobIDs:      stalledIDs,
+							Socket:      c.socketPath,
+							SubmittedAt: submittedAt,
+							Wait:        preparedMaxWait,
+							LastState:   last,
+							FramesDone:  framesSeen[jobID],
+							FramesTotal: framesTotal[jobID],
+						}
 					}
 				} else {
 					delete(preparedSince, jobID)

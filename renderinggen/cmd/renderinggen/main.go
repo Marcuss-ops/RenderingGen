@@ -13,8 +13,12 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
+	"log"
+	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/buildinfo"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
@@ -34,6 +38,23 @@ func markWorkerDraining(ctx context.Context, registrar workerRegistrar, registra
 	return registrar.Register(ctx, registration)
 }
 
+// markWorkerDrainingOnSignal registers the draining status at the MOMENT the
+// shutdown signal arrives, before the pools finish their in-flight renders.
+// Doing it only after workers.Wait() leaves a window where the queue keeps
+// handing new claims to a worker that is already stopping.
+func markWorkerDrainingOnSignal(ctx context.Context, registrar workerRegistrar, registration queue.Worker) {
+	go func() {
+		<-ctx.Done()
+		drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := markWorkerDraining(drainCtx, registrar, registration); err != nil {
+			log.Printf("queue worker drain registration: %v", err)
+			return
+		}
+		log.Printf("worker %s marked draining at signal (%v)", registration.ID, context.Cause(ctx))
+	}()
+}
+
 func main() {
 	configPath := flag.String("config", "/etc/renderinggen/config.yaml", "path to config file")
 	flag.Parse()
@@ -47,14 +68,30 @@ func main() {
 		Mode:       "renderinggen-worker",
 	})
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	ctx, cancelCause := context.WithCancelCause(context.Background())
+	defer cancelCause(nil)
+	invocationID := fmt.Sprintf("%d-%d", time.Now().UTC().UnixNano(), os.Getpid())
+	go func() {
+		select {
+		case sig := <-signals:
+			cancelCause(fmt.Errorf("signal %s", sig))
+		case <-ctx.Done():
+		}
+	}()
+	log.Printf("worker invocation %s started", invocationID)
+	defer func() {
+		log.Printf("worker invocation %s exit reason=%v", invocationID, context.Cause(ctx))
+	}()
 
 	cfg := loadWorkerConfig(ctx, *configPath)
 	gpuInfo := detectGPU(cfg)
 	renderers := buildRenderers(ctx, cfg)
 	pipeline := buildWorkerPipeline(ctx, cfg, renderers)
 	registration := startWorkerSurface(ctx, cfg, gpuInfo, renderers, pipeline)
+	markWorkerDrainingOnSignal(ctx, pipeline.queue, registration)
 
 	runWorkerPools(ctx, cfg, renderers, pipeline, registration)
 }

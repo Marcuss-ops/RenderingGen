@@ -52,6 +52,9 @@ func runRenderLivenessHeartbeat(ctx context.Context, q livenessQueue, jobID stri
 				done, total = snapshot()
 			}
 			if err := q.ReportProgress(ctx, jobID, generation, done, total); err != nil {
+				if abortLeaseOnConflict(ctx, jobID, err) {
+					return
+				}
 				workerlog.ByJobID(jobID).Warnf("render liveness heartbeat: %v", err)
 			}
 		}
@@ -95,6 +98,10 @@ type preppedJob struct {
 	job             *queue.Job
 	prepared        *processor.PreparedJob
 	laneWaitStarted time.Time
+	// lease is the renewal session started by the prep pool. Ownership passes
+	// to the GPU lane with the enqueue so the queue stays alive while the job
+	// waits for a slot, not only while it is being prepared or rendered.
+	lease *leaseSession
 }
 
 // renderOutcome carries a GPU-completed job to the post pool.
@@ -235,17 +242,20 @@ func runPrepPool(ctx context.Context, q *queue.Client, proc *processor.Processor
 		// queue: acquire a preparation token BEFORE PrepareJob so a worker
 		// never materializes a workspace the admission budget cannot hold.
 		// The lease renewal must stay continuous from the token wait through
-		// PrepareJob and the enqueue: a backlog that outlives the lease would
-		// expire the claim and double-render the job. Wrap all three in one
-		// withLeaseVoid so renewal never stops while the job waits.
+		// PrepareJob, the enqueue and the GPU queue itself. A session is started
+		// here and handed to the GPU lane with preppedJob; stopping it at the
+		// end of the prep closure would leave the longest wait uncovered.
+		lease := startLeaseSession(ctx, job, q, timings)
 		var prepared *processor.PreparedJob
-		handoffErr := withLeaseVoid(ctx, job, q, timings, func(jobCtx context.Context) error {
+		var handoffErr error
+		prepared, handoffErr = handoffPrepared(withLeaseSession(lease.Context(), lease), q, job, admission, gpuLaneWaitHeartbeatInterval, func(ctx context.Context) (*processor.PreparedJob, error) {
 			var err error
-			prepared, err = handoffPrepared(jobCtx, q, job, admission, gpuLaneWaitHeartbeatInterval, func(ctx context.Context) (*processor.PreparedJob, error) {
-				return proc.PrepareJob(ctx, job)
-			})
-			return err
+			prepared, err = proc.PrepareJob(ctx, job)
+			return prepared, err
 		})
+		if handoffErr != nil {
+			lease.Stop()
+		}
 		if handoffErr != nil {
 			if ctx.Err() != nil {
 				if prepared != nil {
@@ -282,6 +292,9 @@ func runAdmissionHeartbeat(ctx context.Context, q *queue.Client, job *queue.Job,
 			return
 		case <-ticker.C:
 			if err := q.ReportProgress(ctx, job.ID, job.LeaseGeneration, 0, 0); err != nil {
+				if abortLeaseOnConflict(ctx, job.ID, err) {
+					return
+				}
 				workerlog.ByJobID(job.ID).Warnf("gpu lane wait heartbeat: %v", err)
 			}
 		}
@@ -324,7 +337,7 @@ func handoffPrepared(ctx context.Context, q *queue.Client, job *queue.Job, admis
 	// GPU. The lane records it after dequeuing, before RunGPU starts writing the
 	// job metrics; recording it here after the enqueue would race with the GPU
 	// lane on PreparedJob.Metrics.
-	if err := admission.enqueue(ctx, &preppedJob{job: job, prepared: prepared, laneWaitStarted: time.Now()}); err != nil {
+	if err := admission.enqueue(ctx, &preppedJob{job: job, prepared: prepared, laneWaitStarted: time.Now(), lease: leaseSessionFromContext(ctx)}); err != nil {
 		cleanupPreparedWorkspace(prepared, job.ID)
 		return nil, err
 	}
@@ -391,24 +404,7 @@ func runGPULane(ctx context.Context, q *queue.Client, proc *processor.Processor,
 			// marker is refreshed here for the whole GPU stage: without it the
 			// sweeper could RemoveAll a live render's directory.
 			stopLeaseRefresh := startWorkspaceLeaseRefresh(p.prepared, p.job.ID, timings)
-			gpuErr := withLeaseVoid(ctx, p.job, q, timings, func(jobCtx context.Context) error {
-				// The native Vulkan renderer emits no frame milestones, so the
-				// queue would otherwise see silence from admission until the
-				// artifact lands and kill a healthy long render at 180 s. Keep a
-				// liveness tick for the whole render, reporting the tracker's
-				// real position when it has one. A genuinely stuck daemon is
-				// still detected by the IPC watchdog's own progress window.
-				heartbeatCtx, stopHeartbeat := context.WithCancel(jobCtx)
-				defer stopHeartbeat()
-				go runRenderLivenessHeartbeat(heartbeatCtx, q, p.job.ID, p.job.LeaseGeneration, gpuLaneWaitHeartbeatInterval,
-					func() (int64, int64) {
-						if snap := proc.ProgressSnapshot(p.job.ID); snap != nil {
-							return snap.FramesDone, snap.FramesTotal
-						}
-						return 0, 0
-					})
-				return proc.RunGPU(jobCtx, p.prepared)
-			})
+			gpuErr := runGPUWithLease(ctx, q, proc, p, timings)
 			stopLeaseRefresh()
 			// Duty-cycle telemetry: record this render's end so the next job's
 			// gpu_gap_us metric measures the true dead time between renders.

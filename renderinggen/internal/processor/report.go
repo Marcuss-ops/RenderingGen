@@ -2,6 +2,7 @@ package processor
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/workerlog"
@@ -97,6 +98,12 @@ func ReportFailureWithArtifact(ctx context.Context, q ReportQueue, id string, ge
 func ReportComplete(ctx context.Context, q ReportQueue, id string, generation int64, artifact queue.Artifact, durable bool) {
 	if err := q.Complete(ctx, id, generation, artifact); err != nil {
 		workerlog.ByJobID(id).Warnf("report complete: %v", err)
+		// SL-02: a 409 means this generation no longer owns the job. Sending
+		// Rendered with the same generation would be another ownership
+		// violation; stop here and let the new owner publish.
+		if errors.Is(err, queue.RenewConflictError) {
+			return
+		}
 		// A completion that could not be reported is NOT a completed job: it
 		// either falls back to Rendered (publication-only retry, counted as a
 		// failure below) or stays claimable. Counting it as completed would make

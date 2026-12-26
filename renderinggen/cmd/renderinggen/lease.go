@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/config"
@@ -12,6 +13,124 @@ import (
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/queue"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/workerlog"
 )
+
+// ErrLeaseLost is the cancellation cause carried by a leaseSession when the
+// queue definitively reports that this worker no longer owns the job.
+var ErrLeaseLost = errors.New("render lease lost")
+
+// leaseSession is a lease renewal that outlives the function which created it.
+//
+// The prep pool starts one before acquiring the admission token and attaches
+// it to preppedJob. The GPU lane adopts the same session after dequeue instead
+// of opening a second renewal loop: that closes the gap between enqueue and
+// dequeue where the old code had no renewal at all.
+type leaseSession struct {
+	ctx      context.Context
+	cancel   context.CancelCauseFunc
+	done     chan struct{}
+	closed   chan struct{}
+	stopOnce chan struct{}
+}
+
+type leaseSessionContextKey struct{}
+
+// withLeaseSession attaches a session to ctx so handoffPrepared can store it
+// on preppedJob without changing its signature.
+func withLeaseSession(ctx context.Context, s *leaseSession) context.Context {
+	return context.WithValue(ctx, leaseSessionContextKey{}, s)
+}
+
+func leaseSessionFromContext(ctx context.Context) *leaseSession {
+	s, _ := ctx.Value(leaseSessionContextKey{}).(*leaseSession)
+	return s
+}
+
+// startLeaseSession begins renewal immediately. A job without a lease runs in
+// the parent context and needs no goroutine.
+func startLeaseSession(parent context.Context, job *queue.Job, q *queue.Client, timings config.PipelineConfig) *leaseSession {
+	if job == nil || job.Lease <= 0 {
+		ctx, cancel := context.WithCancelCause(parent)
+		s := &leaseSession{ctx: ctx, cancel: cancel, done: make(chan struct{}), closed: make(chan struct{}), stopOnce: make(chan struct{})}
+		close(s.done)
+		return s
+	}
+	ctx, cancel := context.WithCancelCause(parent)
+	s := &leaseSession{ctx: ctx, cancel: cancel, done: make(chan struct{}), closed: make(chan struct{}), stopOnce: make(chan struct{})}
+	interval := job.Lease / 2
+	if interval <= 0 {
+		interval = time.Second
+	}
+	go func() {
+		defer close(s.done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-s.closed:
+				return
+			case <-parent.Done():
+				cancel(parent.Err())
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if renewWithRetry(ctx, job.ID, job.LeaseGeneration, q, interval, timings) {
+					continue
+				}
+				workerlog.ByJobID(job.ID).Errorf("lease renew failed permanently, aborting")
+				cancel(ErrLeaseLost)
+				return
+			}
+		}
+	}()
+	return s
+}
+
+// Context returns the job context whose lifetime is the lease.
+func (s *leaseSession) Context() context.Context {
+	if s == nil {
+		return context.Background()
+	}
+	return s.ctx
+}
+
+// Err reports why the session ended, if it did.
+func (s *leaseSession) Err() error {
+	if s == nil {
+		return nil
+	}
+	return context.Cause(s.ctx)
+}
+
+// abortLeaseOnConflict turns a definitive 409 from any queue write into a
+// cancellation of the whole lease session. Without this, a progress push could
+// still keep working on a job that another worker already owns.
+func abortLeaseOnConflict(ctx context.Context, jobID string, err error) bool {
+	if err == nil || !errors.Is(err, queue.RenewConflictError) {
+		return false
+	}
+	if s := leaseSessionFromContext(ctx); s != nil {
+		s.cancel(ErrLeaseLost)
+	}
+	workerlog.ByJobID(jobID).Warnf("queue ownership conflict, aborting job: %v", err)
+	return true
+}
+
+// Stop ends renewal and waits for the renewal goroutine. It is idempotent.
+func (s *leaseSession) Stop() {
+	if s == nil {
+		return
+	}
+	select {
+	case <-s.stopOnce:
+		return
+	default:
+		close(s.stopOnce)
+	}
+	s.cancel(context.Canceled)
+	close(s.closed)
+	<-s.done
+}
 
 // sleepCtx sleeps for d or until ctx is cancelled; reports whether the sleep
 // completed.

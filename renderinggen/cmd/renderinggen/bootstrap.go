@@ -551,18 +551,7 @@ func runWorkerPools(ctx context.Context, cfg *config.Config, renderers rendererS
 	}
 	workers.Wait()
 
-	// SIGTERM/SIGINT has already cancelled ctx and drained the pools. Mark the
-	// registration draining with a FRESH context: ctx is done, so reusing it
-	// would make the final status update a silent no-op. The FULL registration
-	// is re-sent because the queue upsert replaces every column; sending only
-	// {id,status} would erase hostname and versions.
-	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 5*time.Second)
-	if err := markWorkerDraining(drainCtx, pipeline.queue, workerRegistration); err != nil {
-		log.Printf("queue worker drain registration: %v", err)
-	} else {
-		log.Printf("worker %s marked draining", cfg.Worker.ID)
-	}
-	cancelDrain()
+	// Draining was registered at signal time by markWorkerDrainingOnSignal.
 	log.Println("shutting down")
 }
 

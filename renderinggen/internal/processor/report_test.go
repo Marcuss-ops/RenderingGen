@@ -264,3 +264,14 @@ func TestReportFailureWithArtifactSeparate(t *testing.T) {
 		}
 	})
 }
+
+// SL-02: a 409 from Complete means the generation lost ownership. The old
+// durable fallback would immediately issue Rendered with the same stale
+// generation and conflict again; it must stop at the first definitive loss.
+func TestReportCompleteConflictSkipsRenderedFallback(t *testing.T) {
+	q := &fakeReportQueue{completeErr: queue.RenewConflictError}
+	ReportComplete(context.Background(), q, "job-1", 7, durableArtifact("durable"), true)
+	if len(q.rendered) != 0 {
+		t.Fatalf("Rendered fallback issued after ownership conflict: %d reports", len(q.rendered))
+	}
+}
