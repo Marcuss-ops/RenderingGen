@@ -6,8 +6,12 @@ package processor
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/chronon"
@@ -81,7 +85,7 @@ func (p *Processor) RunGPU(ctx context.Context, prepared *PreparedJob) error {
 	defer stopHeartbeat()
 	prepared.baseRenderRequest = request
 	var outcome RenderSessionOutcome
-	if resumableRender(prepared) {
+	if resumableRender(prepared, policy.StrictNative && policy.VideoSourceRequired && !policy.FinalComposite) {
 		// Re-submitting RENDER_JOB under the same job id makes Chronon answer
 		// with a duplicate-completed reply: the retry's real failure (finalize,
 		// publication) is masked by the duplicate diagnostic and can never
@@ -113,18 +117,51 @@ func (p *Processor) RunGPU(ctx context.Context, prepared *PreparedJob) error {
 // Chronon after a successful render, so an output without one is a partial
 // file and must never be certified. Segmented (P4) lanes keep their per-segment
 // repair path and are excluded.
-func resumableRender(prepared *PreparedJob) bool {
+//
+// P77-03/TR-04: existence plus a parseable receipt is not a certificate. A
+// 1.1 ms "resume" was observed on Lil Baby EP03 from a truncated artifact whose
+// Vulkan telemetry sidecar was absent. Resume now requires: a pass receipt
+// whose byte count and digest describe THIS file, and — on a strict-native
+// lane — the same bounded Vulkan telemetry gate a fresh render must pass.
+// The optional strictNative argument keeps segmented and legacy callers on
+// their historical contract; RunGPU passes the resolved policy.
+func resumableRender(prepared *PreparedJob, strictNative ...bool) bool {
 	if prepared == nil || prepared.Job == nil || prepared.Job.Attempts < 2 || len(prepared.Segments) > 0 {
 		return false
 	}
 	info, err := os.Stat(prepared.OutputPath)
-	if err != nil || info.Size() == 0 {
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		return false
 	}
-	if _, err := chronon.ReadMediaReceipt(prepared.OutputPath); err != nil {
+	receipt, err := chronon.ReadMediaReceipt(prepared.OutputPath)
+	if err != nil || receipt.Verification.Status != "pass" || receipt.Output.Bytes != info.Size() {
 		return false
+	}
+	if claim := strings.TrimSpace(receipt.Output.SHA256); claim != "" && !strings.EqualFold(claim, sha256File(prepared.OutputPath)) {
+		return false
+	}
+	if len(strictNative) > 0 && strictNative[0] {
+		if err := requireNativeVulkanTelemetry(prepared.OutputPath, 0); err != nil {
+			return false
+		}
 	}
 	return true
+}
+
+// sha256File hashes the exact bytes that would be resumed. An unreadable file
+// has no identity and returns the empty string, which can never match a
+// canonical 64-hex claim.
+func sha256File(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // startTailUploadIfEligible starts the streaming upload exactly when the

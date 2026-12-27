@@ -590,7 +590,7 @@ func (st *prepareState) preparedJob() *PreparedJob {
 		Stats:                 st.stats,
 		InputBytes:            st.inputBytes,
 		Metrics:               st.metrics,
-		OutputPath:            st.ws.OutputPath("result.mp4"),
+		OutputPath:            st.ws.OutputPath(attemptOutputName(st.job.Attempts)),
 		AudioSourcePath:       st.audioPath,
 		AudioTargetSampleRate: st.audioTargetSampleRate,
 		// Same condition as the OutputSpec flag in RunGPU: a SILENT artifact

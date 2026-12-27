@@ -85,6 +85,13 @@ func (d *diskCache) install(key string, write func(*os.File) (int64, error)) (st
 	if err := d.admissible(size); err != nil {
 		return "", 0, err
 	}
+	// Reserve BEFORE the commit: the temp bytes already exist, but the rename
+	// and the later mux must still fit next to every concurrent install.
+	release, err := reserveL2Install(filepath.Dir(p), size)
+	if err != nil {
+		return "", 0, err
+	}
+	defer release()
 	// Durability: flush file pages before the atomic rename, then best-effort
 	// dir-sync so the rename itself survives a crash/power-loss. Without Sync
 	// the ledger can record an artifact as durable while its bytes are still
