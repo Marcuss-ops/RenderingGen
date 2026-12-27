@@ -465,6 +465,8 @@ func compileItem(ri resolvedItem, src *semanticPlan, registry *assetRegistry, ge
 		return compileImageItem(ri, src, registry)
 	case isShapeKind(ri.Kind):
 		return compileShapeItem(ri, src)
+	case isTransitionKind(ri.Kind):
+		return compileClipTransitionItem(ri, src)
 	case isMapKind(ri.Kind):
 		if isModernMap1(ri.Item) {
 			return compileModernMap1Layers(ri, src, registry, geoRegistry)

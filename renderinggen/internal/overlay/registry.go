@@ -44,6 +44,9 @@ const (
 	KindMetricStat      ItemKind = "metric_stat"
 	KindTimelineDate    ItemKind = "timeline_date"
 	KindLightLeak       ItemKind = "light_leak"
+	// KindClipTransition is an asset-less cut transition (flash / dip_to_black)
+	// lowered to a full-canvas shape with an opacity spike over the cut window.
+	KindClipTransition ItemKind = "clip_transition"
 	// KindVideoOverlay is a pre-rendered video segment composited onto the
 	// timeline inside the SAME Chronon render pass (clip.render entity
 	// overlays). It lowers to a timed video layer, exactly like the source and
@@ -173,12 +176,13 @@ var templateRegistry = map[string]TemplateSpec{
 	"ENTITY_CARD_PERSON": {Kind: KindEntityCard, Family: PresetText, Stat: overlayStatEntity},
 
 	// Image overlays.
-	"IMAGE_OVERLAY": {Kind: KindEntityImage, RequiresPreset: true, Family: PresetImage, Stat: overlayStatImage},
-	"IMAGE_ENTITY":  {Kind: KindEntityImage, RequiresPreset: true, Family: PresetImage, Stat: overlayStatImage},
-	"IMAGE_POPUP":   {Kind: KindImagePopup, Family: PresetImage, Stat: overlayStatImage},
-	"PRODUCT":       {Kind: KindProduct, Family: PresetImage, Stat: overlayStatImage},
-	"LOGO":          {Kind: KindLogo, Family: PresetImage, Stat: overlayStatImage},
-	"LIGHT_LEAK":    {Kind: KindLightLeak, Family: PresetImage, Stat: overlayStatLightLeak},
+	"IMAGE_OVERLAY":   {Kind: KindEntityImage, RequiresPreset: true, Family: PresetImage, Stat: overlayStatImage},
+	"IMAGE_ENTITY":    {Kind: KindEntityImage, RequiresPreset: true, Family: PresetImage, Stat: overlayStatImage},
+	"IMAGE_POPUP":     {Kind: KindImagePopup, Family: PresetImage, Stat: overlayStatImage},
+	"PRODUCT":         {Kind: KindProduct, Family: PresetImage, Stat: overlayStatImage},
+	"LOGO":            {Kind: KindLogo, Family: PresetImage, Stat: overlayStatImage},
+	"LIGHT_LEAK":      {Kind: KindLightLeak, Family: PresetImage, Stat: overlayStatLightLeak},
+	"CLIP_TRANSITION": {Kind: KindClipTransition, Stat: overlayStatLightLeak},
 
 	// Rendered video overlays — a pre-rendered segment (clip.render's
 	// overlay.render artifact) composited onto the timeline in the same pass.
@@ -263,6 +267,7 @@ const (
 	behaviorShape
 	behaviorGroup
 	behaviorMap
+	behaviorTransition
 )
 
 // behaviorOf maps every accepted kind (including PipelineGen synonyms such as
@@ -277,6 +282,8 @@ func behaviorOf(kind ItemKind) kindBehavior {
 		return behaviorVideo
 	case KindShape:
 		return behaviorShape
+	case KindClipTransition:
+		return behaviorTransition
 	case KindMap:
 		return behaviorMap
 	case KindEntityGroup:
@@ -331,6 +338,10 @@ func isGroupKind(kind ItemKind) bool { return behaviorOf(kind) == behaviorGroup 
 
 // isMapKind reports whether a kind lowers to the georeferenced map layer set.
 func isMapKind(kind ItemKind) bool { return behaviorOf(kind) == behaviorMap }
+
+// isTransitionKind reports whether a kind lowers to an asset-less clip-cut
+// transition overlay (flash / dip_to_black).
+func isTransitionKind(kind ItemKind) bool { return behaviorOf(kind) == behaviorTransition }
 
 // isChainKind reports whether a resolved kind is a fused multi-animation
 // chain rather than a standalone item. It lives here, next to behaviorOf,
