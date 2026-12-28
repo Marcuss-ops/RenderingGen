@@ -11,7 +11,10 @@
 package processor
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/chronon"
 )
@@ -29,6 +32,17 @@ func requireNativeVulkan(outputPath string, expectedFrames int) error {
 // requireNativeVulkanTelemetry certifies the shared native render/encoder
 // session. In a segmented render, each item's own receipt is checked later by
 // verifySegmentOutput and the session anchor has no media artifact receipt.
+// Typed native telemetry failure categories so callers can distinguish a
+// missing document, an unreadable one, an incomplete/truncated document, an
+// unsupported schema and a frame-count mismatch.
+var (
+	ErrNativeTelemetryMissing    = errors.New("native telemetry timing sidecar missing")
+	ErrNativeTelemetryUnreadable = errors.New("native telemetry timing sidecar unreadable")
+	ErrNativeTelemetryIncomplete = errors.New("native telemetry timing sidecar incomplete")
+	ErrNativeTelemetrySchema     = errors.New("native telemetry timing sidecar schema unsupported")
+	ErrNativeTelemetryFrames     = errors.New("native telemetry timing sidecar frame count insufficient")
+)
+
 func requireNativeVulkanTelemetry(outputPath string, expectedFrames int) error {
 	// Observability ownership (Phase 10): the gate certifies from the bounded
 	// sections of the v2/v3 frame-timing sidecar. Neither the unbounded
@@ -36,13 +50,32 @@ func requireNativeVulkanTelemetry(outputPath string, expectedFrames int) error {
 	// accepted: ReadTelemetrySummary + DecodeNativeTelemetry reject a missing
 	// artifact and any unsupported schema, so the gate fails closed by
 	// construction.
+	sidecar := outputPath + chronon.TimingSidecarSuffix
+	if _, statErr := os.Stat(sidecar); statErr != nil {
+		if os.IsNotExist(statErr) {
+			return fmt.Errorf("%w: %s", ErrNativeTelemetryMissing, sidecar)
+		}
+		return fmt.Errorf("%w: %s: %v", ErrNativeTelemetryUnreadable, sidecar, statErr)
+	}
 	raw, err := chronon.ReadTelemetrySummary(outputPath)
 	if err != nil {
-		return fmt.Errorf("missing Chronon bounded telemetry: %w", err)
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: %v", ErrNativeTelemetryMissing, err)
+		}
+		if strings.Contains(err.Error(), "unsupported schema") {
+			return fmt.Errorf("%w: %v", ErrNativeTelemetrySchema, err)
+		}
+		if strings.Contains(err.Error(), "decode") || strings.Contains(err.Error(), "empty") || strings.Contains(err.Error(), "no job section") {
+			return fmt.Errorf("%w: %v", ErrNativeTelemetryIncomplete, err)
+		}
+		return fmt.Errorf("%w: %v", ErrNativeTelemetryUnreadable, err)
 	}
 	telemetry, err := chronon.DecodeNativeTelemetry(raw)
 	if err != nil {
-		return fmt.Errorf("decode Chronon bounded telemetry: %w", err)
+		if strings.Contains(err.Error(), "unsupported schema") {
+			return fmt.Errorf("%w: %v", ErrNativeTelemetrySchema, err)
+		}
+		return fmt.Errorf("%w: %v", ErrNativeTelemetryIncomplete, err)
 	}
 	doc := telemetry
 	directYUV := doc.Job.ExecutionPath == "direct_yuv"
@@ -96,22 +129,22 @@ func requireNativeVulkanTelemetry(outputPath string, expectedFrames int) error {
 		// backend, no-fallback, and no-readback checks above certify the path.
 		if doc.Job.GPU.NVENCFrames == nil || *doc.Job.GPU.NVENCFrames < int64(expectedFrames) {
 			if doc.Job.GPU.NVENCFrames == nil {
-				return fmt.Errorf("nvenc_frames missing, want %d", expectedFrames)
+				return fmt.Errorf("%w: nvenc_frames missing, want %d", ErrNativeTelemetryFrames, expectedFrames)
 			}
-			return fmt.Errorf("nvenc_frames=%d, want at least %d", *doc.Job.GPU.NVENCFrames, expectedFrames)
+			return fmt.Errorf("%w: nvenc_frames=%d, want at least %d", ErrNativeTelemetryFrames, *doc.Job.GPU.NVENCFrames, expectedFrames)
 		}
 		if directYUV {
 			if doc.Job.GPU.NativeSurfaceFrames == nil || *doc.Job.GPU.NativeSurfaceFrames < int64(expectedFrames) {
 				if doc.Job.GPU.NativeSurfaceFrames == nil {
-					return fmt.Errorf("gpu_native_surface_frames missing, want %d", expectedFrames)
+					return fmt.Errorf("%w: gpu_native_surface_frames missing, want %d", ErrNativeTelemetryFrames, expectedFrames)
 				}
-				return fmt.Errorf("gpu_native_surface_frames=%d, want %d", *doc.Job.GPU.NativeSurfaceFrames, expectedFrames)
+				return fmt.Errorf("%w: gpu_native_surface_frames=%d, want %d", ErrNativeTelemetryFrames, *doc.Job.GPU.NativeSurfaceFrames, expectedFrames)
 			}
 		} else if doc.Job.GPU.VulkanFrames == nil || *doc.Job.GPU.VulkanFrames < int64(expectedFrames) {
 			if doc.Job.GPU.VulkanFrames == nil {
-				return fmt.Errorf("vulkan_frames missing, want %d", expectedFrames)
+				return fmt.Errorf("%w: vulkan_frames missing, want %d", ErrNativeTelemetryFrames, expectedFrames)
 			}
-			return fmt.Errorf("vulkan_frames=%d, want at least %d", *doc.Job.GPU.VulkanFrames, expectedFrames)
+			return fmt.Errorf("%w: vulkan_frames=%d, want at least %d", ErrNativeTelemetryFrames, *doc.Job.GPU.VulkanFrames, expectedFrames)
 		}
 	}
 	// A composited overlay artifact is intentionally not bitstream-copy
