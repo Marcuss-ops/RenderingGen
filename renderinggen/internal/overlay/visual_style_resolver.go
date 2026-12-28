@@ -81,7 +81,13 @@ func parseStyleBlock(raw map[string]any) (*styleBlock, error) {
 		return nil, err
 	}
 	if _, ok := raw["transition_in"]; ok {
-		return nil, fmt.Errorf("overlay: style.transition_in is not supported by the Chronon lowering; render transitions via PipelineGen keyframes instead")
+		keys := []string{}
+		if block, isMap := raw["transition_in"].(map[string]any); isMap {
+			for key := range block {
+				keys = append(keys, key)
+			}
+		}
+		return nil, fmt.Errorf("overlay: style node transition_in (keys %v) is not supported by the Chronon lowering; render transitions via PipelineGen keyframes instead", keys)
 	}
 	return out, nil
 }

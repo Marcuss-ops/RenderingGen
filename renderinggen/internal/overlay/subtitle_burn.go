@@ -248,7 +248,7 @@ func parseASSCues(raw []byte, fpsNum, fpsDen int) ([]assCue, error) {
 		}
 		fields := strings.SplitN(strings.TrimSpace(line[len("Dialogue:"):]), ",", 10)
 		if len(fields) < 10 {
-			continue
+			return nil, fmt.Errorf("overlay: malformed ASS Dialogue row: %q", line)
 		}
 		start, err := assTimeFrame(strings.TrimSpace(fields[1]), fpsNum, fpsDen)
 		if err != nil {
@@ -258,9 +258,23 @@ func parseASSCues(raw []byte, fpsNum, fpsDen int) ([]assCue, error) {
 		if err != nil {
 			return nil, err
 		}
+		if end <= start {
+			return nil, fmt.Errorf("overlay: ASS cue %d..%d has a zero/negative frame duration", start, end)
+		}
 		text := strings.TrimSpace(fields[9])
 		text = assBraceTagRe.ReplaceAllString(text, "")
 		text = strings.ReplaceAll(strings.ReplaceAll(text, `\N`, "\n"), `\n`, "\n")
+		// ClipRender subtitle contract (#7): max two physical lines per cue.
+		// Enforce it on the materialized ASS so a bad cue is rejected before a
+		// GPU render instead of being cropped or silently dropped.
+		if lines := strings.Count(text, "\n") + 1; lines > maxSubtitleCueLines {
+			return nil, fmt.Errorf("overlay: ASS cue %d..%d has %d lines (max %d)",
+				start, end, lines, maxSubtitleCueLines)
+		}
+		if n := len(cues); n > 0 && start < cues[n-1].EndFrame {
+			return nil, fmt.Errorf("overlay: ASS cue %d..%d overlaps previous cue %d..%d",
+				start, end, cues[n-1].StartFrame, cues[n-1].EndFrame)
+		}
 		cues = append(cues, assCue{StartFrame: start, EndFrame: end, Text: text})
 	}
 	if err := scanner.Err(); err != nil {
@@ -268,6 +282,10 @@ func parseASSCues(raw []byte, fpsNum, fpsDen int) ([]assCue, error) {
 	}
 	return cues, nil
 }
+
+// maxSubtitleCueLines is the ClipRender subtitle contract limit: a cue is at
+// most two physical lines so the rendered caption never overflows its safe box.
+const maxSubtitleCueLines = 2
 
 // assBraceTagRe strips ASS override blocks like {\i1} from dialogue text.
 var assBraceTagRe = regexp.MustCompile(`\{[^}]*\}`)

@@ -24,6 +24,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
+	"strings"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/geofeatures"
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/media"
@@ -184,10 +186,97 @@ func decodeSemanticPlanForCompile(raw []byte) (semanticPlan, error) {
 		if probe.SchemaVersion != SemanticSchema {
 			return semanticPlan{}, fmt.Errorf("overlay: unsupported plan schema %q (semantic %q is the only accepted contract)", probe.SchemaVersion, SemanticSchema)
 		}
-		return semanticPlan{}, fmt.Errorf("overlay: decode semantic plan: %w", err)
+		return semanticPlan{}, enrichSemanticDecodeError(err, probe.SchemaVersion, raw)
 	}
 	if src.SchemaVersion != SemanticSchema {
 		return semanticPlan{}, fmt.Errorf("overlay: unsupported plan schema %q (semantic %q is the only accepted contract)", src.SchemaVersion, SemanticSchema)
 	}
 	return src, nil
+}
+
+// SemanticDecodeError names the exact node and key that the strict decoder
+// refused, together with the schema version the producer declared. It lets a
+// job failure point at the offending field instead of a bare encoding/json
+// message and lets pre-fanout validation reuse the same rejection.
+type SemanticDecodeError struct {
+	SchemaVersion string
+	Node          string
+	Key           string
+	Err           error
+}
+
+func (e *SemanticDecodeError) Error() string {
+	return fmt.Sprintf("overlay: decode semantic plan: schema=%q node=%s key=%q: %v", e.SchemaVersion, e.Node, e.Key, e.Err)
+}
+
+func (e *SemanticDecodeError) Unwrap() error { return e.Err }
+
+func enrichSemanticDecodeError(err error, schemaVersion string, raw []byte) error {
+	key := unknownJSONFieldName(err.Error())
+	node := "<root>"
+	if key != "" {
+		if path, found := locateJSONKeyPath(raw, key); found {
+			node = path
+		}
+	}
+	return &SemanticDecodeError{SchemaVersion: schemaVersion, Node: node, Key: key, Err: err}
+}
+
+func unknownJSONFieldName(message string) string {
+	const marker = `unknown field "`
+	idx := strings.Index(message, marker)
+	if idx < 0 {
+		return ""
+	}
+	rest := message[idx+len(marker):]
+	end := strings.IndexByte(rest, '"')
+	if end < 0 {
+		return ""
+	}
+	return rest[:end]
+}
+
+// locateJSONKeyPath finds a JSON key anywhere in the document and returns a
+// stable node path such as items[0].style.transition_in.preset.
+func locateJSONKeyPath(raw []byte, key string) (string, bool) {
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return "", false
+	}
+	return findJSONKeyPath(doc, key, "")
+}
+
+func findJSONKeyPath(node any, want, prefix string) (string, bool) {
+	switch typed := node.(type) {
+	case map[string]any:
+		for _, name := range sortedJSONKeys(typed) {
+			path := name
+			if prefix != "" {
+				path = prefix + "." + name
+			}
+			if name == want {
+				return path, true
+			}
+			if found, ok := findJSONKeyPath(typed[name], want, path); ok {
+				return found, true
+			}
+		}
+	case []any:
+		for i, item := range typed {
+			path := fmt.Sprintf("%s[%d]", prefix, i)
+			if found, ok := findJSONKeyPath(item, want, path); ok {
+				return found, true
+			}
+		}
+	}
+	return "", false
+}
+
+func sortedJSONKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
