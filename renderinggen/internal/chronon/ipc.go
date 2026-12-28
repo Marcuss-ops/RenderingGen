@@ -109,16 +109,47 @@ func describeIPCStatus(status uint32) (string, bool) {
 	return "", false
 }
 
+// ErrIPCProtocolDrift identifies a daemon reply whose status value is not in
+// this client's mirrored protocol. It is a transport/protocol failure, not a
+// render refusal.
+var ErrIPCProtocolDrift = errors.New("ipc protocol drift")
+
+// IPCReplyError is the typed form of a non-ok daemon reply. It keeps the
+// operation, status and daemon message available to callers while preserving
+// the historical textual rendering.
+type IPCReplyError struct {
+	Op              string
+	Status          uint32
+	StatusName      string
+	Message         string
+	ProtocolVersion uint32
+	UnknownStatus   bool
+}
+
+func (e *IPCReplyError) Error() string {
+	if !e.UnknownStatus {
+		return fmt.Sprintf("ipc %s: daemon status %s (%d): %s", e.Op, e.StatusName, e.Status, e.Message)
+	}
+	return fmt.Sprintf("ipc %s: daemon status %d is not in this client's protocol v%d mirror; the daemon may be speaking a newer revision: %s",
+		e.Op, e.Status, e.ProtocolVersion, e.Message)
+}
+
+func (e *IPCReplyError) Unwrap() error {
+	if e.UnknownStatus {
+		return ErrIPCProtocolDrift
+	}
+	return nil
+}
+
 // ipcReplyError is the single formatter for a non-ok reply status, so every
 // IPC call site reports a daemon refusal the same way and an unrecognized code
 // is reported as drift rather than as just another error. (The name avoids
 // ipcStatusError, which is the wire constant for the Error status itself.)
 func ipcReplyError(op string, status uint32, message string) error {
 	if name, known := describeIPCStatus(status); known {
-		return fmt.Errorf("ipc %s: daemon status %s (%d): %s", op, name, status, message)
+		return &IPCReplyError{Op: op, Status: status, StatusName: name, Message: message, ProtocolVersion: ipcProtocolVersion}
 	}
-	return fmt.Errorf("ipc %s: daemon status %d is not in this client's protocol v%d mirror; the daemon may be speaking a newer revision: %s",
-		op, status, ipcProtocolVersion, message)
+	return &IPCReplyError{Op: op, Status: status, Message: message, ProtocolVersion: ipcProtocolVersion, UnknownStatus: true}
 }
 
 // defaultIPCServiceTimeout bounds the daemon operations that are NOT the
