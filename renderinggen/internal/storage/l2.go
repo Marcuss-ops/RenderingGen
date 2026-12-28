@@ -31,6 +31,12 @@ type diskCache struct {
 	entries map[string]cacheEntry
 	total   int64
 
+	// keyLocks serializes concurrent installs of the same content address so
+	// the loser observes the committed file (and releases its reservation)
+	// instead of exhausting the volume ledger on identical bytes.
+	keyLocksMu sync.Mutex
+	keyLocks   map[string]*sync.Mutex
+
 	// reconcileOnce runs the startup index reconciliation at most once per
 	// process (see ensureIndexed). It is separate from mu because the census
 	// does filesystem I/O: holding the index lock across a walk of a large

@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/Marcuss-ops/RenderingGen/renderinggen/internal/hashio"
@@ -44,15 +45,38 @@ func (d *diskCache) reportEvictionFailure(path string, err error) {
 }
 
 // install writes an object into the cache through a temp file and commits it
-// atomically. write receives the open temp file and must return the number of
-// bytes written; it runs WITHOUT the lock (it may stream arbitrarily large
-// objects). The commit phase (rename + index + eviction) is short and runs
-// under the lock. A concurrent install of the same content address simply
-// bumps the access time of the existing entry and discards the redundant temp
-// file.
-func (d *diskCache) install(key string, write func(*os.File) (int64, error)) (string, int64, error) {
+// atomically. expectedSize is the known object size, or -1 when unknown. write
+// receives a writer that accounts every written block against the reservation
+// and must return the number of bytes written; it runs WITHOUT the lock (it
+// may stream arbitrarily large objects). The commit phase (rename + index +
+// eviction) is short and runs under the lock. A concurrent install of the same
+// content address simply bumps the access time of the existing entry and
+// discards the redundant temp file.
+func (d *diskCache) lockInstallKey(key string) func() {
+	d.keyLocksMu.Lock()
+	if d.keyLocks == nil {
+		d.keyLocks = make(map[string]*sync.Mutex)
+	}
+	lock := d.keyLocks[key]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		d.keyLocks[key] = lock
+	}
+	d.keyLocksMu.Unlock()
+	lock.Lock()
+	return lock.Unlock
+}
+
+func (d *diskCache) install(key string, expectedSize int64, write func(io.Writer) (int64, error)) (string, int64, error) {
 	if d.dir == "" {
 		return "", 0, fmt.Errorf("L2 cache directory is empty")
+	}
+	// Single-flight same content address: a duplicate concurrent install must
+	// not reserve a second copy's bytes before it can observe the committed one.
+	unlockKey := d.lockInstallKey(key)
+	defer unlockKey()
+	if expectedSize < -1 {
+		return "", 0, fmt.Errorf("L2 reservation: negative size %d", expectedSize)
 	}
 	// The budget must be measured against what is already on disk before the
 	// first eviction decision: a restarted worker otherwise sees an empty index,
@@ -62,6 +86,18 @@ func (d *diskCache) install(key string, write func(*os.File) (int64, error)) (st
 	p := d.path(key)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return "", 0, err
+	}
+	// Reserve BEFORE writing when the size is known: the temp bytes must not
+	// consume the space we promised to the mux headroom or to a concurrent
+	// install. Unknown-size streams reserve chunk by chunk in the writer.
+	var reserved *l2Reservation
+	if expectedSize >= 0 {
+		var err error
+		reserved, err = reserveL2Install(filepath.Dir(p), expectedSize)
+		if err != nil {
+			return "", 0, err
+		}
+		defer reserved.Release()
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(p), stagingNamePrefix+"*")
 	if err != nil {
@@ -75,7 +111,8 @@ func (d *diskCache) install(key string, write func(*os.File) (int64, error)) (st
 			os.Remove(tmpPath)
 		}
 	}()
-	size, err := write(tmp)
+	tracker := &l2InstallWriter{dir: filepath.Dir(p), dst: tmp, expected: expectedSize, reservation: reserved}
+	size, err := write(tracker)
 	if err != nil {
 		return "", 0, err
 	}
@@ -85,13 +122,16 @@ func (d *diskCache) install(key string, write func(*os.File) (int64, error)) (st
 	if err := d.admissible(size); err != nil {
 		return "", 0, err
 	}
-	// Reserve BEFORE the commit: the temp bytes already exist, but the rename
-	// and the later mux must still fit next to every concurrent install.
-	release, err := reserveL2Install(filepath.Dir(p), size)
-	if err != nil {
-		return "", 0, err
+	// For an unknown-size stream the bytes already exist on disk: only the mux
+	// headroom claim remains to check, and it is measured without charging the
+	// object size a second time.
+	if expectedSize < 0 {
+		res, err := reserveL2Install(filepath.Dir(p), 0)
+		if err != nil {
+			return "", 0, err
+		}
+		defer res.Release()
 	}
-	defer release()
 	// Durability: flush file pages before the atomic rename, then best-effort
 	// dir-sync so the rename itself survives a crash/power-loss. Without Sync
 	// the ledger can record an artifact as durable while its bytes are still
@@ -141,11 +181,71 @@ func (d *diskCache) install(key string, write func(*os.File) (int64, error)) (st
 	return p, size, nil
 }
 
+// l2InstallWriter writes a stream to the temp file while keeping the L2
+// volume reservation accurate block by block. Known-size installs consume the
+// pre-reserved claim; unknown-size installs reserve each block before writing
+// it. Bytes written beyond the reserved size are refused instead of silently
+// overrunning the ledger.
+type l2InstallWriter struct {
+	dir         string
+	dst         io.Writer
+	expected    int64
+	reservation *l2Reservation
+	written     int64
+}
+
+const l2ReserveChunk int64 = 1 << 20
+
+func (w *l2InstallWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if w.expected >= 0 && w.written+int64(len(p)) > w.expected {
+		return 0, fmt.Errorf("L2 reservation: write of %d bytes would overrun reserved size %d (already wrote %d)", len(p), w.expected, w.written)
+	}
+	total := 0
+	for len(p) > 0 {
+		chunk := p
+		var chunkReservation *l2Reservation
+		if w.reservation == nil {
+			if int64(len(chunk)) > l2ReserveChunk {
+				chunk = chunk[:l2ReserveChunk]
+			}
+			var err error
+			chunkReservation, err = reserveL2Install(w.dir, int64(len(chunk)))
+			if err != nil {
+				return total, err
+			}
+		}
+		n, err := w.dst.Write(chunk)
+		if n > 0 {
+			w.written += int64(n)
+			if w.reservation != nil {
+				w.reservation.Consume(int64(n))
+			} else if chunkReservation != nil {
+				chunkReservation.Consume(int64(n))
+				chunkReservation.Release()
+			}
+		} else if chunkReservation != nil {
+			chunkReservation.Release()
+		}
+		total += n
+		if err != nil {
+			return total, err
+		}
+		if n != len(chunk) {
+			return total, io.ErrShortWrite
+		}
+		p = p[n:]
+	}
+	return total, nil
+}
+
 func (d *diskCache) PutBytes(key string, data []byte) (string, int64, error) {
 	if err := d.admissible(int64(len(data))); err != nil {
 		return "", 0, err
 	}
-	return d.install(key, func(tmp *os.File) (int64, error) {
+	return d.install(key, int64(len(data)), func(tmp io.Writer) (int64, error) {
 		n, err := tmp.Write(data)
 		return int64(n), err
 	})
@@ -165,7 +265,7 @@ func (d *diskCache) PutFile(key, source string) (string, int64, error) {
 	if err := d.admissible(info.Size()); err != nil {
 		return "", 0, err
 	}
-	return d.install(key, func(tmp *os.File) (int64, error) {
+	return d.install(key, info.Size(), func(tmp io.Writer) (int64, error) {
 		input, err := os.Open(source)
 		if err != nil {
 			return 0, err
@@ -188,7 +288,7 @@ func (d *diskCache) InstallReader(key string, r io.Reader, size int64) (string, 
 			return "", 0, err
 		}
 	}
-	return d.install(key, func(tmp *os.File) (int64, error) {
+	return d.install(key, size, func(tmp io.Writer) (int64, error) {
 		digest, written, err := hashio.Copy(r, tmp)
 		if err != nil {
 			return 0, err
