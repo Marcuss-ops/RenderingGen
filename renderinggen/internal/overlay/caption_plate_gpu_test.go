@@ -131,8 +131,14 @@ Dialogue: 0,0:00:02.70,0:00:04.80,Default,,0,0,0,,Font Oswald e box nero
 	if w >= 1800 || h >= 140 {
 		t.Fatalf("plate size = %dx%d, want tighter than the safe-area box", w, h)
 	}
-	// Shape positions are canvas-absolute centres, like text positions.
-	x, y := int(plate.Position[0])-w/2, int(plate.Position[1])-h/2
+	// Screen-space shapes use absolute canvas top-left coordinates; scene-space
+	// shapes use centre-relative coordinates. Sample according to the emitted
+	// layer contract so the GPU assertion catches a centre/top-left mismatch.
+	x, y := int(plate.Position[0]), int(plate.Position[1])
+	if !plate.ScreenSpace {
+		x += 1920/2 - w/2
+		y += 1080/2 - h/2
+	}
 	corner := sampleRGB(t, frame, x+2, y+2)
 	inside := sampleRGB(t, frame, x+int(radius)+2, y+4)
 	edge := sampleRGB(t, frame, x+4, y+h/2)

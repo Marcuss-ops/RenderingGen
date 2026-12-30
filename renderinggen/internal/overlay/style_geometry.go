@@ -222,9 +222,43 @@ func subtitleCueGeometry(s *styleBlock, canvasW, canvasH, cueLayerCount int) (an
 	return anchor, size, nil
 }
 
+// canvasBox is the shared canvas-space geometry used when lowering text,
+// shapes, plates and marker layers. Its source representation is always an
+// absolute canvas top-left plus a size; only position() converts to the
+// coordinate convention required by the target layer and compositing space.
+type canvasBox struct {
+	left, top, width, height float64
+}
+
+func canvasBoxFromCenter(centerX, centerY, width, height float64) canvasBox {
+	return canvasBox{left: centerX - width/2, top: centerY - height/2, width: width, height: height}
+}
+
+func (box canvasBox) position(layerType string, screenSpace bool, canvasW, canvasH int) []float64 {
+	centerX := box.left + box.width/2
+	centerY := box.top + box.height/2
+	switch layerType {
+	case "text":
+		// Text positions are absolute canvas centres; Chronon subtracts the
+		// canvas centre exactly once when it builds the text layer.
+		return []float64{centerX, centerY}
+	case "video":
+		// Video positions are top-left anchors in canvas-centred coordinates.
+		return []float64{box.left - float64(canvasW)/2, box.top - float64(canvasH)/2}
+	default:
+		if screenSpace {
+			// Screen-space shapes use absolute canvas top-left coordinates.
+			return []float64{box.left, box.top}
+		}
+		// Scene-space shapes and image layers use centre-relative positions.
+		return []float64{centerX - float64(canvasW)/2, centerY - float64(canvasH)/2}
+	}
+}
+
 // canvasBoxPosition converts a box expressed in ABSOLUTE canvas coordinates
 // (top-left anchor + size) into the render-plan `position` field for a layer of
-// the given type.
+// the given type. It is the scene-space form; screen-space shapes use the
+// canvasBox.position method so their absolute top-left anchor is preserved.
 //
 // This function is the single owner of that conversion because the engine's
 // decoder (render_plan_compiler_animation.cpp:apply_layer_primitives and
@@ -243,12 +277,5 @@ func subtitleCueGeometry(s *styleBlock, canvasW, canvasH, cueLayerCount int) (an
 // quadrant (top-left anchor [0,0] fed to the video branch, which added half the
 // box). Both defects come from collapsing three contracts into one.
 func canvasBoxPosition(layerType string, x, y, w, h float64, canvasW, canvasH int) []float64 {
-	switch layerType {
-	case "text":
-		return []float64{x + w/2, y + h/2}
-	case "video":
-		return []float64{x - float64(canvasW)/2, y - float64(canvasH)/2}
-	default:
-		return []float64{x + w/2 - float64(canvasW)/2, y + h/2 - float64(canvasH)/2}
-	}
+	return (canvasBox{left: x, top: y, width: w, height: h}).position(layerType, false, canvasW, canvasH)
 }

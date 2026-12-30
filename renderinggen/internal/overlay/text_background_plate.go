@@ -93,13 +93,22 @@ func textBackgroundPlate(layer *Layer, canvas Canvas, usedIDs map[string]struct{
 	if maxRadius := math.Min(width, height) / 2; radius > maxRadius {
 		radius = maxRadius
 	}
-	// Text and shape positions are both canvas-absolute centres. Copy the
-	// text centre verbatim: treating the shape position as a top-left corner
-	// shifted the plate half its size left and up (caught by the GPU caption
-	// plate render).
+	// The text layer carries an absolute canvas centre, while a screen-space
+	// shape carries an absolute canvas top-left. Derive both from one box so the
+	// panel stays behind its glyphs instead of starting at the canvas centre.
 	position := []float64{0, 0}
+	plateScreenSpace := layer.ScreenSpace
 	if len(layer.Position) >= 2 {
-		position = []float64{layer.Position[0], layer.Position[1]}
+		box := canvasBoxFromCenter(layer.Position[0], layer.Position[1], width, height)
+		// Flat plates are canvas-pinned overlays. The renderer's screen-space
+		// shape contract consumes an absolute canvas top-left; scene-space
+		// shapes consume a different origin and can drift away from text whose
+		// position is an absolute centre. Keep camera-backed plates in their
+		// authored space, but pin ordinary text plates to the same canvas box.
+		if !layer.Enable3D {
+			plateScreenSpace = true
+		}
+		position = box.position("shape", plateScreenSpace, canvas.Width, canvas.Height)
 	}
 	opacity := textPlateOpacity(background, layer)
 	shapeType := "rect"
@@ -113,7 +122,7 @@ func textBackgroundPlate(layer *Layer, canvas Canvas, usedIDs map[string]struct{
 		Position:       position,
 		StartFrame:     layer.StartFrame,
 		DurationFrames: layer.DurationFrames,
-		ScreenSpace:    layer.ScreenSpace,
+		ScreenSpace:    plateScreenSpace,
 		Enable3D:       layer.Enable3D,
 		Opacity:        floatPointer(opacity),
 		Shape:          &LayerShape{Type: shapeType, Fill: []float64{color[0], color[1], color[2], color[3]}, Radius: radius, Stroke: clonePlateStroke(background.Stroke)},

@@ -316,12 +316,10 @@ func documentaryMarker(text Layer, src *semanticPlan, id string, target document
 	if duration := text.DurationFrames; enter > duration/2 {
 		enter = duration / 2
 	}
+	markerBox := canvasBox{left: textOriginX + x - width/2, top: y - markerHeight/2, width: width, height: markerHeight}
 	marker := Layer{
 		ID: fmt.Sprintf("%s-marker-%d", text.ID, index+1), Type: "shape",
-		// Screen-space shape positions are absolute canvas top-left corners,
-		// while the text layout is measured in absolute canvas centres. Convert
-		// the marker's centre to a top-left once, at this boundary.
-		Size: []float64{width, markerHeight}, Position: []float64{textOriginX + x - width/2, y - markerHeight/2},
+		Size: []float64{width, markerHeight}, Position: markerBox.position("shape", true, src.Width, src.Height),
 		StartFrame: text.StartFrame, DurationFrames: text.DurationFrames, ScreenSpace: true,
 		Opacity: floatPointer(0.88), Shape: &LayerShape{Type: "rounded_rect", Fill: markerColor, Radius: math.Min(fontSize*0.06, markerHeight/2)},
 		Animation: &LayerAnimation{Tracks: []AnimationTrack{

@@ -81,3 +81,32 @@ func TestTextPlateMultipliesStaticLayerOpacity(t *testing.T) {
 		t.Fatalf("plate lifetime = [%d,%d), text = [%d,%d)", plate.StartFrame, plate.DurationFrames, layer.StartFrame, layer.DurationFrames)
 	}
 }
+
+func TestTextBackgroundPlateSharesTheTextBoxGeometry(t *testing.T) {
+	opacity := 1.0
+	layer := Layer{
+		ID: "phrase", Type: "text", ScreenSpace: true,
+		Text: "A short phrase", Size: []float64{520, 160}, Position: []float64{640, 360},
+		Style: &LayerStyle{FontSize: 48, Background: &LayerBackground{
+			Color: "#18212B", Opacity: &opacity, Padding: []float64{24, 12}, LiftToShape: true,
+		}},
+	}
+	plan := &Plan{Canvas: Canvas{Width: 1280, Height: 720}, Layers: []Layer{layer}}
+	liftTextBackgroundPlates(plan, "")
+	if len(plan.Layers) != 2 {
+		t.Fatalf("got %d layers, want plate + text", len(plan.Layers))
+	}
+	plate := plan.Layers[0]
+	if !plate.ScreenSpace || len(plate.Position) != 2 || len(plate.Size) != 2 {
+		t.Fatalf("plate geometry = position %v size %v screen_space=%v", plate.Position, plate.Size, plate.ScreenSpace)
+	}
+	if got := plate.Position[0] + plate.Size[0]/2; math.Abs(got-layer.Position[0]) > 1e-6 {
+		t.Errorf("plate horizontal centre = %.2f, text centre = %.2f", got, layer.Position[0])
+	}
+	if got := plate.Position[1] + plate.Size[1]/2; math.Abs(got-layer.Position[1]) > 1e-6 {
+		t.Errorf("plate vertical centre = %.2f, text centre = %.2f", got, layer.Position[1])
+	}
+	if plate.Position[0] >= layer.Position[0] || plate.Position[1] >= layer.Position[1] {
+		t.Fatalf("plate top-left %v was not derived from the text centre %v", plate.Position, layer.Position)
+	}
+}
