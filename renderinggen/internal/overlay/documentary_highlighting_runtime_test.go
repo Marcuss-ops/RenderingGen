@@ -167,7 +167,7 @@ func TestDocumentaryMarkerUsesRenderedGlyphAdvancesAndLinePitch(t *testing.T) {
 	for i := 1; i < len(markers); i++ {
 		prevY := markers[i-1].Position[1] + markers[i-1].Size[1]/2
 		curY := markers[i].Position[1] + markers[i].Size[1]/2
-		if got, want := curY-prevY, text.Style.FontSize*textLineSpacingFactor; math.Abs(got-want) > 0.01 {
+		if got, want := curY-prevY, text.Style.FontSize; math.Abs(got-want) > 0.01 {
 			t.Errorf("line %d marker pitch=%.2f, want %.2f", i, got, want)
 		}
 	}

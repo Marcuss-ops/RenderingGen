@@ -274,10 +274,9 @@ func documentaryMarker(text Layer, src *semanticPlan, id string, target document
 		prefix, value = "", line
 	}
 	fontFile := text.Style.Font
-	// Keep the line origin in the text compiler's existing centering model;
-	// only the highlighted span width uses font metrics. This avoids moving the
-	// marker relative to the renderer's centered line box while giving the ink
-	// enough measured width to cover the actual glyphs.
+	// The text layer is centered with the shared wrapper advance model; keep
+	// its line origin in that same model. The highlighted span itself uses the
+	// font's measured glyph advances so its plate covers the rendered ink.
 	lineAdvance := documentaryAdvance(line, fontSize)
 	prefixAdvance := documentaryAdvance(prefix, fontSize)
 	valueAdvance := documentaryGlyphAdvance(value, fontFile, fontSize) + float64(len([]rune(value)))*text.Style.Tracking
@@ -289,10 +288,11 @@ func documentaryMarker(text Layer, src *semanticPlan, id string, target document
 		width = float64(src.Width - 64)
 	}
 	lineCount := strings.Count(text.Text, "\n") + 1
-	// Use the same line pitch as text fitting. The marker follows the wrapped
-	// glyph line instead of deriving its vertical positions from a separate,
-	// tighter heuristic that drifted across three-line phrases.
-	lineHeight := fontSize * textLineSpacingFactor
+	// Chronon lays multiline text on one font-size baseline step. The larger
+	// textLineSpacingFactor reserves fitting/safe-area height; it is not the
+	// rendered baseline pitch and moves the first and last marker off their
+	// lines in multiline phrases.
+	lineHeight := fontSize
 	y := text.Position[1] + (float64(target.line)-(float64(lineCount)-1)/2)*lineHeight
 	markerHeight := fontSize * 0.72
 	markerColor := documentaryRGB(documentaryHighlightColor(id))
