@@ -3,6 +3,7 @@ package overlay
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -134,6 +135,41 @@ func TestDocumentaryMarkerConvertsZeroOffsetScreenSpaceToCanvasCenter(t *testing
 	centerY := marker.Position[1] + marker.Size[1]/2
 	if centerX < 350 || centerX > 930 || centerY < 250 || centerY > 470 {
 		t.Fatalf("zero-offset screen-space marker is not aligned to centered text: center=(%.1f,%.1f)", centerX, centerY)
+	}
+}
+
+func TestDocumentaryMarkerUsesRenderedGlyphAdvancesAndLinePitch(t *testing.T) {
+	const phrase = "Mille immagini larghe\nper una frase molto lunga\nche attraversa il video"
+	text := Layer{
+		ID: "phrase", Type: "text", Text: phrase, Position: []float64{640, 360},
+		Size: []float64{1000, 360}, ScreenSpace: true, DurationFrames: 120,
+		Style: &LayerStyle{Font: "/missing/test-font.ttf", FontSize: 72, Fill: "#FFFFFF", Tracking: 1.5},
+	}
+	targets, _ := documentaryTargets(phrase, "doc_02_multiline_stagger_highlight")
+	if len(targets) != 3 {
+		t.Fatalf("targets=%d, want one marker for each of the three wrapped lines", len(targets))
+	}
+	plan := &semanticPlan{Width: 1280, Height: 720}
+	markers := make([]Layer, 0, len(targets))
+	for i, target := range targets {
+		markers = append(markers, documentaryMarker(text, plan, "doc_02_multiline_stagger_highlight", target, i)...)
+	}
+	if len(markers) != 3 {
+		t.Fatalf("markers=%d, want 3", len(markers))
+	}
+	for i, target := range targets {
+		line := target.value
+		wantWidth := documentaryGlyphAdvance(line, text.Style.Font, text.Style.FontSize) + float64(len([]rune(line)))*text.Style.Tracking + text.Style.FontSize*0.20
+		if got := markers[i].Size[0]; math.Abs(got-wantWidth) > 0.01 {
+			t.Errorf("marker %d width=%.2f, want glyph-measured width %.2f", i, got, wantWidth)
+		}
+	}
+	for i := 1; i < len(markers); i++ {
+		prevY := markers[i-1].Position[1] + markers[i-1].Size[1]/2
+		curY := markers[i].Position[1] + markers[i].Size[1]/2
+		if got, want := curY-prevY, text.Style.FontSize*textLineSpacingFactor; math.Abs(got-want) > 0.01 {
+			t.Errorf("line %d marker pitch=%.2f, want %.2f", i, got, want)
+		}
 	}
 }
 

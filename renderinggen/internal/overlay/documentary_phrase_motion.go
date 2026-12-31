@@ -273,20 +273,26 @@ func documentaryMarker(text Layer, src *semanticPlan, id string, target document
 	if id == "doc_02_multiline_stagger_highlight" || id == "doc_12_quote_line_by_line_reveal" {
 		prefix, value = "", line
 	}
+	fontFile := text.Style.Font
+	// Keep the line origin in the text compiler's existing centering model;
+	// only the highlighted span width uses font metrics. This avoids moving the
+	// marker relative to the renderer's centered line box while giving the ink
+	// enough measured width to cover the actual glyphs.
 	lineAdvance := documentaryAdvance(line, fontSize)
 	prefixAdvance := documentaryAdvance(prefix, fontSize)
-	valueAdvance := documentaryAdvance(value, fontSize)
+	valueAdvance := documentaryGlyphAdvance(value, fontFile, fontSize) + float64(len([]rune(value)))*text.Style.Tracking
 	width := math.Max(fontSize*1.6, valueAdvance+fontSize*0.20)
 	if id == "doc_02_multiline_stagger_highlight" || id == "doc_12_quote_line_by_line_reveal" {
-		width = lineAdvance + fontSize*0.20
+		width = valueAdvance + fontSize*0.20
 	}
 	if width > float64(src.Width-64) {
 		width = float64(src.Width - 64)
 	}
 	lineCount := strings.Count(text.Text, "\n") + 1
-	// Match the text compiler's wrapped phrase layout. The previous 1.3 factor
-	// placed successive plates farther apart than the rendered Playfair lines.
-	lineHeight := fontSize * 1.12
+	// Use the same line pitch as text fitting. The marker follows the wrapped
+	// glyph line instead of deriving its vertical positions from a separate,
+	// tighter heuristic that drifted across three-line phrases.
+	lineHeight := fontSize * textLineSpacingFactor
 	y := text.Position[1] + (float64(target.line)-(float64(lineCount)-1)/2)*lineHeight
 	markerHeight := fontSize * 0.72
 	markerColor := documentaryRGB(documentaryHighlightColor(id))
@@ -347,6 +353,16 @@ func documentaryAdvance(text string, fontSize float64) float64 {
 		}
 	}
 	return units * fontSize
+}
+
+func documentaryGlyphAdvance(text, fontFile string, fontSize float64) float64 {
+	if measured, ok := measuredLineWidth(text, fontFile, fontSize); ok {
+		return measured
+	}
+	// Keep the fallback in lockstep with the wrapper's layout model. The 1.1
+	// safety margin used for caption plates is intentionally absent here: it is
+	// not part of the text line's own origin and would shift every marker.
+	return estimatedTextWidth(text, fontSize)
 }
 
 func documentaryRGB(hex string) []float64 {
