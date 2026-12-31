@@ -137,6 +137,14 @@
       "source_drive_file_id": "1a5LMQDo361AFuJBWUBTjMbf_NR9RvJZE",
       "media_type": "video/mp4",
       "role": "channel-vecchie-celebrity"
+    },
+    {
+      "id": "drive-background-gossip-totti",
+      "file": "gossip-background-normalized.mp4",
+      "sha256": "4eab4e4f8036dc1097a95606ef77c608d811e3121c5c87f838e65d7528f27ebb",
+      "source_drive_file_id": "1rO3UujLrnRUIEF8JdjI8Xm4BRYYGvBl6",
+      "media_type": "video/mp4",
+      "role": "channel-gossip-totti"
     }
   ]
 }
