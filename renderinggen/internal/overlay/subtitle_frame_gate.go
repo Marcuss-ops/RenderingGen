@@ -6,7 +6,7 @@
 //   - every line measures inside the safe-area box with the real font file;
 //   - every rune has a glyph in that font (no tofu);
 //   - at most one cue block is active at any frame;
-//   - the cue box sits inside the canvas lower band (bottom-centre captions);
+//   - the cue box sits on one of the supported subtitle anchor bands;
 //   - the box can hold the rendered lines at the declared font size.
 package overlay
 
@@ -81,8 +81,29 @@ func validateSubtitleBox(plan *Plan, box SubtitleStyleBox) error {
 		return fmt.Errorf("subtitle gate: box x=%d y=%d w=%d h=%d escapes canvas %dx%d",
 			box.X, box.Y, box.Width, box.Height, plan.Canvas.Width, plan.Canvas.Height)
 	}
-	if box.Y < plan.Canvas.Height/2 {
-		return fmt.Errorf("subtitle gate: subtitle box y=%d is not anchored in the bottom band of the %dpx canvas",
+	// PipelineGen owns placement and subtitleCueGeometry supports bottom,
+	// top, and middle anchors. Validate the resolved geometry against those
+	// same anchors instead of silently imposing bottom_center here.
+	canvasH := float64(plan.Canvas.Height)
+	boxH := float64(box.Height)
+	actualCenter := float64(box.Y) + boxH/2
+	anchors := []struct {
+		name   string
+		center float64
+	}{
+		{"bottom_center", canvasH * SubtitleBottomCenterYFraction},
+		{"top_center", canvasH*SubtitleTopCenterYFraction + boxH/2},
+		{"middle_center", canvasH / 2},
+	}
+	anchored := false
+	for _, anchor := range anchors {
+		if math.Abs(actualCenter-anchor.center) <= 2 {
+			anchored = true
+			break
+		}
+	}
+	if !anchored {
+		return fmt.Errorf("subtitle gate: subtitle box y=%d is not anchored to a supported subtitle band on the %dpx canvas",
 			box.Y, plan.Canvas.Height)
 	}
 	return nil

@@ -108,6 +108,26 @@ func TestSubtitleGateRejectsOutOfCanvasAndNotBottom(t *testing.T) {
 	}
 }
 
+func TestSubtitleGateAcceptsEverySupportedAnchor(t *testing.T) {
+	font := gateFixtureFont(t)
+	plan := gateFixturePlan(gateFixtureCue("subtitle_cue_0001", "ciao", 0, 60))
+	boxes := []struct {
+		name string
+		box  SubtitleStyleBox
+	}{
+		{"bottom_center", SubtitleStyleBox{X: 120, Y: 792, Width: 1680, Height: 145}},
+		{"top_center", SubtitleStyleBox{X: 120, Y: 108, Width: 1680, Height: 145}},
+		{"middle_center", SubtitleStyleBox{X: 120, Y: 467, Width: 1680, Height: 145}},
+	}
+	for _, tc := range boxes {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ValidateSubtitleBurn(plan, tc.box, font); err != nil {
+				t.Fatalf("supported subtitle anchor rejected: %v", err)
+			}
+		})
+	}
+}
+
 func TestSubtitleGateRejectsMissingFontEmptyCuesAndTooShortBox(t *testing.T) {
 	font := gateFixtureFont(t)
 	plan := gateFixturePlan(gateFixtureCue("subtitle_cue_0001", "ciao", 0, 60))
