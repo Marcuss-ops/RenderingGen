@@ -48,7 +48,7 @@
       "kind": "pipelinegen_plan",
       "expect": "compiled",
       "layers": 1,
-      "layers_sha256": "52790599913f9e66cf927cc73f9a1d4ca0e3458d71b615846dbe7d8b00c7080f"
+      "layers_sha256": "f38d42b5643cc86e681874bbe7237ae8c22a443a892d2fce2f1cfa5245050690"
     },
     {
       "id": "uncovered_plate",

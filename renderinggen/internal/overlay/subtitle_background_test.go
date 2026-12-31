@@ -65,8 +65,10 @@ Dialogue: 0,0:00:00.50,0:00:02.00,Default,,0,0,0,,Ciao mondo
 	if plate.Size[0] < 100 || plate.Size[1] < 54 {
 		t.Fatalf("plate size = %v, want a plate that contains the glyph run", plate.Size)
 	}
-	if math.Abs(plate.Position[0]-text.Position[0]) > 1e-6 || math.Abs(plate.Position[1]-text.Position[1]) > 1e-6 {
-		t.Fatalf("plate position = %v, want the cue centre %v", plate.Position, text.Position)
+	if math.Abs(plate.Position[0]+plate.Size[0]/2-text.Position[0]) > 1e-6 ||
+		math.Abs(plate.Position[1]+plate.Size[1]/2-text.Position[1]) > 1e-6 {
+		t.Fatalf("plate centre = %v, want the cue centre %v (top-left %v, size %v)",
+			[]float64{plate.Position[0] + plate.Size[0]/2, plate.Position[1] + plate.Size[1]/2}, text.Position, plate.Position, plate.Size)
 	}
 	if !strings.HasPrefix(plate.ID, "subtitle_plate_") {
 		t.Fatalf("unexpected plate id %q", plate.ID)
