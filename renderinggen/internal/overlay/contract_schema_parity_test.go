@@ -34,6 +34,8 @@ func TestContractSchemaMatchesCompilerStructs(t *testing.T) {
 		{"plan.animation_groups[].members[]", "#/$defs/animation_group_member", semanticAnimationGroupMember{}},
 		{"plan.source", "#/properties/source", semanticSource{}},
 		{"plan.source_frame", "#/properties/source_frame", semanticSourceFrame{}},
+		{"plan.motion", "#/$defs/clip_motion", semanticClipMotion{}},
+		{"plan.motion.entrance", "#/$defs/clip_motion_phase", semanticClipMotionPhase{}},
 		{"plan.clip_grid", "#/$defs/clip_grid", semanticClipGrid{}},
 		{"plan.source_frame.border", "#/properties/source_frame/properties/border", semanticFrameBorder{}},
 		{"plan.source_frame.shadow", "#/properties/source_frame/properties/shadow", semanticFrameShadow{}},

@@ -342,6 +342,12 @@ func lowerPlan(resolved resolvedPlan) (*Plan, Stats, error) {
 		return nil, zeroStats(), err
 	}
 	finalizeLayerDurations(plan, resolved.SourceLayerIndex)
+	// Clip Entrance & Exit Motion is compiled after the final canvas duration
+	// is known, so short clips shrink the entrance/exit while keeping a
+	// readable hold. The background/overlays/watermark never move.
+	if err := applyPlanSourceMotion(plan, src); err != nil {
+		return nil, zeroStats(), err
+	}
 	ensureClipGridAboveSource(plan)
 	// Seal the capabilities the lowering recorded. Every item has compiled by
 	// now, so this is the complete set for the plan.

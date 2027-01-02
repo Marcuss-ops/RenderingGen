@@ -266,7 +266,17 @@ func compileBackdropGridWithScale(grid *semanticClipGrid, width, height int, dur
 		w = width * foregroundScale / 100
 		h = height * foregroundScale / 100
 	}
-	return compileBackdropLineGrid(grid, w, h, duration)
+	layer, err := compileBackdropLineGrid(grid, w, h, duration)
+	if err != nil {
+		return Layer{}, err
+	}
+	if grid != nil && grid.Scope == "foreground" && foregroundScale > 0 && foregroundScale < 100 {
+		// compileBackdropLineGrid anchors its path at the canvas top-left;
+		// move the scaled foreground grid over the centred foreground clip
+		// box so it follows the clip's entrance/exit motion.
+		layer.Position = []float64{float64(width)/2 - float64(w), float64(height)/2 - float64(h)}
+	}
+	return layer, nil
 }
 
 // maxBackdropGridLines mirrors the renderer's generated-grid bound. A grid

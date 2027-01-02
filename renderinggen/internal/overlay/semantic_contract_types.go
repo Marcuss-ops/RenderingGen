@@ -37,6 +37,10 @@ type semanticPlan struct {
 	// frame + drop shadow + rounded corners + on-edge stroke). An unresolvable
 	// declaration is a compile error instead of a silently dropped style block.
 	SourceFrame *semanticSourceFrame `json:"source_frame,omitempty"`
+	// Motion declares the clip box entrance/exit movement. The background stays
+	// still; the source video layer (with frame, shadow, stroke and foreground
+	// grid) follows the generated position tracks.
+	Motion      *semanticClipMotion  `json:"motion,omitempty"`
 	ClipEffects []semanticClipEffect `json:"clip_effects,omitempty"`
 	ClipGrid    *semanticClipGrid    `json:"clip_grid,omitempty"`
 	Width       int                  `json:"width"`
@@ -155,6 +159,21 @@ type semanticSourceFrame struct {
 	Shadows      []semanticFrameShadow `json:"shadows,omitempty"`
 	Stroke       *semanticFrameStroke  `json:"stroke,omitempty"`
 	ClipRadiusPX float64               `json:"clip_radius_px,omitempty"`
+}
+
+// semanticClipMotion is the per-clip entrance/exit movement contract. Each
+// phase is compiled into baked linear position tracks by source_motion.go.
+type semanticClipMotion struct {
+	Entrance *semanticClipMotionPhase `json:"entrance,omitempty"`
+	Exit     *semanticClipMotionPhase `json:"exit,omitempty"`
+}
+
+// semanticClipMotionPhase is one entrance or exit animation.
+type semanticClipMotionPhase struct {
+	Type       string `json:"type,omitempty"`
+	Direction  string `json:"direction,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+	Easing     string `json:"easing,omitempty"`
 }
 
 // semanticFrameStroke is an outline painted over the clip perimeter.
